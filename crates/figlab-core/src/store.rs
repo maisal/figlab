@@ -3,6 +3,7 @@
 use crate::array::NumericArray;
 use crate::names::{NameError, validate_name};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// What to do when the destination already exists with the same kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +17,7 @@ pub enum OnConflict {
 #[derive(Debug)]
 enum Value {
     Folder,
-    Array(NumericArray),
+    Array(Rc<NumericArray>),
 }
 
 impl Value {
@@ -65,8 +66,8 @@ impl Entry {
 pub struct ResolvedArray<'a> {
     /// Fully qualified name, including `root.`.
     pub path: &'a str,
-    /// The samples stay in the store.
-    pub array: &'a NumericArray,
+    /// A shared handle to this version of the samples in the compute worker.
+    pub array: Rc<NumericArray>,
 }
 
 /// A namespace shared by arrays and folders (language.md 7).
@@ -127,7 +128,7 @@ impl Store {
         match &entry.value {
             Value::Array(array) => Ok(ResolvedArray {
                 path: &entry.path,
-                array,
+                array: Rc::clone(array),
             }),
             Value::Folder => Err(entry.wrong_kind()),
         }
@@ -194,7 +195,7 @@ impl Store {
             key,
             Entry {
                 path,
-                value: Value::Array(array),
+                value: Value::Array(Rc::new(array)),
             },
         );
         Ok(())
@@ -223,7 +224,7 @@ impl Store {
                 key,
                 Entry {
                     path,
-                    value: Value::Array(array),
+                    value: Value::Array(Rc::new(array)),
                 },
             );
         }
