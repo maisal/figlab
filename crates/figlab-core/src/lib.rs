@@ -9,4 +9,5 @@ pub mod fit;
 pub mod line;
 pub mod math;
 pub mod names;
+pub mod shaped;
 pub mod store;
