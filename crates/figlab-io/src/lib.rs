@@ -4,6 +4,7 @@
 pub mod detect;
 mod import;
 mod names;
+pub mod npy;
 
 pub use import::{FileMetadata, ImportError, ImportedCsv, import_csv};
 
