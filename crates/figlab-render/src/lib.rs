@@ -2,11 +2,12 @@
 
 mod axis;
 mod calendar;
+mod clip;
 mod layout;
 mod svg;
 mod text;
 
-pub use layout::layout;
+pub use layout::{layout, layout_scaled, layout_view};
 pub use svg::svg;
 pub use text::{TextError, TextShaper};
 
@@ -15,6 +16,10 @@ pub use text::{TextError, TextShaper};
 pub enum RenderError {
     /// Each graph trace needs exactly one array of prepared points.
     TraceCount,
+    /// A view needs two finite, increasing ranges.
+    InvalidView,
+    /// No usable pairs remain for automatic logarithmic ranges.
+    NoLogData,
     /// A coordinate or size cannot be represented in points.
     InvalidGeometry,
     /// A label contains a character forbidden in XML 1.0.
@@ -33,6 +38,8 @@ impl std::fmt::Display for RenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::TraceCount => f.write_str("expected one point array per trace"),
+            Self::InvalidView => f.write_str("expected two finite, increasing view ranges"),
+            Self::NoLogData => f.write_str("log scale needs positive data on each log axis"),
             Self::InvalidGeometry => f.write_str("invalid figure geometry"),
             Self::InvalidLabel => f.write_str("invalid XML character in label"),
             Self::Text(e) => e.fmt(f),

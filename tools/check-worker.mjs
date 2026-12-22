@@ -294,9 +294,35 @@ if (!isMainThread) {
     ]);
     await assert.rejects(bridge.select({x:"t",y:["state"]}), /Invalid column/);
     assert.equal(await bridge.svg(), overlay);
+    const view = { bounds:null, hidden: ["signal"], logX:false, logY:false };
+    let effective;
+    const capture = (data, ranges) => { paint(data); effective = ranges; };
+    await bridge.draw(640, capture, view);
+    assert.equal(effective[0], 0);
+    assert.ok(effective[3] < 5); // excludes the hidden 10 to 13
+    await bridge.draw(640, capture, { ...view, hidden:["signal", "col2"] });
+    assert.deepEqual(effective, [0,1,0,1]);
+    await bridge.draw(640, capture, { ...view, logX:true });
+    assert.equal(effective[0], 0); // first positive x is 1
+    assert.ok(effective[1] > 0.47 && effective[1] < 0.48);
+    const bounds = [1,2,2,4];
+    await bridge.draw(640, capture, { ...view, bounds });
+    assert.deepEqual(effective, bounds);
+    await assert.rejects(bridge.draw(640, capture, { ...view, bounds:[2,1,0,1] }), /invalid x range/);
+    assert.equal(await bridge.svg(), overlay);
     const changed = await bridge.select({x:"signal",y:["col2"]});
     assert.equal(changed.graph.axes.bottom.label, "signal");
     assert.doesNotMatch(await bridge.svg(), /#1f77b4/);
+    await bridge.open(new File(["x,a,b\n1,1,-1\n2,10,-2\n3,100,-3\n"], "log.csv"));
+    const onLog = { ...view, hidden:[], logY:true };
+    await bridge.draw(640, capture, onLog);
+    assert.ok(effective[3] > 2);
+    await bridge.draw(640, capture, {...onLog, hidden:["a"]});
+    assert.deepEqual(effective,[0,1,0,1]);
+    await bridge.draw(640, capture, {...onLog, hidden:["a","b"], bounds});
+    assert.deepEqual(effective,bounds);
+    await bridge.draw(640, capture, {...onLog, hidden:["b"]});
+    assert.ok(effective[3] > 2);
     const dated = await bridge.open(new File([await fixture("import/datetime.csv")], "datetime.csv"));
     assert.equal(dated.selection.x, "timestamp");
     assert.equal(dated.columns[0].min, "2026-03-01 00:00:00");

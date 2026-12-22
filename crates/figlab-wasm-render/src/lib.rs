@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use figlab_graph::Graph;
-use figlab_render::{TextShaper, layout, svg};
+use figlab_render::{TextShaper, layout_scaled, svg};
 
 /// Identify the loaded module when checking a production build.
 #[wasm_bindgen]
@@ -32,6 +32,7 @@ pub fn plot_width(graph: &str) -> Result<f64, JsError> {
 pub struct Renderer {
     shaper: TextShaper,
     draw: Vec<u8>,
+    bounds: Option<[f64; 4]>,
 }
 
 #[wasm_bindgen]
@@ -42,6 +43,7 @@ impl Renderer {
         Ok(Self {
             shaper: TextShaper::from_arimo(font)?,
             draw: Vec::new(),
+            bounds: None,
         })
     }
 
@@ -60,9 +62,41 @@ impl Renderer {
         points: Vec<f64>,
         counts: &[u32],
     ) -> Result<usize, JsError> {
-        let figure = self.figure(graph, &points, counts)?;
+        self.draw_view(graph, points, counts, &[])
+    }
+
+    /// Draw automatic ranges (empty bounds) or `[x_min, x_max, y_min, y_max]`.
+    /// The offset has the same lifetime as the one from `draw_lines`.
+    pub fn draw_view(
+        &mut self,
+        graph: &str,
+        points: Vec<f64>,
+        counts: &[u32],
+        bounds: &[f64],
+    ) -> Result<usize, JsError> {
+        self.draw_scaled(graph, points, counts, bounds, false, false)
+    }
+
+    /// Draw unscaled points with optional log axes. Bounds use log10 units
+    /// on each log axis, including the values returned by `view_bounds`.
+    pub fn draw_scaled(
+        &mut self,
+        graph: &str,
+        points: Vec<f64>,
+        counts: &[u32],
+        bounds: &[f64],
+        log_x: bool,
+        log_y: bool,
+    ) -> Result<usize, JsError> {
+        let (figure, effective) = self.figure(graph, &points, counts, bounds, [log_x, log_y])?;
         self.draw = figure.encode()?;
+        self.bounds = Some(effective);
         Ok(self.draw.as_ptr() as usize)
+    }
+
+    /// The last successful draw's data bounds, empty before the first draw.
+    pub fn view_bounds(&self) -> Vec<f64> {
+        self.bounds.map_or_else(Vec::new, |bounds| bounds.to_vec())
     }
 
     /// Size of the current FLDG data, in bytes.
@@ -83,7 +117,8 @@ impl Renderer {
         points: Vec<f64>,
         counts: &[u32],
     ) -> Result<String, JsError> {
-        Ok(svg(&self.figure(graph, &points, counts)?)?)
+        let (figure, _) = self.figure(graph, &points, counts, &[], [false; 2])?;
+        Ok(svg(&figure)?)
     }
 }
 
@@ -93,7 +128,9 @@ impl Renderer {
         graph: &str,
         points: &[f64],
         counts: &[u32],
-    ) -> Result<figlab_draw::Figure, JsError> {
+        bounds: &[f64],
+        logs: [bool; 2],
+    ) -> Result<(figlab_draw::Figure, [f64; 4]), JsError> {
         let graph: Graph = serde_json::from_str(graph)?;
         if counts.len() != graph.traces().len() {
             return Err(figlab_render::RenderError::TraceCount.into());
@@ -115,6 +152,36 @@ impl Renderer {
         if !pairs.is_empty() {
             return Err(mismatch());
         }
-        Ok(layout(&graph, &lines, &self.shaper)?)
+        Ok(layout_scaled(&graph, &lines, &self.shaper, bounds, logs)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_bounds_follow_draws_and_survive_export() {
+        let graph = include_str!("../../../tests/graph/figure.json");
+        let font = include_bytes!("../../../web/public/fonts/Arimo-Regular.ttf");
+        let mut renderer = Renderer::new(font.to_vec()).unwrap();
+        assert!(renderer.view_bounds().is_empty());
+        let points = vec![0., 0., 10., 20.];
+        let svg = renderer.export_svg(graph, points.clone()).unwrap();
+        let view = [2., 4., 3., 9.];
+        let offset = renderer
+            .draw_view(graph, points.clone(), &[2], &view)
+            .unwrap();
+        assert_eq!(offset, renderer.draw.as_ptr() as usize);
+        assert_eq!(&renderer.draw[..6], b"FLDG\x02\x00");
+        assert_eq!(renderer.export_svg(graph, points.clone()).unwrap(), svg);
+        assert_eq!(renderer.view_bounds(), view);
+        renderer
+            .draw_scaled(graph, points.clone(), &[2], &[], true, false)
+            .unwrap();
+        assert_eq!(renderer.view_bounds(), [0.5, 1.5, 19., 21.]);
+        assert_eq!(renderer.export_svg(graph, points.clone()).unwrap(), svg);
+        renderer.draw_lines(graph, points, &[2]).unwrap();
+        assert_eq!(renderer.view_bounds(), [0., 10., -1., 21.]);
     }
 }

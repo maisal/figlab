@@ -1,7 +1,7 @@
 //! Select line points on the side that owns the arrays (spec.md 6.7.1 and 9.3).
 
 use figlab_core::array::NumericArray;
-use figlab_core::line::{LineError, LineTrace, Resolution};
+use figlab_core::line::{LineError, LineTrace, LogAxes, Resolution};
 use figlab_core::store::Store;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -73,8 +73,32 @@ impl LineCache {
         screen_range: Option<[f64; 2]>,
         origin: impl Fn(&str) -> f64,
     ) -> Result<Vec<Vec<[f64; 2]>>, SelectionError> {
+        self.select_scaled(
+            store,
+            paths,
+            resolution,
+            screen_range,
+            LogAxes::default(),
+            origin,
+        )
+    }
+
+    /// The screen range is in decades for a log x axis. Only pairs that
+    /// can be drawn on both axes contribute to an automatic screen range.
+    /// Exports ignore the screen scales and bounds.
+    pub fn select_scaled(
+        &mut self,
+        store: &Store,
+        paths: &[(&str, &str)],
+        resolution: Resolution,
+        screen_range: Option<[f64; 2]>,
+        axes: LogAxes,
+        origin: impl Fn(&str) -> f64,
+    ) -> Result<Vec<Vec<[f64; 2]>>, SelectionError> {
         let screen = matches!(resolution, Resolution::Screen { .. });
         let range = if screen { screen_range } else { None };
+        let axes = if screen { axes } else { LogAxes::default() };
+        let relative = range.is_some() || axes != LogAxes::default();
         if let Some([min, max]) = range
             && (!min.is_finite() || !max.is_finite() || min >= max)
         {
@@ -94,13 +118,15 @@ impl LineCache {
         let mut new = BTreeMap::new();
         for &(x_path, y_path) in paths {
             let (x, y) = (array(x_path)?, array(y_path)?);
+            let offset = origin(x_path);
+            if !offset.is_finite() {
+                return Err(SelectionError::Line(LineError::InvalidRange));
+            }
             if range.is_none() {
                 // Only pairs that layout can draw contribute to the bounds.
-                let mut visible = x
-                    .values()
-                    .iter()
-                    .zip(y.values())
-                    .filter_map(|(&x, &y)| (x.is_finite() && y.is_finite()).then_some(x));
+                let mut visible = x.values().iter().zip(y.values()).filter_map(|(&x, &y)| {
+                    axes.visible_x(if relative { x - offset } else { x }, y)
+                });
                 if let Some(first) = visible.next() {
                     min = min.min(first);
                     max = max.max(visible.next_back().unwrap_or(first));
@@ -109,10 +135,6 @@ impl LineCache {
             let key = (Rc::as_ptr(&x), Rc::as_ptr(&y));
             if !self.active.contains_key(&key) {
                 new.insert(key, LineTrace::new(x, y).map_err(SelectionError::Line)?);
-            }
-            let offset = origin(x_path);
-            if !offset.is_finite() {
-                return Err(SelectionError::Line(LineError::InvalidRange));
             }
             order.push((key, offset));
         }
@@ -143,8 +165,8 @@ impl LineCache {
                     .get_mut(&key)
                     .or_else(|| new.get_mut(&key))
                     .expect("each requested pair has a selector");
-                if range.is_some() {
-                    line.select_relative(min, max, resolution, origin)
+                if relative {
+                    line.select_scaled(min, max, resolution, origin, axes)
                         .map_err(SelectionError::Line)
                 } else {
                     // Keep the existing automatic range and export in source coordinates.
@@ -228,6 +250,38 @@ mod tests {
         assert!(gap[2].iter().all(|v| v.is_nan()));
         assert_eq!(&gap[3..], [[3., 8.], [4., 9.]]);
         assert_eq!(pan(5., 6.), [[4., 9.]]);
+    }
+
+    #[test]
+    fn log_bounds_use_only_drawable_pairs_after_subtracting_the_origin() {
+        let store = columns(&[
+            (
+                "time",
+                &[100., 101., 102., 105., 110., 120., 150., 200., 1e9],
+            ),
+            ("signal", &[1., 2., 3., 4., 5., 6., 7., 8., 0.]),
+            ("zero", &[0.; 9]),
+        ]);
+        let paths = [("time", "signal"), ("time", "zero")];
+        let axes = LogAxes { x: true, y: true };
+        let mut cache = LineCache::default();
+        let screen = Resolution::Screen { columns: 2 };
+        let lines = cache
+            .select_scaled(&store, &paths, screen, None, axes, |_| 100.)
+            .unwrap();
+        assert_eq!(&lines[0][..4], [[1., 2.], [5., 4.], [10., 5.], [100., 8.]]);
+        assert_eq!(lines[0].len(), 5);
+        assert!(lines[0][4].iter().all(|v| v.is_nan()));
+        assert!(lines[1].is_empty());
+        let export = export_resolution(72.);
+        assert_eq!(
+            cache
+                .select_scaled(&store, &paths, export, Some([0., 2.]), axes, |_| 100.)
+                .unwrap(),
+            cache
+                .select(&store, &paths, export, None, |_| 100.)
+                .unwrap()
+        );
     }
 
     #[test]

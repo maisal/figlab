@@ -245,3 +245,25 @@ canvas {
 .importing .waiting {
   visibility: hidden;
 }
+
+.view-tools {
+  margin: 10px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: #48605b;
+  font-size: 0.8rem;
+}
+.view-tools span {
+  flex: 1 1 15em;
+  line-height: 1.5;
+}
+.view-tools button {
+  font-size: 0.83rem;
+  padding: 7px 11px;
+}
+.view-tools button[aria-pressed="true"] {
+  background: #006957;
+  color: white;
+}

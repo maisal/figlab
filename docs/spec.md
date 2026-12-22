@@ -75,7 +75,7 @@ flowchart LR
   subgraph Main["Main thread"]
     UI["UI (TypeScript)<br/>data browser, tables, graphs, command line"]
     Model["Graph model (JSON)"]
-    View["View state<br/>(zoom range, temporarily hidden series)"]
+    View["View state<br/>(zoom range, temporary scales and hidden series)"]
     subgraph Render["Render module (Rust → wasm)"]
       Ops["Graph operations<br/>(check, apply, inverse)"]
       Layout["Layout<br/>(pt units, text placement)"]
@@ -969,12 +969,21 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 
 - While zooming or panning, TypeScript scales and moves the current image of the series, so the screen responds at once. Axes and text are not scaled. At the same time, it asks the compute worker for the points of the current view, with at most one request in flight. Each reply goes through the render module (layout and draw data, Section 4), which also recomputes the ticks, and replaces the image. A reply that arrives after the view has moved on is shown moved to the current view. So the exact figure appears one reply after the movement stops, without detecting the end of the movement (ADR 0011). Series drawn with WebGL are transformed on the GPU.
 - Ticks and tick labels update with each reply, so they lag slightly behind the image while zooming.
-- For lines on linear axes, the screen request lists the active x and y array pairs in drawing order. It can give an inclusive x range in plot coordinates, including elapsed seconds for date-time data. Both limits must be finite and the lower limit must be smaller. An invalid range gives E5007.
+- For lines on linear or log axes, the screen request lists the active x and y array pairs in drawing order. It can give an inclusive x range in plot coordinates, including elapsed seconds for date-time data or base-ten exponents for log X. Both limits must be finite and the lower limit must be smaller. An invalid range gives E5007.
 - Keep one min/max pyramid per active pair (9.3). Reuse it across pans, zooms and resets. On each screen request, release pyramids for pairs that are no longer active or whose arrays have changed. An export uses its own range and resolution and leaves the active set unchanged.
+
+In Quick Plot the **Reset view** button and a double-click restore automatic ranges.
+They keep the current scales and the hidden series. Choosing new columns or a new file resets the view.
+The **Log X** and **Log Y** buttons do the same as pressing L over the corresponding axis.
+Changing a scale resets both ranges. A log axis uses base ten. A value at or below zero breaks the line.
+If all series are visible and a log scale has no usable pair, report the problem and return to linear scales.
+If any series is hidden and no valid pair remains, keep the scales and draw empty axes. Use the explicit range or a default of 0 to 1 in plot coordinates (1 to 10 on a log axis).
+A calendar axis stays linear. Choose elapsed seconds to use log X.
+Scale changes in Quick Plot are temporary. The default SVG uses the graph settings.
 
 #### 12.3.1 View state
 
-The zoom range and temporarily hidden series are kept as the "view state", separate from the graph settings (the graph model).
+The zoom range, temporary Quick Plot scales and temporarily hidden series are kept as the "view state", separate from the graph settings (the graph model).
 
 - The view state is not recorded in the history and is not subject to Undo. It is not saved in the project either (reopening shows the graph as defined by its settings).
 - Export and `figlab run` use only the graph settings (9.4).
@@ -1015,7 +1024,7 @@ As in plotly, clicking the legend shows or hides series temporarily.
 | Action | Result |
 |---|---|
 | Click a legend entry | Toggles that series. Hidden entries are shown dimmed in the legend |
-| Double-click a legend entry | Shows only that series. Double-clicking again shows all series |
+| Double-click a legend entry | Shows only that series. Double-clicking again shows all series. Shift+Enter on a focused entry does the same |
 
 - When an axis range is automatic, it is recomputed from the visible series only (as in plotly).
 - Temporary toggles are part of the view state (12.3.1), so they are not recorded in the history and are not used for export.
