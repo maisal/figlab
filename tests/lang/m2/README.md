@@ -4,12 +4,13 @@ Use [figure.figc](figure.figc) and the original [UTF-8 CSV](../../import/utf8_bo
 The input has a byte order mark. Keep the file bytes intact.
 The [execution rules](../../../docs/spec.md#671-csv-to-svg-in-m2) cover the command subset and shared graph settings.
 
-Run `cargo test -p figlab-runner` to check these scripts with the shared command runner.
+Run `mise exec -- cargo test --locked -p figlab-runner -p figlab-cli` from the repository root.
 Each test starts with an empty session. The test host reads the original CSV bytes and applies the Rust graph operations.
-It records the requested output name. The CLI test in [#53](https://github.com/maisal/figlab/issues/53) checks the rendered file.
+The CLI tests run the binary without interactive input. They check the SVG bytes, the line and both axis labels.
+They also check that errors stop the script before another export can run.
 `mise run check:lang` also checks the fixture pairs and expected results against the schema.
 
-The CLI and compute worker implement `figlab_runner::Host`.
+The CLI implements `figlab_runner::Host`.
 The host checks source directories, reads files, applies graph operations and writes the SVG.
 `Session::run` waits for each reply before advancing. A failed request must leave the host unchanged.
 The session keeps earlier results and exposes the arrays through `Session::store`.
@@ -17,18 +18,27 @@ The runner checks arguments and options against the command table before checkin
 
 ## Run the script
 
-From the repository root, with `figlab` on the search path, run the following commands.
+Build the native CLI and run it from the repository root.
 The project directory starts with just one file, `raw/utf8_bom.csv`. No manifest or saved graph is needed.
 
 ```sh
+mise exec -- cargo build --locked -p figlab-cli
 project=$(mktemp -d)
 mkdir "$project/raw"
 cp tests/import/utf8_bom.csv "$project/raw/"
-figlab run tests/lang/m2/figure.figc --project "$project"
+target/debug/figlab run tests/lang/m2/figure.figc --project "$project"
 test -s "$project/fig1.svg"
 ```
 
 Expect exit status 0, no prompt and just one new file, `fig1.svg`.
+Run the same script again. It replaces the SVG. Expect `cmp` to return 0.
+
+```sh
+cp "$project/fig1.svg" "$project/first.svg"
+target/debug/figlab run tests/lang/m2/figure.figc --project "$project"
+cmp "$project/first.svg" "$project/fig1.svg"
+```
+
 The two arrays are `root.time` and `root.signal`, each with 20 values.
 Check these points in the single trace. The x values must come from the file.
 

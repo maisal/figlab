@@ -381,7 +381,18 @@ The script registers its input folder and creates its graph explicitly. This let
 **Command line.** `figlab run <script.figc> --project <dir>` starts a new session in memory.
 The script path is relative to the caller's working directory unless it is absolute.
 The existing directory `<dir>` holds the source folders and receives the exports.
+The CLI rejects symbolic links at a source folder, CSV file or SVG destination.
+If the script, project directory or bundled Arimo font cannot be opened, the CLI reports E5007 at line 1, column 1.
+The message names the file or directory that failed.
+Each run uses a new temporary file for each export. If the temporary name is taken, the CLI tries another name in the project directory.
+Only a complete write can replace an existing writable SVG.
+On Unix, the CLI requests mode `0600` for both new and replacement exports to keep measurement data private.
+The process umask can restrict these permissions further.
 Each run starts in an empty `root` with no graphs or sources. It neither reads nor writes project state (Section 11).
+
+If the CLI cannot render a figure as SVG, it reports E5007 at the output file name in `export`.
+For example, M2 cannot select line points when x is out of ascending order (9.3).
+The message gives the reason. Any previous SVG stays in place.
 
 The parser accepts the full grammar. In M2 the runner supports the following forms.
 Use simple names and quoted file names without directory components or wildcards.
