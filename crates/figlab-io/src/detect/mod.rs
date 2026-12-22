@@ -4,10 +4,12 @@
 //! publishes the columns only after the whole table has been read.
 
 mod layout;
+mod stream;
 mod values;
 
 use crate::ImportError;
 use layout::{decode, fields, find_table};
+pub use stream::NumericStream;
 use values::{Kind, Votes};
 
 /// Text encoding found by the decoder.

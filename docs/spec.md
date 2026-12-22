@@ -789,6 +789,14 @@ Before allocating columns, estimate the memory for the input, decoded and copied
 Use the same estimate on native and wasm. Return E5007 if it exceeds the 2 GB budget (Section 13) or a buffer cannot be reserved.
 Return the columns together only after the last row passes.
 
+**Incremental numeric CSV.** The reader can process a UTF-8 file with an unquoted comma-separated header and numeric rows in one pass.
+Use this path only when the result agrees with full detection, including missing samples.
+Keep the output columns and at most 64 KiB of one unfinished record between chunks.
+Decode a record after joining its bytes, even if a chunk ends inside a character or between CR and LF.
+Read a final record without a newline. Check the total byte count before returning the table.
+For an ambiguous header, another format, a longer record or a late mismatch, discard the unpublished columns and run full detection on the entire file.
+Cancelling an import also discards the unpublished columns.
+
 - The result of detection is shown on one line in the Quick Plot panel (e.g. `UTF-8 · comma-separated · 12 metadata lines skipped · header row · unit row`).
 - Detection is tested with files actually produced by measurement instruments.
 - The compute worker reads large files in parts. Plotting starts before reading finishes.
