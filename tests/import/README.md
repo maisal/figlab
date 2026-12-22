@@ -42,7 +42,10 @@ It lists what detection must find (docs/spec.md 10.1), using the words of the `l
 ## Column labels and array names
 
 The expected results list the column labels as they appear in the file.
-How a label that is not a valid name (such as `2theta`, or a Japanese label) becomes an array name is an open question (docs/spec.md Section 15). So is the naming of the columns of a file without a header row.
+Inferred names are separate from these labels ([specification, Section 10](../../docs/spec.md#10-import)).
+For example, both columns of `shift_jis.csv` keep their Japanese labels and get the names `col1` and `col2`.
+The three columns of `percent_comment_no_header.txt` have null labels and get the names `col1`, `col2` and `col3`.
+Run `cargo test -p figlab-io names` to check name generation and conflicts.
 
 ## Byte-exact files
 

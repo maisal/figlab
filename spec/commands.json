@@ -144,7 +144,7 @@
     {
       "name": "load",
       "kind": "command",
-      "doc": "Imports a data file. Each column becomes an array, or the whole table becomes one 2D array (layout). Settings that are not given are detected automatically (spec.md 10.1). How a file name or a column label that is not a valid name becomes a name is an open question (spec.md Section 15).",
+      "doc": "Imports a data file. Each column becomes an array, or the whole table becomes one 2D array (layout). Settings that are not given are detected automatically (spec.md 10.1). Inferred names follow spec.md Section 10.",
       "args": [
         {
           "name": "file",
@@ -235,7 +235,7 @@
         {
           "name": "names",
           "type": "list",
-          "doc": "The names of the arrays: one per column, or one for a matrix. If left out, the header row or the file name gives them.",
+          "doc": "One name per column, or one for a matrix. If omitted, use the column labels or file stems. Use numbered names for missing or invalid names. Keep the original text in the note.",
           "of": "name"
         },
         {
@@ -253,7 +253,7 @@
       "creates": [
         {
           "kind": "array",
-          "doc": "One array per column, named by names or by the header row. With layout=matrix, one 2D array, named by names or by the file name."
+          "doc": "One array per column, or one 2D array with layout=matrix. The names option overrides inferred names."
         },
         {
           "kind": "folder",
