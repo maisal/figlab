@@ -256,6 +256,19 @@ impl Search<'_> {
         if self.skip(lower, offset) {
             return;
         }
+        // A signal can jump across the view without a sample in it. Check
+        // one level of short y slices before visiting all of their leaves.
+        // Keep logarithmic comparisons on the regular path.
+        if span == 16 * BLOCK
+            && q.unified
+            && !q.axes.y
+            && self.best.is_none()
+            && !self.y[offset..end]
+                .iter()
+                .any(|&y| (y >= ymin) & (y <= ymax))
+        {
+            return;
+        }
         if children.is_empty() {
             self.scan(offset, end);
         } else {

@@ -1063,6 +1063,7 @@ point 238
 - For a bar, measure the distance to its visible rectangle. Unified mode shows the same row across visible series.
   Report the component value on a stack and the bin center on a histogram. Copy category names in place of numeric X.
 - In unified mode, search within the trigger radius until one series has a hit. Then also find the nearest visible sample in each other series, including those checked earlier. Only a full search can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
+- On a linear Y axis, a signal can cross the view without a single visible sample. Before its first hit, the unified search can skip a block of 16 leaves if all its Y values fall outside the closed interval. This also works for blocks with missing values.
 
 #### 12.3.3 Showing and hiding series
 

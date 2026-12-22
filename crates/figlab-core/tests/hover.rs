@@ -52,6 +52,40 @@ fn eight_pixel_circle_is_inclusive_and_every_candidate_must_be_visible() {
 }
 
 #[test]
+fn unified_search_crosses_empty_blocks_and_includes_both_y_limits() {
+    let x = NumericArray::new((0..=1030).map(f64::from).collect());
+    let y = NumericArray::new(
+        (0..=1030)
+            .map(|i| match i {
+                255 => 0.4,
+                516 => f64::NAN,
+                1025 => 0.6,
+                _ => f64::from(i % 2),
+            })
+            .collect(),
+    );
+    let mut trace = LineTrace::new(&x, &y).unwrap();
+    trace
+        .select(0., 1030., Resolution::Screen { columns: 20 })
+        .unwrap();
+    let nearest = |left, right, cursor| {
+        let query = HoverQuery::new(
+            [left, right, 0.4, 0.6],
+            [right - left, 400.],
+            [cursor - left, 200.],
+            LogAxes::default(),
+            true,
+        )
+        .unwrap();
+        assert!(trace.hover_nearby(&query, 0.).is_none());
+        trace.hover(&query, 0.).map(|hit| hit.index)
+    };
+    assert_eq!(nearest(255., 1025., 600.), Some(255));
+    assert_eq!(nearest(255., 1025., 700.), Some(1025));
+    assert_eq!(nearest(256., 1024., 600.), None);
+}
+
+#[test]
 fn search_with_and_without_pyramid_matches_all_visible_samples() {
     let x = NumericArray::new(
         (0..1037)
