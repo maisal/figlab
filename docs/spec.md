@@ -693,6 +693,20 @@ load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=sh
 - Dropping a file imports it with the detected settings and plots it immediately (1.2). To correct the settings, open the import panel with a preview. The chosen settings are recorded in the history as the matching command.
 - The note of each imported array records the source file name, its modification time, and the import settings. [To confirm] The source file itself is not copied into the project.
 
+**M2 numeric CSV.** The browser and CLI pass the file name and modification time to the same reader.
+Read UTF-8 with an optional BOM, comma separators, a decimal point and one header row of local names.
+Each non-empty data row must have as many fields as the header. Require at least one data row.
+A field can have one pair of surrounding double quotes.
+Ignore empty lines, including in a one-column file. Use two quotes for an empty field on its own line.
+Trim whitespace in a data field after removing its quotes. Keep header whitespace.
+Invalid or overlong names give E5007. Reserved words and command names give E3004.
+The note starts with the file name in double quotes after `file=`. Escape a quote or backslash with a backslash.
+Keep all other characters as received. Record the modification time in milliseconds since the Unix epoch.
+Accept finite numbers, `inf`, `+inf`, `-inf` and the missing values in 10.1.
+Keep the column order and the positions of missing samples.
+Read errors and malformed files give E5007. Name conflicts follow the rules in language.md 2.3 and 5.4.
+Publish all columns together. A failed import leaves existing arrays unchanged, even with `replace=true`.
+
 ### 10.1 Automatic detection
 
 Whether a dropped file is read correctly with no further input determines how usable Quick Plot is. The following are detected automatically:

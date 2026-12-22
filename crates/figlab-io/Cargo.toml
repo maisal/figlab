@@ -9,7 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+csv = "1.4"
 figlab-core.workspace = true
+
+[dev-dependencies]
+serde_json = "1.0"
 
 [lints]
 workspace = true

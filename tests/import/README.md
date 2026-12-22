@@ -1,8 +1,10 @@
 # Import tests
 
 Files for the tests of automatic detection on import (docs/spec.md 10.1).
-The import test runner comes with the import code (roadmap.md M3).
-Until then, `mise run check:lang` checks that the expected results are well formed.
+`cargo test -p figlab-io` checks the M2 numeric CSV subset against `simple.csv`, `crlf.csv`,
+`utf8_bom.csv`, `missing_values.csv` and their expected results.
+`mise run check:lang` checks that all expected results are well formed.
+The full automatic detection tests follow in M3.
 
 ## Source and license
 

@@ -23,6 +23,8 @@ pub struct NumericArray {
     pub data_unit: String,
     /// `None` means unset. An explicit start of 0 and step of 1 use `Some`.
     pub coordinates: Option<Coordinates>,
+    /// Free text. An imported column starts with its file and import settings.
+    pub note: String,
 }
 
 impl NumericArray {
@@ -33,6 +35,7 @@ impl NumericArray {
             ascending: OnceLock::new(),
             data_unit: String::new(),
             coordinates: None,
+            note: String::new(),
         }
     }
 
