@@ -1,0 +1,12 @@
+{
+  "doc": "Registering a source does not make from optional.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E4006",
+      "line": 2,
+      "column": 1
+    }
+  ],
+  "outputs": []
+}

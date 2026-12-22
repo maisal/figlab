@@ -1,0 +1,5 @@
+source raw
+load "utf8_bom.csv" from=raw format=csv header=1
+graph fig1 width=60mm height=45mm
+plot fig1 signal vs time
+export fig1 "fig1.svg"

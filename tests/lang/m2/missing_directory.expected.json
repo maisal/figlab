@@ -1,0 +1,12 @@
+{
+  "doc": "Source registration fails when the directory does not exist.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5007",
+      "line": 1,
+      "column": 8
+    }
+  ],
+  "outputs": []
+}

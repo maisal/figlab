@@ -22,10 +22,10 @@ Each test is a source file and its expected result:
 - `mode` says how far the file is processed:
   - `parse`: lexing and parsing only (language.md Sections 2 and 3). Only E1xxx and E2xxx errors can occur. Names are not looked up, so undefined names are fine. Command names come from `spec/commands.json`.
   - `check`: also names and types, without running (E1xxx to E4xxx).
-  - `run`: the file runs. Expected values are added to the format when the first run tests are written.
+  - `run`: the file runs in a fresh session with the setup described in its folder. `outputs` lists the files the script writes relative to the project directory. An empty list means no files are written.
 - `errors` lists every error that the file must report, in order. An empty list means the file must be accepted with no errors.
 - Only the code and the position are compared. Messages may change.
-- Positions follow language.md 8: lines and columns start at 1, and columns count code points. `at` in `spec/errors.json` says where each E1xxx and E2xxx error points.
+- Positions follow language.md 8: lines and columns start at 1, and columns count code points. `at` in `spec/errors.json` says where each error used in these tests points.
 
 ## Folders
 
@@ -33,6 +33,7 @@ Each test is a source file and its expected result:
 |---|---|
 | `syntax/accept/` | Files that must parse with no errors |
 | `syntax/reject/` | Files with exactly one error each, so that the tests do not depend on how a parser recovers after an error |
+| [`m2/`](m2/README.md) | The CSV-to-SVG example and execution errors for the M2 runner. All of these files must parse. |
 
 ## Byte-exact files
 

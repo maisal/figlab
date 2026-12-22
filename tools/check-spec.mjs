@@ -305,6 +305,9 @@ if (existsSync(testSchema)) {
     const errorsList = data.errors ?? [];
     for (const e of errorsList) {
       if (!codes.has(e.code)) problem(path, `${e.code} is not in spec/errors.json`);
+      else if (!errors.errors.find((error) => error.code === e.code).at) {
+        problem(path, `${e.code} needs an at field in spec/errors.json`);
+      }
       if (data.mode === "parse" && !/^E[12]/.test(e.code)) {
         problem(path, `${e.code} cannot occur in parse mode (only E1xxx and E2xxx)`);
       }

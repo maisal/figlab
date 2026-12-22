@@ -52,7 +52,7 @@ The code of the experiments is in `experiments/`. It is not part of the product 
 
 - core: 1D arrays with coordinates and units, folders
 - io: simple CSV (UTF-8, comma-separated, one header row)
-- lang: lexer and parser for the whole grammar. Only `load`, `plot`, and `export` run
+- lang: lexer and parser for the whole grammar. Run the [M2 forms](spec.md#671-csv-to-svg-in-m2) of `source`, `load`, `graph`, `plot`, and `export`. The script registers the input folder and creates its graph explicitly
 - Graph model and graph operations in `figlab-graph` ([ADR 0016](adr/0016-graph-operations-in-rust.md)), with a JSON Schema for the graph model
 - render: xy lines, linear axes, ticks, labels, and SVG export. Labels need the first part of the text path (ADR 0010):
   - Arimo Regular, bundled without hinting (ADR 0013)
@@ -67,7 +67,7 @@ The code of the experiments is in `experiments/`. It is not part of the product 
 - wasm build: the compute and render modules, each in its own boundary package (development.md Section 2). Use the build settings of [ADR 0013](adr/0013-wasm-size-and-startup.md): a wasm-only Cargo profile (the native `figlab` command keeps opt-level 3), `wasm-bindgen --target web`, and `wasm-opt -Oz`. Pin wasm-bindgen-cli and binaryen in `mise.toml`
 - Measure the speed of fitting and decimation in the compute module with opt-level "z" and with 3, and fix its level (ADR 0013)
 
-Done when: on the published page, a dropped CSV can be saved as SVG, and the SVG is the same as the one from `figlab run`.
+Done when: drop the [example CSV](../tests/import/utf8_bom.csv) on the published page and save the plot as SVG. The bytes must match the output of [the same example on the command line](../tests/lang/m2/README.md), even after resizing the browser window.
 
 ### M3 Quick Plot → v0.1
 

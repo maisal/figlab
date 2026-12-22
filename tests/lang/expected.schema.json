@@ -6,6 +6,9 @@
   "type": "object",
   "required": ["doc", "mode", "errors"],
   "additionalProperties": false,
+  "if": { "properties": { "mode": { "const": "run" } } },
+  "then": { "required": ["outputs"] },
+  "else": { "not": { "required": ["outputs"] } },
   "properties": {
     "$schema": { "type": "string" },
     "doc": {
@@ -16,6 +19,12 @@
     "mode": {
       "description": "parse: lexing and parsing only (docs/language.md Sections 2 and 3, errors E1xxx and E2xxx). check: also names and types, without running (E1xxx to E4xxx). run: run the file.",
       "enum": ["parse", "check", "run"]
+    },
+    "outputs": {
+      "description": "Files written by the script, relative to the project directory.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
     },
     "errors": {
       "description": "Every error the file must report, in the order of their positions. An empty list means the file must be accepted.",
