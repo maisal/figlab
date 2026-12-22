@@ -18,7 +18,7 @@ patterns = ["glob:'**/*.rs'"]
 # Prettier would also rewrite the tables and lists of the Markdown documents.
 [fix.tools.prettier]
 command = ["pnpm", "exec", "prettier", "--stdin-filepath=$path"]
-patterns = ["glob:'web/**/*.ts'", "glob:'web/**/*.css'", "glob:'web/**/*.json'", "glob:'web/**/*.html'"]
+patterns = ["glob:'web/**/*.ts'", "glob:'web/**/*.tsx'", "glob:'web/**/*.css'", "glob:'web/**/*.json'", "glob:'web/**/*.html'"]
 
 # Once figlab fmt exists, also format command and user function files
 # [fix.tools.figlab]

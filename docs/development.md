@@ -89,6 +89,22 @@ figlab/
   - Today there is one placeholder package, `figlab-wasm`. The boundary packages replace it when the wasm build is added (roadmap.md M2). Each crate and package is added when it is first needed.
 - The JSON files in `spec/` are read by the parser, completion, help, and the web reference. Changing them updates everything.
 
+### 2.1 Web UI
+
+Use Preact 10 with `@preact/signals` ([ADR 0014](adr/0014-ui-framework.md)).
+Import components and types from `preact` and hooks from `preact/hooks`.
+Use `onInput` for text fields. Give lengths in inline styles explicit units, such as `"12px"`.
+
+Keep each independent part of the shared state in its own `signal`.
+Use `computed` to derive values from those signals.
+For example, changing the editor text should leave the graph drawing code idle.
+Keep Canvas and WebGL drawing outside the components.
+
+Run `mise run check:web` to type check, lint, format check and test the web app.
+The type and hook rules cover both `.ts` and `.tsx` files.
+Use the Vitest `happy-dom` environment for component tests that need a DOM.
+Use Playwright for tests that need browser layout.
+
 ## 3. Development environment
 
 ### 3.1 Pinned tool versions (mise)
@@ -223,7 +239,7 @@ patterns = ["glob:'**/*.rs'"]
 # Prettier would also rewrite the tables and lists of the Markdown documents.
 [fix.tools.prettier]
 command = ["pnpm", "exec", "prettier", "--stdin-filepath=$path"]
-patterns = ["glob:'web/**/*.ts'", "glob:'web/**/*.css'", "glob:'web/**/*.json'", "glob:'web/**/*.html'"]
+patterns = ["glob:'web/**/*.ts'", "glob:'web/**/*.tsx'", "glob:'web/**/*.css'", "glob:'web/**/*.json'", "glob:'web/**/*.html'"]
 
 # Once figlab fmt exists, also format command and user function files
 # [fix.tools.figlab]
