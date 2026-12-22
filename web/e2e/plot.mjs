@@ -98,10 +98,8 @@ try {
     return readFile(await file.path());
   }
   const svg = await save();
-  const xml = svg.toString();
-  assert.match(xml, /<path class="trace"[^>]*L/);
-  for (const label of ["signal", "time"])
-    assert.ok(xml.includes(">" + label + "</text>"));
+  if (process.env.FIGLAB_OUTPUT)
+    await writeFile(process.env.FIGLAB_OUTPUT, svg);
   await page.setViewportSize({ width: 620, height: 690 });
   await page.waitForFunction(
     ({ width, paintCount }) =>
@@ -109,12 +107,17 @@ try {
       window.paints > paintCount,
     first,
   );
+  const resized = await save();
+  if (process.env.FIGLAB_RESIZED_OUTPUT)
+    await writeFile(process.env.FIGLAB_RESIZED_OUTPUT, resized);
   assert.equal(await page.evaluate(() => window.outlines), first.cached);
-  assert.deepEqual(await save(), svg, "resize must not change the export");
+  const xml = svg.toString();
+  assert.match(xml, /<path class="trace"[^>]*L/);
+  for (const label of ["signal", "time"])
+    assert.ok(xml.includes(">" + label + "</text>"));
+  assert.deepEqual(resized, svg, "resize must not change the export");
   if (process.env.FIGLAB_REFERENCE)
     assert.deepEqual(svg, await readFile(process.env.FIGLAB_REFERENCE));
-  if (process.env.FIGLAB_OUTPUT)
-    await writeFile(process.env.FIGLAB_OUTPUT, svg);
   if (process.env.FIGLAB_SCREENSHOT)
     await page.screenshot({
       path: process.env.FIGLAB_SCREENSHOT,

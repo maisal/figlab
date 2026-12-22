@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="204.25452140748033pt" height="159.55124261811025pt" viewBox="0 0 204.25452140748033 159.55124261811025">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g fill="none" stroke="#000000" stroke-linecap="butt" stroke-linejoin="round">
+<path class="axis" stroke-width="0.75" d="M31.17578125 3 L31.17578125 130.55905511811025 L201.25452140748033 130.55905511811025"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 124.12962329098335 L35.05078125 124.12962329098335"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 101.1735157229144 L35.05078125 101.1735157229144"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 78.21740815484546 L35.05078125 78.21740815484546"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 55.261300586776514 L35.05078125 55.261300586776514"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 32.305193018707584 L35.05078125 32.305193018707584"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 9.349085450638668 L35.05078125 9.349085450638668"/>
+<path class="tick" stroke-width="0.75" d="M31.17578125 130.55905511811025 L31.17578125 126.68405511811025"/>
+<path class="tick" stroke-width="0.75" d="M75.93334444933693 130.55905511811025 L75.93334444933693 126.68405511811025"/>
+<path class="tick" stroke-width="0.75" d="M120.69090764867386 130.55905511811025 L120.69090764867386 126.68405511811025"/>
+<path class="tick" stroke-width="0.75" d="M165.44847084801077 130.55905511811025 L165.44847084801077 126.68405511811025"/>
+<path class="trace" stroke-width="1" d="M31.17578125 124.76091624910525 L40.12729388986739 113.78789683156829 L49.07880652973478 102.8952237905196 L58.03031916960215 91.25647725350863 L66.98183180946955 78.98643775837579 L75.93334444933693 69.35635063357086 L84.8848570892043 60.15095149877521 L93.83636972907169 48.9598490593416 L102.7878823689391 41.326943292958674 L111.73939500880647 33.32673980548666 L120.69090764867386 28.069791172398876 L129.64242028854125 22.39963260308585 L138.5939329284086 17.555893906223304 L147.54544556827602 13.928828910468422 L156.49695820814338 10.46245666769001 L165.44847084801077 8.79813886900502 L174.3999834878782 9.911510086056339 L183.35149612774555 10.439500560121918 L192.30300876761294 12.941716285041446 L201.25452140748033 13.710745888571763"/>
+</g>
+<text x="17.0546875" y="126.90306079098335" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.0</text>
+<text x="17.0546875" y="103.9469532229144" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.2</text>
+<text x="17.0546875" y="80.99084565484546" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.4</text>
+<text x="17.0546875" y="58.034738086776514" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.6</text>
+<text x="17.0546875" y="35.078630518707584" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.8</text>
+<text x="17.0546875" y="12.122522950638668" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">1.0</text>
+<text x="25.615234375" y="140.80124261811025" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.0</text>
+<text x="70.37279757433693" y="140.80124261811025" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">0.5</text>
+<text x="115.13036077367386" y="140.80124261811025" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">1.0</text>
+<text x="159.88792397301077" y="140.80124261811025" font-family="Arimo, Arial, sans-serif" font-size="8" xml:space="preserve" textLength="11.12109375" lengthAdjust="spacingAndGlyphs">1.5</text>
+<text x="107.71393062561516" y="154.64401605561025" font-family="Arimo, Arial, sans-serif" font-size="9" xml:space="preserve" textLength="17.00244140625" lengthAdjust="spacingAndGlyphs">time</text>
+<text x="11.1474609375" y="78.53709591843013" font-family="Arimo, Arial, sans-serif" font-size="9" xml:space="preserve" textLength="23.51513671875" lengthAdjust="spacingAndGlyphs" transform="rotate(-90 11.1474609375 78.53709591843013)">signal</text>
+</svg>

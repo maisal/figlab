@@ -1,3 +1,5 @@
 # Test data: keep the bytes exactly as written (CRLF, lone CR, BOM, invalid UTF-8, Shift_JIS).
 tests/lang/** -text
 tests/import/** -text
+tests/figures/m2/*.figc -text
+tests/figures/m2/expected.svg -text

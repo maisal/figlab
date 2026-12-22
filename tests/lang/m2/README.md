@@ -57,7 +57,7 @@ Check these points in the single trace. The x values must come from the file.
 5. Resize the window and download again under a different name. Compare the new file with the CLI output too.
 
 The runner tests check the array values above.
-The reviewed reference SVG and automated comparison come with [#59](https://github.com/maisal/figlab/issues/59).
+Run `mise run figures` to compare with the [reviewed reference SVG](../../figures/m2/README.md).
 
 ## Check the failures
 

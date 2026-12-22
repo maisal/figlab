@@ -55,6 +55,9 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.hashes.outputs.linux }}
+      wasm: ${{ steps.hashes.outputs.wasm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -62,3 +65,86 @@ jobs:
           install_args: rust node pnpm github:wasm-bindgen/wasm-bindgen aqua:WebAssembly/binaryen
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run --skip-tools check:web
+      - name: Export with the Linux CLI and the built wasm modules
+        run: |
+          test "$(uname -m)" = x86_64
+          mise run --skip-tools figures
+          node tools/figures.mjs wasm
+      - id: hashes
+        run: |
+          echo "linux=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
+          echo "wasm=$(cat target/figures/wasm/hashes.json)" >> "$GITHUB_OUTPUT"
+      - name: Compare Chrome downloads with the Linux CLI before and after resize
+        env:
+          FIGLAB_REFERENCE: target/figures/native/figure.svg
+          FIGLAB_OUTPUT: target/figures/chrome.svg
+          FIGLAB_RESIZED_OUTPUT: target/figures/chrome-resized.svg
+          BROWSER_CHANNEL: chrome
+        run: node web/e2e/plot.mjs
+      - name: Repeat the download comparison in Firefox
+        env:
+          FIGLAB_REFERENCE: target/figures/native/figure.svg
+          FIGLAB_OUTPUT: target/figures/firefox.svg
+          FIGLAB_RESIZED_OUTPUT: target/figures/firefox-resized.svg
+          BROWSER_NAME: firefox
+        run: |
+          pnpm exec playwright install firefox
+          node web/e2e/plot.mjs
+      - name: Keep diffs for browser mismatches
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for file in target/figures/*.svg; do
+            if ! cmp -s target/figures/native/figure.svg "$file"; then
+              diff -u target/figures/native/figure.svg "$file" > "$file.diff" || test "$?" = 1
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: figures-linux-wasm
+          retention-days: 7
+          path: |
+            target/figures/
+            tests/figures/m2/expected.svg
+
+  figures:
+    runs-on: macos-15
+    outputs:
+      macos: ${{ steps.hashes.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: test "$(uname -m)" = arm64
+      - run: mise run --skip-tools figures
+      - id: hashes
+        run: echo "macos=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: figures-macos
+          retention-days: 7
+          path: |
+            target/figures/
+            tests/figures/m2/expected.svg
+
+  determinism:
+    needs: [web, figures]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Compare SHA-256 of the selected f64 pairs and SVG bytes for both inputs
+        env:
+          LINUX: ${{ needs.web.outputs.linux }}
+          WASM: ${{ needs.web.outputs.wasm }}
+          MACOS: ${{ needs.figures.outputs.macos }}
+        shell: bash
+        run: |
+          jq -e . <<<"$LINUX" > linux.json
+          jq -e . <<<"$MACOS" > macos.json
+          jq -e . <<<"$WASM" > wasm.json
+          test -s linux.json
+          diff -u linux.json macos.json
+          diff -u linux.json wasm.json
