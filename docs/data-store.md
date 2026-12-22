@@ -34,6 +34,35 @@ Assignment needs a destination (E3007). A variable keeps its number or
 string type. An array keeps its shape, coordinates, labels, data unit
 and note. The caller evaluates the right side first.
 
+## Removing and moving entries
+
+`Store::remove` removes an array, a variable or an empty folder.
+Removing a nonempty folder needs `recursive=true` (E5009). If the
+current folder disappears, the store enters the nearest surviving parent.
+
+`Store::move_entry` takes a destination path, including the new name.
+Its parent must exist. Moving a folder moves all its descendants and
+their notes. The current folder follows a move. The usual insertion
+rules apply at the destination, including the case check for a rename.
+Replacing a folder discards its old subtree. If the current folder was in
+that subtree, the new folder becomes current (spec.md 5).
+Moving an entry onto itself needs `Replace` and leaves it unchanged.
+
+Pass the remaining byte budget after counting all live data. A move
+reserves the new current path if needed. It also stages each old key,
+new key and new path. The estimate counts the bytes of all three strings
+and 24 bytes per string slot on both native and wasm builds. The store
+checks the budget and a 2 GB ceiling before preparing the list. A size
+or reservation failure gives `FolderError::TooLarge`. Both trees and the
+current folder remain unchanged.
+
+The store rejects removal or movement of the root. It also rejects a
+move into a descendant or over an ancestor. These safeguards have no
+diagnostic code in the language yet. The store checks both paths before
+changing either tree. Moving an array keeps its storage and plot view.
+Readers can finish using an old view after replacement or removal.
+These methods change only the store. They leave graph paths to the caller.
+
 ## Stored arrays
 
 [`data::Array`](../crates/figlab-core/src/data.rs) uses the vector and
