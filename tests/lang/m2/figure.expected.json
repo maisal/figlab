@@ -1,0 +1,8 @@
+{
+  "doc": "Load two columns and save one line plot as SVG.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [
+    "fig1.svg"
+  ]
+}

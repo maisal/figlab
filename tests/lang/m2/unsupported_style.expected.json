@@ -1,0 +1,12 @@
+{
+  "doc": "The M2 runner only draws lines. The markers option value is valid syntax.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5011",
+      "line": 4,
+      "column": 26
+    }
+  ],
+  "outputs": []
+}

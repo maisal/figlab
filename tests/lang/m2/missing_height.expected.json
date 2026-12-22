@@ -1,0 +1,12 @@
+{
+  "doc": "The M2 runner needs both plot dimensions.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5011",
+      "line": 1,
+      "column": 1
+    }
+  ],
+  "outputs": []
+}

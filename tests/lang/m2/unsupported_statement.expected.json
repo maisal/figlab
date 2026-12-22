@@ -1,0 +1,12 @@
+{
+  "doc": "A valid definition stops the M2 runner before export.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5011",
+      "line": 5,
+      "column": 1
+    }
+  ],
+  "outputs": []
+}

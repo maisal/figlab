@@ -382,11 +382,15 @@ fn gauss_linbg(x | a, c, w, b0, b1) = a*exp(-((x - c)/w)^2) + b0 + b1*x
 | E2xxx | Syntax (does not match the EBNF; invalid assignment target) |
 | E3xxx | Names (undefined, duplicate, differing only in case, use of a reserved word) |
 | E4xxx | Types and arguments (type mismatch; unknown or repeated option; wrong number of arguments; wrong number of indices) |
-| E5xxx | Runtime (out of range, shape mismatch, coordinate conflicts, numeric conversion, invalid computed names, files that cannot be read or written) |
+| E5xxx | Runtime (out of range, shape mismatch, coordinate conflicts, numeric conversion, invalid computed names, file errors, features the build cannot run) |
 
 - Each problem has exactly one code, whichever tool finds it.
 - E1xxx to E4xxx can be detected without running. Some need the project's data (`figlab check --project`).
 - E5xxx are usually found when running, because they depend on computed values or on files and folders at that time. `figlab check --project` may also report one when the project's data already shows the problem.
+- A build may parse more than it can run. E5011 is an execution error. In M2 (spec.md 6.7.1), check each parsed statement in this order:
+  1. For a command, check the argument count, option names, duplicates and required options. Check the types and allowed values of literals and enum words. Use E4001 to E4006 for these errors, even on an unsupported command. Do not resolve names or evaluate expressions at this step.
+  2. If the statement, its positional form or an omitted option is unsupported, report E5011 at the start of the statement. Otherwise check the options in source order. Report E5011 at the first unsupported option or option value, on the option name.
+  3. Resolve names and evaluate only the supported forms. For example, `let y = missing + 1` gives E5011 at `let` without looking up `missing`.
 - A fit that does not converge is not an error. Its results are stored with `converged` set to 0, and a warning is shown.
 - A statement with an error is not executed. Running a command file stops at the first error. When checking, every statement is checked and all errors are reported.
 - Blocks are found from the lines alone, before statements are parsed. A statement whose first token is `for` opens a block, and an `end` line at the same depth closes it (2.1). So an error inside a statement does not change the blocks.
@@ -414,7 +418,7 @@ Details (list of options, types, defaults) are defined in `commands.json`.
 
 In `plot`, an axis becomes a category axis in two cases (spec.md 8.3.1). One is a string array given as x (after `vs`). The other is an array with dimension labels given without `vs`. A numeric array never gives a category axis.
 
-`source <name>` registers a source folder under a name. The first time, a folder picker opens and the access permission is stored in the browser.
+`source <name>` registers a source folder under a name. In the browser, the first use opens a folder picker and stores the access permission. For the M2 command line, see 10.2.
 
 ## 10. Verification
 
@@ -487,6 +491,12 @@ The computational core (Rust) is also built, from the same source as the browser
 | `figlab help [<name>] [--json]` | Shows the help of commands, functions, and fit models (the same content as `help` in the app) |
 | `figlab lsp` | Runs as a Language Server Protocol server. VS Code, Neovim, etc. get the same highlighting, completion, help, and diagnostics as the app (v1) |
 | `figlab test <dir>` | Runs the conformance tests |
+
+In M2, `figlab run` starts with an empty root folder and no registered sources or graphs.
+`source raw` registers the existing folder `<dir>/raw` without a prompt.
+`export fig1 "fig1.svg"` writes `<dir>/fig1.svg`.
+Both paths use the directory given by `--project`, regardless of the script's location.
+See [spec.md 6.7.1](spec.md#671-csv-to-svg-in-m2) for the supported forms and [the M2 tests](../tests/lang/m2/README.md) for the setup.
 
 To make results bit-identical between the browser and the command line:
 

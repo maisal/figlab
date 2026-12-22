@@ -368,6 +368,47 @@ Details are in language.md Section 10.
 - The definitions of commands and functions are published in machine-readable form as `commands.json`. AI can read it to write commands and verify them with `figlab check`.
 - Errors are reported in a fixed format: `<file>:<line>:<column>: <code>: <message>`.
 
+#### 6.7.1 CSV to SVG in M2
+
+The [M2 example](../tests/lang/m2/README.md) runs the same plot on the command line and on the published page ([#42](https://github.com/maisal/figlab/issues/42)).
+The script registers its input folder and creates its graph explicitly. This lets it run without a saved project or a folder picker.
+
+**Command line.** `figlab run <script.figc> --project <dir>` starts a new session in memory.
+The script path is relative to the caller's working directory unless it is absolute.
+The existing directory `<dir>` holds the source folders and receives the exports.
+Each run starts in an empty `root` with no graphs or sources. It neither reads nor writes project state (Section 11).
+
+The parser accepts the full grammar. In M2 the runner supports the following forms.
+Use simple names and quoted file names without directory components or wildcards.
+Give `from` a source name, `format` and `style` a bare word, and the other options literal values.
+Options follow the positional arguments in any order. Only the canonical format puts them in the order in `commands.json` (language.md 10.3).
+
+| Form | Effect and options in M2 |
+|---|---|
+| `source name` | Register the existing subfolder `<dir>/<name>` under that name. Repeating the registration keeps the binding. |
+| `load "file.csv" from=name` | Read one UTF-8, comma-separated file from the registered source. Skip a leading BOM. Use one header row of valid names and one numeric array per column in `root`. Accept explicit `format=csv` and `header=1`. |
+| `graph name width=60mm height=45mm` | Create an empty graph. Supply both plot dimensions as length literals. Omitting either dimension gives E5011 at `graph` in M2. The example uses 60 mm by 45 mm. |
+| `plot name y vs x` | Add a line to an existing graph using two numeric columns of equal length. Use the y name as the trace ID. Accept explicit `style=line`. |
+| `export name "file.svg"` | Write the graph as SVG to `<dir>/file.svg`. No export options run in M2. |
+
+`load`, `graph` and `plot` also accept `replace=true` or `replace=false`. A duplicate name gives E3008 unless replacement is requested.
+An unregistered source or missing graph gives E3001. A missing `from` gives E4006.
+`source` checks its directory when it runs. A missing or inaccessible directory or a path to a file gives E5007 at the source name.
+An unreadable or malformed CSV gives E5007 at the file name in `load`. A failed write gives E5007 at the file name in `export`.
+For statements, options or argument forms outside this subset, the runner reports E5011 (language.md Section 8).
+It stops at the first error with a nonzero exit status. The failed statement has no effect. A successful run exits with status zero.
+
+**Browser.** Drop the same file into a fresh session. The dropped `File` supplies the input directly (Section 10).
+No folder permission is needed. For the two-column example, use the first column as x and the second as y.
+Create the same graph and trace as the script, then offer the SVG as a download.
+
+**Shared figure.** Plot `signal` against `time` in a 60 mm by 45 mm plot area. Margins for text increase the total SVG size.
+Use linear bottom and left axes with automatic ranges and ticks. Label them `time` and `signal` respectively.
+Use Arimo Regular at 9 pt for axis labels and 8 pt for tick labels. Draw a solid black 1 pt line without markers.
+Leave the legend out of the M2 drawing. Keep labels as SVG `<text>`.
+Select line points at 1200 dpi for SVG (9.3), independent of the screen size. This leaves the output in vector form.
+The downloaded SVG and the CLI file must match byte for byte, even after resizing the window.
+
 ### 6.8 Help
 
 Descriptions of commands, built-in functions, fit models, and user functions can be viewed with the same content everywhere.

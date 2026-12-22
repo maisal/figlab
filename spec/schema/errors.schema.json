@@ -48,7 +48,7 @@
           "pattern": "^[a-z`'{(]"
         },
         "at": {
-          "description": "Where the error points (docs/language.md 8). Required for E1xxx and E2xxx, which the conformance tests check by position.",
+          "description": "Where the error points (docs/language.md 8). Required for E1xxx and E2xxx, and for all other codes used in conformance tests.",
           "type": "string",
           "minLength": 1
         },

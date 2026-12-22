@@ -1,0 +1,12 @@
+{
+  "doc": "The raw subfolder exists but the script has not registered it.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E3001",
+      "line": 1,
+      "column": 26
+    }
+  ],
+  "outputs": []
+}

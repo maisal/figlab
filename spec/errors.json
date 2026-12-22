@@ -189,7 +189,8 @@
       "code": "E3001",
       "name": "undefined_name",
       "message": "undefined name '{name}'",
-      "doc": "The name is looked up in the current folder only. Write a path such as `root.a.b` for other folders. The message may suggest a similar name.",
+      "at": "the first character of the first undefined name in the reference",
+      "doc": "An unqualified array, variable or folder name is looked up in the current folder only. Write a path such as `root.a.b` for other folders. This error also covers an unregistered source or a missing graph or trace.",
       "section": "language.md 7"
     },
     {
@@ -322,6 +323,7 @@
       "code": "E4006",
       "name": "missing_option",
       "message": "'{command}' needs the option '{option}'",
+      "at": "the command name",
       "doc": "The option is required.",
       "section": "language.md 5.4"
     },
@@ -406,6 +408,7 @@
       "code": "E5007",
       "name": "cannot_access_file",
       "message": "cannot read or write '{file}': {reason}",
+      "at": "the source name in source or the opening quote of the file name in load or export",
       "doc": "The file does not exist, cannot be opened or written, or is not in the expected format.",
       "section": "spec.md 10"
     },
@@ -429,6 +432,14 @@
       "message": "{operation} is not possible on a category axis",
       "doc": "Log scale, fitting, and coordinate ranges are not possible on a category axis.",
       "section": "spec.md 8.3.1"
+    },
+    {
+      "code": "E5011",
+      "name": "unsupported_feature",
+      "message": "this build cannot run {feature}",
+      "at": "the first token for an unsupported statement, positional form or omitted option, otherwise the first unsupported option name in source order",
+      "doc": "The current build can parse this form but cannot execute it. Parsing alone never reports this error.",
+      "section": "language.md 8"
     }
   ]
 }

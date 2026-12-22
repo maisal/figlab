@@ -1,0 +1,12 @@
+{
+  "doc": "Plotting requires an existing graph.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E3001",
+      "line": 3,
+      "column": 6
+    }
+  ],
+  "outputs": []
+}
