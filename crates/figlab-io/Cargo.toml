@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 csv = "1.4"
+encoding_rs = "0.8"
 figlab-core.workspace = true
 
 [dev-dependencies]

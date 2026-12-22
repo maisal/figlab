@@ -138,9 +138,13 @@ fn unquote(field: &str) -> Option<&str> {
     (!inner.contains('"')).then_some(inner)
 }
 
-fn number(field: &str) -> Option<f64> {
+pub(super) fn missing(field: &str) -> bool {
+    matches!(field.trim(), "" | "NaN" | "nan" | "NA" | "N/A" | "-")
+}
+
+pub(super) fn number(field: &str) -> Option<f64> {
     match field.trim() {
-        "" | "NaN" | "nan" | "NA" | "N/A" | "-" => Some(f64::NAN),
+        text if missing(text) => Some(f64::NAN),
         "inf" | "+inf" => Some(f64::INFINITY),
         "-inf" => Some(f64::NEG_INFINITY),
         text => text.parse::<f64>().ok().filter(|v| v.is_finite()),

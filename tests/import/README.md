@@ -3,8 +3,11 @@
 Files for the tests of automatic detection on import (docs/spec.md 10.1).
 `cargo test -p figlab-io` checks the M2 numeric CSV subset against `simple.csv`, `crlf.csv`,
 `utf8_bom.csv`, `missing_values.csv` and their expected results.
+The same Cargo command runs the M3 detection tests in [detect.rs](../../crates/figlab-io/tests/detect.rs).
+They read every file with a matching `.expected.json` and check the detected settings,
+column labels, units, types, missing counts and row counts. They also check actual
+values in short tables, quoted fields, invalid input and calendar dates.
 `mise run check:lang` checks that all expected results are well formed.
-The full automatic detection tests follow in M3.
 
 ## Source and license
 
