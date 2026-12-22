@@ -1,4 +1,4 @@
-import init, { CsvInput, type Samples } from "../wasm/compute.js";
+import init, { CsvInput, CsvStream, type Samples } from "../wasm/compute.js";
 import {
   initialSelection,
   lineColumns,
@@ -20,41 +20,89 @@ type Table = {
   name: string;
 };
 let table: Table | undefined;
-let busy = false;
+let active: number | undefined;
+let cancelled = false;
+
+function checkCancelled() {
+  if (cancelled) throw new Error("Import cancelled");
+}
 let reply: ((message: Applied) => void) | undefined;
 
 function send(message: WorkerMessage) {
   const transfer =
-    message.kind === "points"
+    "points" in message
       ? [message.points]
-      : message.kind === "cells"
+      : "cells" in message
         ? [message.cells]
         : [];
   globalThis.postMessage(message, { transfer });
 }
 
-async function read(file: File) {
+const CHUNK = 1024 * 1024;
+
+async function incremental(file: File) {
+  const reader = new CsvStream(file.size);
+  try {
+    for (let start = 0; start < file.size; start += CHUNK) {
+      const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
+      checkCancelled();
+      if (!reader.push(new Uint8Array(bytes))) {
+        reader.free();
+        return undefined;
+      }
+    }
+  } catch (error) {
+    reader.free();
+    throw error;
+  }
+  return reader;
+}
+
+async function read(file: File, preview = false) {
   const module = await startup;
   if (module instanceof Error) throw module;
   const { memory } = module;
   let input: CsvInput | undefined;
   try {
-    if (file.size > 0x7fffffff) throw new Error("the file is too large");
-    input = new CsvInput(file.size);
-    const address = input.address();
-    const size = 1024 * 1024;
-    for (let start = 0; start < file.size; start += size) {
-      const bytes = await file.slice(start, start + size).arrayBuffer();
-      new Uint8Array(memory.buffer, address + start, bytes.byteLength).set(
-        new Uint8Array(bytes),
+    if (file.size > 500_000_000)
+      throw new Error("table exceeds the import memory budget");
+    if (preview) {
+      // Never guess at the encoding of a partial line or split character.
+      const first = new Uint8Array(
+        await file.slice(0, 256 * 1024).arrayBuffer(),
       );
+      checkCancelled();
+      const end = first.lastIndexOf(10) + 1;
+      if (!end) throw new Error("No complete rows in the preview");
+      input = new CsvInput(end);
+      new Uint8Array(memory.buffer, input.address(), end).set(
+        first.subarray(0, end),
+      );
+    } else {
+      if (file.size > CHUNK) {
+        const reader = await incremental(file);
+        const result = reader?.finish(file.name, BigInt(file.lastModified));
+        if (result) return result;
+      }
+      // Another format, or a late ambiguity. Full detection sees the entire file.
+      input = new CsvInput(file.size);
+      const address = input.address();
+      for (let start = 0; start < file.size; start += CHUNK) {
+        const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
+        checkCancelled();
+        new Uint8Array(memory.buffer, address + start, bytes.byteLength).set(
+          new Uint8Array(bytes),
+        );
+      }
     }
   } catch (error) {
     input?.free();
+    checkCancelled();
     const reason =
       error instanceof Error && error.message
         ? error.message
         : "cannot read CSV data";
+    if (/^E\d{4}: /.test(reason)) throw error;
     throw new Error(`E5007: cannot read or write '${file.name}': ${reason}`, {
       cause: error,
     });
@@ -118,7 +166,12 @@ function describe(samples: Samples, name: string): Table {
   return { samples, name, columns, summary: parts.join(" · ") };
 }
 
-async function plot(id: number, source: Table, selection: Selection | null) {
+async function plot(
+  id: number,
+  source: Table,
+  selection: Selection | null,
+  preview = false,
+) {
   if (!selection)
     throw new Error(
       `E5007: cannot read or write '${source.name}': a line plot needs an X column and a numeric Y column`,
@@ -133,20 +186,43 @@ async function plot(id: number, source: Table, selection: Selection | null) {
   )
     throw new Error("Invalid column selection");
   const { samples, columns, summary } = source;
+  checkCancelled();
   await apply(id, 0, samples.create_graph(x, y.length > 1));
   for (const [index, name] of y.entries()) {
+    checkCancelled();
     await apply(id, index + 1, samples.add_trace(x, name, index));
   }
-  send({ kind: "opened", id, info: { columns, summary, selection } });
+  checkCancelled();
+  if (preview) {
+    const counts = new Uint32Array(y.length);
+    const paths = y.map((name) => ["root." + x, "root." + name]);
+    const { buffer } = samples.points(JSON.stringify(paths), counts, 960);
+    if (!(buffer instanceof ArrayBuffer))
+      throw new Error("Expected a transferable buffer");
+    send({
+      kind: "preview",
+      id,
+      rows: columns[0]?.count ?? 0,
+      points: buffer,
+      counts: [...counts],
+    });
+  } else {
+    send({ kind: "opened", id, info: { columns, summary, selection } });
+  }
 }
 
 async function run(request: Request) {
   const { id } = request;
-  if (request.kind === "open") {
-    const samples = await read(request.file);
+  if (request.kind === "open" || request.kind === "preview") {
+    const preview = request.kind === "preview";
+    const samples = await read(request.file, preview);
     try {
       const next = describe(samples, request.file.name);
-      await plot(id, next, initialSelection(next.columns));
+      await plot(id, next, initialSelection(next.columns), preview);
+      if (preview) {
+        samples.free();
+        return;
+      }
       table?.samples.free();
       table = next;
     } catch (error) {
@@ -197,14 +273,17 @@ async function run(request: Request) {
 globalThis.onmessage = ({ data }: MessageEvent<MainMessage>) => {
   if (data.kind === "applied") {
     reply?.(data);
-  } else if (busy) {
+  } else if (data.kind === "cancel") {
+    if (data.id === active) cancelled = true;
+  } else if (active !== undefined) {
     send({
       kind: "failed",
       id: data.id,
       error: "Another request is in progress",
     });
   } else {
-    busy = true;
+    active = data.id;
+    cancelled = false;
     void run(data)
       .catch((error: unknown) => {
         send({
@@ -214,7 +293,7 @@ globalThis.onmessage = ({ data }: MessageEvent<MainMessage>) => {
         });
       })
       .finally(() => {
-        busy = false;
+        active = undefined;
       });
   }
 };

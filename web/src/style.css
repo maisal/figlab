@@ -235,3 +235,13 @@ canvas {
     font-size: 0.78rem;
   }
 }
+
+.importing {
+  width: min(100%, 960px);
+}
+.importing .page {
+  margin-top: 16px;
+}
+.importing .waiting {
+  visibility: hidden;
+}

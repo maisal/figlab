@@ -23,3 +23,8 @@ Set `FIGLAB_OUTPUT` and `FIGLAB_RESIZED_OUTPUT` to two different file paths
 to keep both downloads even if the comparison fails. To check a running site, set
 `FIGLAB_URL` to its root URL with a trailing slash and run
 `node web/e2e/plot.mjs` from the repository root.
+
+For files over 1 MiB, the test observes a preview on the canvas before the
+worker starts the full read. It then checks that a malformed last row
+leaves the previous SVG unchanged. Run `node tools/check-worker.mjs` after
+the production build to check cancellation and the general reader fallback.

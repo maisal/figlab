@@ -243,6 +243,60 @@ try {
   await page.keyboard.press("Escape");
   await table.waitFor({ state: "hidden" });
   assert.deepEqual(await save(), beforeTable);
+  // Observe the real worker boundary. The prefix must be painted before
+  // the full read starts. Keep the bytes inside the test page.
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    window.previews = [];
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message.kind === "open" && message.file.size > 1024 * 1024) {
+        const c = document.querySelector(".importing canvas");
+        const painted =
+          c?.getContext("2d").getImageData(0, 0, 1, 1).data[3] === 255;
+        window.previews.push(painted);
+        if (message.file.name === "cancel.csv") {
+          post.call(this, message, ...args);
+          document.querySelector(".importing button").click();
+          return;
+        }
+      }
+      return post.call(this, message, ...args);
+    };
+  });
+  async function large(name, last) {
+    await page.locator(".workspace").evaluate(
+      (area, { name, last }) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File(["x,a\n", "0,1\n".repeat(262144), last], name),
+        );
+        area.dispatchEvent(
+          new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: transfer,
+          }),
+        );
+      },
+      { name, last },
+    );
+  }
+  await large("large.csv", "1,8");
+  await page.getByRole("heading", { name: "large.csv" }).waitFor();
+  const largeSvg = await save();
+  assert.match(largeSvg.toString(), />a<\/text>/);
+  await large("late.csv", "1,bad");
+  await page.getByRole("status").locator(".error").waitFor();
+  assert.deepEqual(await save(), largeSvg);
+  await large("cancel.csv", "1,99");
+  await page.getByRole("heading", { name: "large.csv" }).waitFor();
+  assert.equal(await page.getByRole("status").locator(".error").count(), 0);
+  assert.deepEqual(await save(), largeSvg);
+  assert.deepEqual(await page.evaluate(() => window.previews), [
+    true,
+    true,
+    true,
+  ]);
   assert.deepEqual(failures, []);
   console.log(
     browserType.name(),
