@@ -23,14 +23,18 @@ libm = "0.2.16"
 # Keep this version in sync with the CLI in mise.toml.
 wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
 
-# The native CLI keeps Cargo's release settings. Compare "z" with 3 for
-# compute in the M2 benchmark before choosing its final level (ADR 0013).
+# Keep native release at 3 and optimize render for size (ADR 0013).
 [profile.wasm]
 inherits = "release"
 opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# Build the compute module and its dependencies for speed (ADR 0017).
+[profile.wasm-compute]
+inherits = "wasm"
+opt-level = 3
 
 [workspace.lints.rust]
 missing_docs = "warn"

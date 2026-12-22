@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "bench-compute"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+a2 = { package = "s6fit", path = "../s6-fit/crates/s6fit", default-features = false }
+figlab-core = { path = "../../crates/figlab-core" }
+wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
+
+# Mirror the production wasm settings. run.sh changes only the opt-level.
+[profile.wasm]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"

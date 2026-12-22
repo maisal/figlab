@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-10-14
+- Follow-up in [ADR 0017](0017-compute-wasm-optimization.md) on the compute optimization level.
 
 ## Context
 

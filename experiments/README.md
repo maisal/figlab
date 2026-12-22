@@ -1,6 +1,6 @@
 # Experiments
 
-This folder holds the code of the M1 experiments (docs/roadmap.md M1).
+This folder holds the code of the experiments in [the roadmap](../docs/roadmap.md).
 Each experiment answers one question and ends with an ADR in `docs/adr/`.
 
 The code here is not part of figlab:
@@ -22,6 +22,7 @@ One folder per experiment:
 | `s4-size/` | The size of the wasm modules, loading export later, and startup within 2 seconds |
 | `s5-ui/` | The UI framework |
 | `s6-fit/` | Fitting: the `levenberg-marquardt` crate with bounds, cmpfit, and others on NIST StRD |
+| [`m2-compute/`](m2-compute/README.md) | Which Rust optimization level to use for compute wasm |
 
 Each folder has a `README.md` with:
 
