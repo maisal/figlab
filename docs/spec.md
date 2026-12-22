@@ -713,6 +713,8 @@ The screen has three layers:
 For a linear xy line, x and y must have the same length.
 A plotted line keeps shared handles to both arrays so it can reuse its min/max pyramid across requests. Replacing either array invalidates that line and its pyramid.
 The worker checks the order of x once per array. Equal x values are allowed.
+The same check records whether x has missing values. If there are none, building the pyramid only needs to read y.
+A block of equal y values uses the first sample for both extrema.
 A missing x breaks the line in the column of the preceding x.
 The M2 selector reports unsorted x to its caller. How to draw such a line remains open.
 
@@ -1018,7 +1020,7 @@ point 238
 - Hidden series (12.3.3) are excluded.
 - In Quick Plot, search the visible part of the original ascending X array. Use CSS pixels for distances. The closest point must be within 8 pixels. Unified mode needs a visible sample within 8 horizontal pixels. Then find the nearest visible X in each series. Skip missing samples and nonpositive values on log axes.
 - Number samples from zero. For date-time columns, keep the original timestamp when copying a point. In elapsed mode, show seconds and the original timestamp together. Changing the plot or its view clears pinned points. Invalid hover geometry gives E5007.
-- For a single series, stop the search at the trigger radius. A unified search across several series can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
+- In unified mode, search within the trigger radius until one series has a hit. Then also find the nearest visible sample in each other series, including those checked earlier. Only a full search can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
 
 #### 12.3.3 Showing and hiding series
 
