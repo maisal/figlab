@@ -87,16 +87,30 @@ impl<A: Deref<Target = NumericArray>> LineTrace<A> {
         max: f64,
         resolution: Resolution,
     ) -> Result<Vec<[f64; 2]>, LineError> {
-        if !min.is_finite() || !max.is_finite() || min >= max {
+        self.select_relative(min, max, resolution, 0.0)
+    }
+
+    /// Select and return points with x measured from an origin. Compare in
+    /// these coordinates so a narrow view does not round to a single instant
+    /// when added to a large time stamp.
+    pub fn select_relative(
+        &mut self,
+        min: f64,
+        max: f64,
+        resolution: Resolution,
+        origin: f64,
+    ) -> Result<Vec<[f64; 2]>, LineError> {
+        if !origin.is_finite() || !min.is_finite() || !max.is_finite() || min >= max {
             return Err(LineError::InvalidRange);
         }
         let columns = resolution.columns()?;
         let (x, y) = (self.x.values(), self.y.values());
-        let start = partition(x, |x| x < min).saturating_sub(1);
-        let end = (partition(x, |x| x <= max) + 1).min(x.len());
+        let start = partition(x, |x| x - origin < min).saturating_sub(1);
+        let end = (partition(x, |x| x - origin <= max) + 1).min(x.len());
         let mut selection = Selection {
             x,
             y,
+            origin,
             min,
             max,
             columns,
@@ -220,6 +234,7 @@ struct Run {
 struct Selection<'a> {
     x: &'a [f64],
     y: &'a [f64],
+    origin: f64,
     min: f64,
     max: f64,
     columns: u32,
@@ -233,6 +248,7 @@ struct Selection<'a> {
 impl Selection<'_> {
     // Each outside neighbor has a column of its own.
     fn column_of(&self, x: f64) -> i64 {
+        let x = x - self.origin;
         if x < self.min {
             return -1;
         }
@@ -353,7 +369,7 @@ impl Selection<'_> {
         let mut previous = None;
         for i in indices {
             if previous != Some(i) {
-                self.points.push([self.x[i], self.y[i]]);
+                self.points.push([self.x[i] - self.origin, self.y[i]]);
                 previous = Some(i);
             }
         }
