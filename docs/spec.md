@@ -477,6 +477,11 @@ fn gauss2(x | a1, c1, w1, a2, c2, w2) =
 
 - Several arrays are shown side by side as columns. 2D arrays are expanded into several columns. Coordinates can also be shown as a column.
 - The table uses virtual scrolling (only the visible rows are fetched from the compute worker), so scrolling stays smooth even with 10 million rows.
+- In M3, **Table** shows the imported data in file order. It is read only. Column headings keep the source labels and units. The index starts at 0 as in the command language.
+- Show numbers with enough digits to recover their values. Keep signed zero and infinities. Mark missing samples with a dash. Show the original date and time, even when the plot shows elapsed seconds.
+- Only the visible rows and columns cross to the main thread. The scroll bar can cover 10 million rows. Enter an index and choose **Go** to locate an exact sample. Closing the table leaves the selected traces and the SVG unchanged.
+- While a dialog is open, ignore file drops. Shorten text over 1024 UTF-16 code units in the table and its tooltips with an ellipsis. Keep the full text in the worker.
+- A table request can include up to 256 rows, 64 columns and 8 MiB of text cells in UTF-8. If the text exceeds this limit, report E5007 and keep the graph available.
 - Editing a cell runs the matching assignment command (`w[12] = 3.4`) and records it in the history.
 - Copy and paste with spreadsheet software works (tab-separated text). Pasting into an empty column creates a new array and records the matching command in the history.
 

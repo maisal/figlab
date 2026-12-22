@@ -24,7 +24,12 @@ let busy = false;
 let reply: ((message: Applied) => void) | undefined;
 
 function send(message: WorkerMessage) {
-  const transfer = message.kind === "points" ? [message.points] : [];
+  const transfer =
+    message.kind === "points"
+      ? [message.points]
+      : message.kind === "cells"
+        ? [message.cells]
+        : [];
   globalThis.postMessage(message, { transfer });
 }
 
@@ -152,6 +157,29 @@ async function run(request: Request) {
   }
   if (!table) throw new Error("No file is open");
   if (request.kind === "select") return plot(id, table, request.selection);
+  if (request.kind === "cells") {
+    const { row, rows, column, columns } = request.range;
+    const width = table.columns.length;
+    const height = table.columns[0]?.count ?? 0;
+    if (
+      ![row, rows, column, columns].every(Number.isSafeInteger) ||
+      row < 0 ||
+      column < 0 ||
+      rows <= 0 ||
+      columns <= 0 ||
+      row + rows > height ||
+      column + columns > width
+    )
+      throw new Error("Invalid table range");
+    const names = table.columns
+      .slice(column, column + columns)
+      .map((c) => c.name);
+    const { buffer } = table.samples.cells(JSON.stringify(names), row, rows);
+    if (!(buffer instanceof ArrayBuffer))
+      throw new Error("Expected a transferable buffer");
+    send({ kind: "cells", id, cells: buffer });
+    return;
+  }
   const { paths, target } = request;
   // Pack all traces at their shared resolution into one transferable buffer.
   const counts = new Uint32Array(paths.length);

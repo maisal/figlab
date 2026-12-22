@@ -8,14 +8,19 @@ import type {
   WorkerMessage,
   PlotInfo,
   Lines,
+  Cells,
+  TableRange,
 } from "./messages";
 
 export type Plot = PlotInfo & { graph: Graph };
+export type TableCells = (string | number | null)[][];
 export interface PlotBridge {
   /** Replace the current plot only after all graph operations succeed. */
   open(file: File): Promise<Plot>;
   /** Plot different columns from the same in-memory table. */
   select(selection: Selection): Promise<Plot>;
+  /** Read a small window in source column order. */
+  cells(range: TableRange): Promise<TableCells>;
   /** Supply the plot width in device pixels. Read the view only during paint. */
   draw(widthPx: number, paint: (view: DataView) => void): Promise<void>;
   /** Request a fresh selection at export resolution. */
@@ -77,7 +82,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   function request(message: Request) {
-    return new Promise<Plot | Lines>((resolve, reject) => {
+    return new Promise<Plot | Lines | Cells>((resolve, reject) => {
       pending = reject;
       // A fresh graph model belongs to this drop until the worker commits.
       let model = "[]";
@@ -101,7 +106,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         pending = undefined;
         worker.onmessage = null;
         if (data.kind === "failed") reject(new Error(data.error));
-        else if (data.kind === "points") resolve(data);
+        else if (data.kind === "points" || data.kind === "cells") resolve(data);
         else {
           const [next] = JSON.parse(model) as Graph[];
           if (next) resolve({ graph: next, ...data.info });
@@ -142,6 +147,13 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     },
     select(selection) {
       return update({ kind: "select", id: ++counter, selection });
+    },
+    cells(range) {
+      return schedule(async () => {
+        const data = await request({ kind: "cells", id: ++counter, range });
+        if (!("cells" in data)) throw new Error("Missing cells");
+        return JSON.parse(new TextDecoder().decode(data.cells)) as TableCells;
+      });
     },
     draw(widthPx, paint) {
       return schedule(async () => {

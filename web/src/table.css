@@ -1,0 +1,118 @@
+.data-table {
+  width: min(94vw, 1140px);
+  max-width: 100%;
+  padding: clamp(12px, 2vw, 22px);
+  font-variant-numeric: tabular-nums;
+}
+.table-title,
+.table-tools,
+.table-tools form {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+}
+.table-title form {
+  margin: 0;
+}
+.table-title h2 {
+  font-size: 1.12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+}
+.table-tools,
+.table-note {
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: #48605b;
+  margin: 12px 0;
+}
+.table-tools input {
+  border: 1px solid #bad0c8;
+  border-radius: 6px;
+  padding: 7px;
+  font: inherit;
+  color: inherit;
+  width: 8rem;
+}
+.table-view {
+  overflow: auto;
+  overscroll-behavior: contain;
+  height: clamp(120px, 54vh, 640px);
+  border: 1px solid #d8e1de;
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+.table-view:focus-visible,
+.table-tools input:focus-visible {
+  outline: 2px solid #006957;
+}
+.table-view [role="table"] {
+  position: relative;
+  overflow: clip;
+  min-width: 100%;
+}
+.table-view [role="row"] {
+  position: absolute;
+  display: flex;
+  width: 100%;
+  height: var(--row-height);
+  background: white;
+  align-items: stretch;
+  color: #142b29;
+}
+.table-view .table-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: #edf4f1;
+  height: var(--head-height);
+  color: #37554f;
+  font-weight: 600;
+}
+.table-view [role="row"] > div {
+  flex: 0 0
+    max(var(--cell-width), calc((100% - var(--index-width)) / var(--columns)));
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 12px;
+  line-height: var(--row-height);
+  border-bottom: 1px solid #e2ebe7;
+  border-right: 1px solid #e2ebe7;
+}
+.table-view .table-head > div {
+  line-height: var(--head-height);
+}
+.table-view [role="row"] > div:first-child {
+  flex-basis: var(--index-width);
+  position: sticky;
+  left: 0;
+  text-align: right;
+  background: #edf4f1;
+  color: #37554f;
+}
+.table-view [role="row"]:not(.table-head):hover {
+  background: #f4faf8;
+}
+.table-view .table-mark,
+.table-view .table-mark > div:first-child {
+  background: #dcf4eb;
+}
+.table-view [aria-label="Missing"] {
+  color: #617570;
+}
+.data-table .table-note {
+  margin: 10px 0 0;
+}
+@media (max-width: 460px) {
+  .toolbar {
+    gap: 8px;
+  }
+  .toolbar .secondary {
+    padding: 10px;
+  }
+}

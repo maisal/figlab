@@ -196,6 +196,53 @@ try {
     390,
   );
   assert.equal((await save()).toString().match(/class="trace"/g)?.length, 2);
+  // The table keeps the original values even when the plot uses elapsed seconds.
+  await page.setViewportSize({ width: 1200, height: 820 });
+  const tableFile = [
+    "timestamp,voltage,state,mode,channel,sample",
+    "s,mV,code,code,id,index",
+    ...Array.from({ length: 120 }, (_, i) =>
+      [
+        new Date(Date.UTC(2026, 2, 1, 0, i)).toISOString().slice(0, 19),
+        i === 1 ? "" : i === 0 ? "1.2345678901234567" : String(i / 10),
+        "on",
+        "run",
+        "A",
+        String(i),
+      ].join(","),
+    ),
+  ];
+  await drop("table.csv", Buffer.from(tableFile.join("\n")));
+  await page.getByRole("heading", { level: 1, name: "table.csv" }).waitFor();
+  const beforeTable = await save();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  const table = page.getByRole("table", { name: "Imported data" });
+  const scroll = page.getByRole("region", { name: "Scroll data" });
+  await table.getByRole("columnheader", { name: "voltage (mV)" }).waitFor();
+  await table.getByText("2026-03-01T00:00:00", { exact: true }).waitFor();
+  assert.equal(await table.getByText("1.2345678901234567").count(), 1);
+  await table.getByRole("img", { name: "Missing" }).waitFor();
+  await drop("other.csv", Buffer.from("x,y\n0,0\n1,1"));
+  await page.getByRole("dialog", { name: "table.csv" }).waitFor();
+  assert.ok((await table.getByRole("row").count()) < 30);
+  if (process.env.FIGLAB_TABLE_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FIGLAB_TABLE_SCREENSHOT,
+      fullPage: true,
+    });
+  await page.getByRole("spinbutton", { name: "Index" }).fill("70");
+  await page.getByRole("button", { name: "Go", exact: true }).click();
+  await table.getByRole("rowheader", { name: "70", exact: true }).waitFor();
+  await scroll.press("End");
+  await table.getByRole("rowheader", { name: "119", exact: true }).waitFor();
+  await scroll.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+  });
+  await table.getByRole("columnheader", { name: "sample (index)" }).waitFor();
+  await table.getByRole("cell", { name: "119", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await table.waitFor({ state: "hidden" });
+  assert.deepEqual(await save(), beforeTable);
   assert.deepEqual(failures, []);
   console.log(
     browserType.name(),

@@ -15,7 +15,9 @@ The test starts Vite preview on the local machine. It drops an invalid file
 and then the shared CSV. It checks the canvas, reuse of Arimo glyph paths
 and both downloads across a resize. It then opens a mixed TSV, checks two line colors,
 changes both axes and tests recovery from a rejected column selection.
-Set `FIGLAB_MULTI_SCREENSHOT` to a PNG path to capture the multi-line plot. Set `FIGLAB_REFERENCE` to the
+It also checks the read-only table, index navigation and SVG output after closing it.
+Set `FIGLAB_MULTI_SCREENSHOT` to a PNG path to capture the multi-line plot.
+Use `FIGLAB_TABLE_SCREENSHOT` to capture the table. Set `FIGLAB_REFERENCE` to the
 [CLI output](../../tests/lang/m2/README.md) to compare both paths byte for byte.
 Set `FIGLAB_OUTPUT` and `FIGLAB_RESIZED_OUTPUT` to two different file paths
 to keep both downloads even if the comparison fails. To check a running site, set
