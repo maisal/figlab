@@ -1,8 +1,25 @@
 # Language conformance tests
 
 These tests define how an implementation of the figlab command language must behave (docs/language.md 10.4).
-`figlab test tests/lang` runs them once the `figlab` command exists.
-Until then, `mise run check:lang` checks that the files are well formed: the format, the folder rules below, known error codes, and lines that exist.
+Run the syntax cases from the repository root with a native build.
+
+```sh
+mise exec -- cargo run --locked -p figlab-cli -- test tests/lang/syntax
+```
+
+`figlab test <dir>` searches the directory and its subdirectories for pairs.
+It reads the source bytes unchanged and parses each file separately.
+It compares the diagnostics in order and reports the first difference in each failing case.
+Reports follow expected file path order. The command prints a count of passes and failures.
+Exit status is 0 on success, 1 on failure and 2 for incorrect usage.
+An empty suite, an incomplete or ambiguous pair, a malformed expectation or a link inside the tree fails the run.
+An empty source file is a valid case.
+
+The CLI currently supports only `parse`. It reports each unsupported mode as a failure.
+For example, `figlab test tests/lang` also finds the `run` cases under [m2/](m2/README.md) and fails.
+Those cases still run in the Rust tests for `figlab-runner`.
+The Rust CI job runs the CLI on `tests/lang/syntax` through its integration tests.
+`mise run check:lang` separately checks the schema, folder rules, known error codes and line numbers.
 
 The Rust tests in `figlab-lang` run the lexer and parser on every file in `syntax/`.
 They read the original bytes and compare the error codes and physical positions in order.
@@ -43,6 +60,39 @@ Each test is a source file and its expected result:
 - Only the code and the position are compared. Messages may change.
 - Positions follow language.md 8: lines and columns start at 1, and columns count code points. `at` in `spec/errors.json` says where each error used in these tests points.
 
+### Planned checks for execution results
+
+The current schema covers diagnostics and output paths.
+The following example shows the proposed additional fields for a `run` case.
+These fields need schema and runner support before they can be used in fixtures.
+Define exact encodings for float32, integers, complex128 and date-time values with that schema change.
+For example, a binary64 JSON reader cannot distinguish all adjacent 64-bit integers.
+
+```json
+{
+  "arrays": {
+    "root.scan.y": {
+      "type": "float64",
+      "shape": [3],
+      "coordinates": [{ "start": 0, "step": 0.5, "unit": "s" }],
+      "unit": "V",
+      "values": [1, "nan", 3]
+    }
+  },
+  "variables": {
+    "root.peak": { "type": "number", "value": 3 },
+    "root.label": { "type": "string", "value": "peak" }
+  }
+}
+```
+
+- Start each case in a fresh session with its folder's fixture inputs. Compare the state after the last successful statement, even if the next statement fails.
+- When present, each map gives the complete set of arrays or variables by absolute path. An empty map requires none. Omitted maps leave existing M2 cases unchanged.
+- Compare the element type, shape, data unit and all values. List dimensions in index order. Flatten values with the last index changing fastest. The value count must equal the product of the dimensions.
+- Give one coordinate entry per dimension. Use `null` for unset coordinates. An explicit start of 0 and step of 1 still count as set.
+- For floating-point values, compare bits including the sign of zero. Use `"nan"` for any NaN and `"inf"` or `"-inf"` for infinities. String values compare literally, including strings such as `"nan"`.
+- Compare `outputs` as the exact set of relative paths written by the case. Exclude unchanged fixture inputs. The [figure tests](../figures/m2/README.md) also compare SVG bytes.
+
 ## Folders
 
 | Folder | Content |
@@ -61,7 +111,7 @@ Edit these files with a script, not with an editor that may change line endings.
 
 1. Write the source file and its `.expected.json` file.
 2. If the test is about a rule that language.md does not state clearly, make the rule clear in language.md in the same change.
-3. Run `mise run check:lang`.
+3. Run `mise run check:lang`. For syntax cases, also run `figlab test tests/lang/syntax`.
 
 ## Recovery cases
 

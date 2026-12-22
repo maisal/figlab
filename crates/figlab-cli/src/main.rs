@@ -1,5 +1,6 @@
 //! The native `figlab` command (language.md 10.2 and spec.md 6.7.1).
 
+mod conformance;
 mod files;
 mod formatter;
 
@@ -21,7 +22,10 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-const USAGE: &str = "usage: figlab --version\n       figlab run <script.figc> --project <dir>\n       figlab fmt <file> [--check]";
+const USAGE: &str = "usage: figlab --version
+       figlab run <script.figc> --project <dir>
+       figlab fmt <file> [--check]
+       figlab test <dir>";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -44,6 +48,13 @@ fn main() -> ExitCode {
                 }
             }
         }
+        [cmd, dir] if cmd == "test" => match conformance::run(Path::new(dir)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
