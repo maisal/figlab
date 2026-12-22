@@ -1,5 +1,6 @@
 import { definedView, differs } from "./view";
 import type { View } from "./bridge";
+import { version } from "../../package.json";
 import { maxFileSize } from "./messages";
 import { useSignal } from "@preact/signals";
 import { useCallback, useEffect, useRef, useLayoutEffect } from "preact/hooks";
@@ -366,6 +367,7 @@ export function App({
       </header>
       <dialog ref={about} aria-labelledby="about-title">
         <h2 id="about-title">About figlab</h2>
+        <p>Version {version}</p>
         <p>
           Quick Plot draws lines, bar charts and histograms in your browser.
         </p>

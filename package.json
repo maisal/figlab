@@ -1,6 +1,6 @@
 {
   "name": "figlab",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Quick plots of measurement data and publication figures, in the browser",
   "license": "MIT OR Apache-2.0",

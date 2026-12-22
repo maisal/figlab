@@ -375,7 +375,7 @@ Standard runners are free for public repositories. Every workflow sets up the to
 |---|---|---|
 | `ci.yml` | PRs, pushes to main | "CI jobs" below |
 | `pages.yml` | Pushes to main | Tests and publishes the web app and notices. Verifies the deployed files and SVG downloads. M4 adds the command reference |
-| `release.yml` | Publishing a Release (tag `v*`) | Builds the `figlab` command for macOS (arm64, x86_64), Linux, and Windows. Attaches the binaries to the Release with artifact attestations (build provenance) |
+| `release.yml` (M5) | Publishing a Release (tag `v*`) | Builds the `figlab` command for macOS (arm64, x86_64), Linux, and Windows. Attaches the binaries to the Release with artifact attestations (build provenance) |
 | `bench.yml` | Pushes to main and manual runs | Measures Quick Plot import, navigation and series changes (spec.md Section 13). Publishes a job summary and keeps the individual measurements as JSON for 30 days |
 | `fuzz.yml` | Weekly | Fuzzes the parser and CSV detection |
 | `audit.yml` | Weekly, and PRs that change `Cargo.lock` | Checks Rust dependencies for known vulnerabilities (RustSec) with `cargo deny check advisories`. Dependabot covers npm (5.6). This is not a required check, so a new advisory does not block unrelated PRs |
@@ -408,9 +408,10 @@ CI jobs (`ci.yml`):
 ### 5.4 Releases
 
 - Versions follow Semantic Versioning (0.x for now). The storage format version (`manifest.json`) is managed separately from the app version.
-- Releases are created with `gh release create v0.1.0 --target main --generate-notes`. The tag is created on GitHub, which triggers `release.yml`.
+- Set the same version in `package.json` and `[workspace.package]` in `Cargo.toml`. Update `Cargo.lock`. Check the version in About and with `figlab --version`.
+- M3 releases Quick Plot on Pages (5.3). After CI and Pages pass, set `sha` to the tested commit on main. Run `gh release create v0.1.0 --target "$sha" --generate-notes` to tag that commit and publish the release.
 - Release notes are generated automatically, grouped by label (5.5) (`.github/release.yml`).
-- Each binary archive contains `LICENSE-MIT`, `LICENSE-APACHE`, and `THIRD-PARTY-NOTICES.html` (6.6).
+- Starting in M5, `release.yml` attaches CLI binaries to each release. Each binary archive contains `LICENSE-MIT`, `LICENSE-APACHE`, and `THIRD-PARTY-NOTICES.html` (6.6).
 
 ### 5.5 Issues, Projects, milestones, labels
 
@@ -549,7 +550,7 @@ Dependencies and bundled files:
 Third-party notices:
 
 - To build the notices alone, run `mise run install:web` and then `mise run notices`. [The generator](../tools/notices.mjs) writes `THIRD-PARTY-NOTICES.html` for the web app. It combines the Rust license report from `cargo about generate` (settings in `about.toml`) with the license files of production npm packages and the bundled font. See [Pages](pages.md#third-party-notices).
-- The file is included in each Release archive (5.4) and published on Pages (5.3).
+- Pages publishes this file with the app (5.3). Each CLI binary archive includes it (5.4).
 
 ## 7. Test layout
 
