@@ -1,4 +1,4 @@
-# M2 deployment and live comparison. See docs/pages.md.
+# Deploy Quick Plot and verify the published app. See docs/pages.md.
 name: pages
 
 on:
@@ -106,3 +106,10 @@ jobs:
             echo "Verified $FIGLAB_URL at $GITHUB_SHA with $(google-chrome --version)."
             echo "Both SVG downloads match the CLI. SHA-256 $(sha256sum "$FIGLAB_REFERENCE" | cut -d ' ' -f1)."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check live Quick Plot and both SVG sizes in Firefox
+        env:
+          BROWSER_NAME: firefox
+        run: |
+          mise exec node pnpm -- pnpm exec playwright install firefox
+          mise exec node -- node web/e2e/plot.mjs
+          echo "Verified Quick Plot and both CLI comparisons in Firefox." >> "$GITHUB_STEP_SUMMARY"

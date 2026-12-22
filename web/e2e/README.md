@@ -60,7 +60,9 @@ BROWSER_CHANNEL=chrome mise exec node -- node web/e2e/bench.mjs
 
 For Playwright's bundled Chromium, run `pnpm exec playwright install chromium`
 and omit `BROWSER_CHANNEL`. The script serves the production build on localhost.
-It writes the browser channel and individual times in milliseconds to `target/bench.json`.
+It writes the individual timings in milliseconds and memory measurements in
+bytes to `target/bench.json`. The report includes the browser version and
+channel, OS, CPU, host memory and viewport. CI also records the commit.
 [bench.yml](../../.github/workflows/bench.yml) runs on pushes to main and on
 manual requests. Each run adds a table to the job summary and keeps the JSON
 for 30 days. Compare runs on similar hardware and browser versions. Hosted
@@ -68,9 +70,15 @@ runner load varies, so the workflow has no speed thresholds. The script stops
 with an error if a requested drawing does not finish within 90 seconds.
 
 Each case opens a new page at 1440 × 920 CSS pixels with device scale 1.
-The page generates a CSV with 100,000 or 10 million rows (over 100 MB for
-the larger file). Both files have an ascending index and two repeating
-staircase signals. File generation and page startup finish before the drop.
+All files use synthetic data. File generation and page startup finish before
+the drop. Use the page clock for both ends of each timing. These measurements
+exclude physical display latency.
+
+### Staircase signals
+
+The two `steps` cases use 100,000 and 10 million rows (over 100 MB for the
+larger file). For row `i` starting at zero, plot `1 + floor(i / 1000) % 97` and
+`1 + floor(i / 2000) % 43` against `i`.
 
 - For the single drop, **first** marks the first glyph drawn after the preview
   lines. **Exact** marks the full plot.
@@ -80,8 +88,41 @@ staircase signals. File generation and page startup finish before the drop.
   **Hide** and **show** use the legend. **Remove** and **add** use the Y checkbox.
 - **First** marks the first update of the main canvas after input. It can
   use a transformed image. **Exact** marks the update after the matching
-  compute worker reply. Both use the browser clock when the app finishes
-  issuing Canvas commands. They exclude physical display latency.
+  compute worker reply. Both end when the app finishes issuing Canvas commands.
+- **Closest** and **unified** start at a pointer move to an original sample
+  absent from the screen points. Use seven locations on the first series.
+  **First** marks the worker reply. **Exact** marks the DOM update that shows
+  the expected point index in each reading. Check the returned indices and
+  values against the file. **Worker** is the round trip from posting the
+  search to receiving its reply.
+
+### Quick Fit
+
+The `peak` case uses 100,000 rows with one Y column. For row `i` starting
+at zero use `x = i`, `t = (x - 50000) / 13000` and
+`y = 200 + round(5000 * exp(-t*t)) + i % 7 - 3`.
+This smaller file skips the import preview. Both drop timings refer to the
+full plot.
+
+Select **gauss** in Quick Fit. Keep the full range, automatic initial
+values and no weights. Check that the fit converged, used all rows, returned
+a curve and recovered the center within one sample. Measure from the model
+change to the parameter table in the DOM (**first**) and to the canvas draw
+after the fit reply (**exact**). Both include panel dispatch.
+The delay for repeated range changes does not apply to a model change.
+**Worker** is the fit request round trip alone. Select **Off** and
+wait for the plot to redraw before repeating. All seven runs are recorded
+in order, including the first fit.
+
+### Memory
+
+The script pauses the compute wasm download once per page to observe the
+worker's memory. This adds a local Playwright round trip to the drop.
+Read the wasm buffer's byte length after the full plot and again at the end
+of the case. Wasm memory can grow and reuse pages. These numbers measure
+capacity, including free space. Also report the largest single point buffer
+sent to the page. The measurements exclude the JS heap, file storage, render
+wasm and the sum of all buffers in flight.
 
 This covers part of [the speed targets](../../docs/spec.md#13-non-functional-requirements).
-It does not measure continuous frame rates, data with many gaps or Quick Fit.
+Continuous frame rates and data with many gaps still need separate checks.

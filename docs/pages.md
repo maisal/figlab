@@ -36,9 +36,11 @@ the current tip of `main`. This rebuilds the artifact even if it has expired.
    The job makes up to 12 attempts to allow time for the site to update.
 4. The same job builds the CLI at that commit and runs the
    [M2 example](../tests/lang/m2/README.md). The [browser test](../web/e2e/plot.mjs)
-   drops the CSV on the live page in Chrome, checks the canvas and saves
+   drops the CSV on the live page in Chrome and Firefox. In each browser,
+   it checks the canvas and saves
    `fig1.svg`. It resizes the window and downloads again. Both downloads
-   must match each other and the CLI output byte for byte.
+   must match each other and the CLI output byte for byte. The test also
+   checks import settings, navigation, bar charts and Quick Fit.
 
 The verification job has read access only. A failed check after deployment
 leaves the published site in place. Inspect the failed step before retrying.
