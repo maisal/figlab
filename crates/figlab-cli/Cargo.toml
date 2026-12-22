@@ -14,9 +14,13 @@ path = "src/main.rs"
 
 [dependencies]
 figlab-core.workspace = true
-figlab-io.workspace = true
-figlab-lang.workspace = true
+figlab-graph.workspace = true
 figlab-render.workspace = true
+figlab-runner.workspace = true
+
+# Open both input components without following links. Stable std lacks openat.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 
 [lints]
 workspace = true
