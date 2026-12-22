@@ -91,7 +91,7 @@ figlab/
   |---|---|---|---|
   | compute | at startup, in the compute worker | `figlab-wasm-compute` | `figlab-core`, `figlab-io`, `figlab-runner` (including `figlab-lang`), `figlab-graph` (the operation types it sends) |
   | render | at startup, on the main thread | `figlab-wasm-render` | `figlab-render`, `figlab-graph`, `figlab-draw` |
-  | language service | at startup, in the language service worker | `figlab-wasm-lang` | `figlab-lang` |
+  | language service | at startup, in the language service worker | `figlab-wasm-lang` | `figlab-lang` (uses `figlab-core` for names and `figlab-graph` for length literals) |
   | export-pdf | the first time the user exports PDF | `figlab-wasm-export-pdf` | `figlab-export-pdf`, `figlab-draw` |
   | export-png | the first time the user exports PNG | `figlab-wasm-export-png` | `figlab-export-png`, `figlab-draw` |
 

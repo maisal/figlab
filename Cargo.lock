@@ -164,6 +164,7 @@ name = "figlab-lang"
 version = "0.1.0"
 dependencies = [
  "figlab-core",
+ "figlab-graph",
  "serde_json",
 ]
 

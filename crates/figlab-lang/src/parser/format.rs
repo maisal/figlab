@@ -1,10 +1,9 @@
 //! Canonical source layout (language.md 10.3).
 
 use super::{ExprKind, FileKind, NamedValue, Parsed, Statement, StatementKind, parse_lines};
+use crate::checker;
 use crate::lexer::{Diagnostic, LogicalLine, Position, Token, TokenKind, lex};
 use std::collections::{BTreeMap, BTreeSet};
-
-const OPTIONS: &[(&str, &[&str])] = include!(concat!(env!("OUT_DIR"), "/options.rs"));
 
 /// Format a script or procedure file without running it or resolving names.
 /// Return all parser diagnostics instead of rewriting a partial syntax tree.
@@ -110,10 +109,8 @@ impl<'a> Layout<'a> {
             .get(&start.start.line)
             .copied()
             .unwrap_or_default();
-        let order = OPTIONS
-            .iter()
-            .find(|(name, _)| *name == start.text)
-            .map_or(&[][..], |(_, keys)| *keys);
+        let command = checker::lookup(start.text);
+        let order = |key: &str| command.and_then(|cmd| cmd.option_index(key));
         let mut parts = Vec::with_capacity(options.len() + 1);
         let mut offset = 0;
         for end in options
@@ -127,8 +124,8 @@ impl<'a> Layout<'a> {
         }
         let ((_, head), tail) = parts.split_first_mut().unwrap();
         // Keep source order for unknown keys and relative order for duplicates.
-        if tail.iter().all(|(key, _)| order.contains(key)) {
-            tail.sort_by_key(|(key, _)| order.iter().position(|name| name == key));
+        if tail.iter().all(|(key, _)| order(key).is_some()) {
+            tail.sort_by_key(|(key, _)| order(key));
         }
         let length = line.indent
             + head.text.chars().count()

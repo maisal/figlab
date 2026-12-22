@@ -5,7 +5,7 @@
 
 pub mod points;
 mod prepare;
-mod rules;
+include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 
 use figlab_core::store::{OnConflict, Store};
 use figlab_graph::{GraphError, Operation};
@@ -19,7 +19,10 @@ use std::collections::BTreeSet;
 
 /// Return the same short diagnostic for a CLI command and a dropped CSV.
 pub fn error_summary(code: &str) -> &'static str {
-    rules::summary(code)
+    MESSAGES
+        .iter()
+        .find(|(id, _)| *id == code)
+        .map_or("command failed", |(_, text)| text)
 }
 
 /// A file read by the host. The command supplies its original name.
@@ -104,7 +107,7 @@ impl RunError {
 
 impl From<Diagnostic> for RunError {
     fn from(error: Diagnostic) -> Self {
-        Self::new(error.code, error.at, rules::summary(error.code))
+        Self::new(error.code, error.at, error_summary(error.code))
     }
 }
 
@@ -191,7 +194,7 @@ impl Session {
                     |e| match e {
                         ImportError::File { reason, .. } => RunError::file(at, &file, reason),
                         ImportError::Name(error) => {
-                            RunError::new(error.code(), at, rules::summary(error.code()))
+                            RunError::new(error.code(), at, error_summary(error.code()))
                         }
                     },
                 )?;
@@ -215,7 +218,7 @@ impl Session {
                         RunError::new(
                             e.code(),
                             name.start,
-                            format!("{} '{}'", rules::summary(e.code()), name.text),
+                            format!("{} '{}'", error_summary(e.code()), name.text),
                         )
                     })
                 };

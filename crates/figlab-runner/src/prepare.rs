@@ -1,8 +1,9 @@
 //! Narrow the checked command to a supported M2 form before looking up names.
 
-use crate::{RunError, rules};
+use crate::RunError;
 use figlab_graph::Graph;
 use figlab_lang::{
+    checker::{Command, check_arguments},
     lexer::{Position, Token, TokenKind},
     parser::{Expr, ExprKind, NamedValue, Parsed, Statement, StatementKind},
 };
@@ -72,7 +73,8 @@ pub(super) fn prepare<'a>(
     else {
         return Err(unsupported(statement.start, "this statement"));
     };
-    let spec = rules::check(file, *name, args, options)?;
+    let spec = check_arguments(file, *name, args, options)
+        .map_err(|error| RunError::new(error.code, error.at, error.message))?;
     let form = || unsupported(name.start, name.text);
     if !spec.matches_prefixes(args) {
         return Err(form());
@@ -141,7 +143,7 @@ struct Options<'a> {
 fn supported_options<'a>(
     file: &Parsed<'a>,
     name: Token<'a>,
-    spec: &rules::Command,
+    spec: &Command,
     options: &[NamedValue<'a>],
 ) -> Result<Options<'a>, RunError> {
     let mut result = Options {

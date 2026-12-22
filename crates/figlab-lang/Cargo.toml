@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 figlab-core.workspace = true
+figlab-graph.workspace = true
 
 [lints]
 workspace = true
