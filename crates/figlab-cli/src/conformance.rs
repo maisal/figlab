@@ -1,8 +1,10 @@
 //! Run the pairs described in tests/lang/README.md.
 
 mod execute;
+mod state;
 
 use figlab_lang::parser::{FileKind, parse};
+use figlab_runner::Session;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -82,7 +84,22 @@ enum Expected {
         doc: String,
         errors: Vec<Value>,
         outputs: Vec<String>,
+        #[serde(default, deserialize_with = "state::present")]
+        arrays: Option<state::Arrays>,
+        #[serde(default, deserialize_with = "state::present")]
+        variables: Option<state::Variables>,
     },
+}
+
+// JSON Schema treats 20, 20.0 and 2e1 as the same integer. Keep integer
+// tokens exact. The exclusive bound also rejects a saturating float cast.
+fn natural(value: &Value) -> Option<usize> {
+    if let Some(n) = value.as_u64() {
+        return usize::try_from(n).ok();
+    }
+    let n = value.as_f64()?;
+    let upper = usize::MAX as f64 + 1.;
+    (n >= 0. && n < upper && n == (n as usize) as f64).then_some(n as usize)
 }
 
 fn run_case(expected: &Path, case: Case) -> Result<(), String> {
@@ -95,25 +112,45 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
         return Err(format!("missing expected result for {}", source.display()));
     }
     let bytes = fs::read(expected).map_err(|e| e.to_string())?;
-    let (doc, errors, outputs) = match serde_json::from_slice(&bytes).map_err(|e| e.to_string())? {
-        Expected::Parse { doc, errors, .. } => (doc, errors, None),
-        Expected::Check => return Err("unsupported mode 'check'".into()),
-        Expected::Run {
-            doc,
-            errors,
-            outputs,
-            ..
-        } => (doc, errors, Some(outputs)),
-    };
+    let (doc, mut errors, execution) =
+        match serde_json::from_slice(&bytes).map_err(|e| e.to_string())? {
+            Expected::Parse { doc, errors, .. } => (doc, errors, None),
+            Expected::Check => return Err("unsupported mode 'check'".into()),
+            Expected::Run {
+                doc,
+                errors,
+                outputs,
+                arrays,
+                variables,
+                ..
+            } => (doc, errors, Some((outputs, arrays, variables))),
+        };
     if doc.is_empty() {
         return Err("doc must not be empty".into());
     }
+    // Compare the complete object below, including any unexpected fields.
+    for (i, error) in errors.iter_mut().enumerate() {
+        for field in ["line", "column"] {
+            let n = error
+                .get(field)
+                .and_then(natural)
+                .filter(|&n| n > 0)
+                .ok_or_else(|| {
+                    format!(
+                        "diagnostic {}: expected a positive integer for {field}",
+                        i + 1
+                    )
+                })?;
+            error[field] = Value::from(n);
+        }
+    }
     let raw = fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
-    let (actual, written) = if outputs.is_some() {
+    let mut session = Session::default();
+    let (actual, written) = if execution.is_some() {
         if *kind != FileKind::Command {
             return Err("run requires a .figc source".into());
         }
-        execute::run(source, &raw)?
+        execute::run(&mut session, source, &raw)?
     } else {
         let errors = parse(*kind, &raw)
             .errors
@@ -136,7 +173,7 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
             ));
         }
     }
-    if let Some(mut outputs) = outputs {
+    if let Some((mut outputs, arrays, variables)) = execution {
         outputs.sort_unstable();
         if outputs != written {
             return Err(format!(
@@ -144,6 +181,7 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
                 source.display()
             ));
         }
+        state::check(session.store(), arrays, variables)?;
     }
     Ok(())
 }

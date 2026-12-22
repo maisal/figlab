@@ -4,7 +4,7 @@ use crate::{Project, run_sync};
 use figlab_core::store::Store;
 use figlab_graph::{GraphError, Model, Operation};
 use figlab_render::TextShaper;
-use figlab_runner::{ExportError, Host, Input};
+use figlab_runner::{ExportError, Host, Input, Session};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -95,7 +95,11 @@ impl Host for Fixture {
     }
 }
 
-pub(super) fn run(source: &Path, bytes: &[u8]) -> Result<(Vec<Value>, Vec<String>), String> {
+pub(super) fn run(
+    session: &mut Session,
+    source: &Path,
+    bytes: &[u8],
+) -> Result<(Vec<Value>, Vec<String>), String> {
     let dir = source.with_file_name("inputs");
     let mut host = Fixture {
         project: Project {
@@ -106,7 +110,7 @@ pub(super) fn run(source: &Path, bytes: &[u8]) -> Result<(Vec<Value>, Vec<String
         written: BTreeSet::new(),
         input_error: None,
     };
-    let errors = run_sync(&mut host, bytes)
+    let errors = run_sync(session, &mut host, bytes)
         .err()
         .into_iter()
         .map(|e| json!({"code":e.code, "line":e.at.line, "column":e.at.column}))
