@@ -4,6 +4,7 @@
 //! The language is defined by docs/language.md and spec/commands.json.
 
 pub mod checker;
+pub mod help;
 pub mod lexer;
 pub mod parser;
 

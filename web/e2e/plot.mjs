@@ -1,5 +1,5 @@
 import { checkFit } from "./fit.mjs";
-import { checkReference } from "./reference.mjs";
+import { checkHelp, checkReference } from "./reference.mjs";
 // Run against the production build or a deployed copy. All data stays local.
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -659,6 +659,7 @@ try {
   await settings.waitFor({ state: "hidden" });
   await checkBars(page, drop, save);
   await checkFit(page, drop, save);
+  await checkHelp(page);
   await checkReference(page);
   assert.deepEqual(failures, []);
   console.log(

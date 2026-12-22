@@ -287,3 +287,25 @@ fn replacing_one_column_can_invalidate_an_existing_trace() {
     );
     assert_eq!(fs::read_to_string(target).unwrap(), "previous");
 }
+
+#[test]
+fn help_matches_standalone_output_without_scanning_the_project() {
+    let example = Example::new();
+    fs::write(
+        example.project.join("private.figf"),
+        "/// Private text\nfn private(x) = x",
+    )
+    .unwrap();
+    fs::write(
+        example.cwd.join("figure.figc"),
+        "help\nhelp gauss\nhelp private\nhelp fit",
+    )
+    .unwrap();
+    let output = example.invoke();
+    assert_eq!(output.status.code(), Some(1));
+    let index = Command::new(CLI).arg("help").output().unwrap();
+    let gauss = Command::new(CLI).args(["help", "gauss"]).output().unwrap();
+    assert_eq!(output.stdout, [index.stdout, gauss.stdout].concat());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.starts_with("figure.figc:3:6: E3001: unknown help topic 'private'"));
+}

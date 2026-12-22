@@ -52,11 +52,13 @@ button:disabled {
   text-underline-offset: 4px;
   margin-left: auto;
 }
+.help,
 .about {
   color: #005f50;
   background: transparent;
   padding: 8px;
 }
+.help:hover,
 .about:hover {
   background: #edfaf4;
 }
@@ -227,12 +229,21 @@ canvas {
   height: clamp(260px, 60vh, 730px);
   display: block;
 }
-@media (max-width: 460px) {
+@media (max-width: 670px) {
   header {
     gap: 10px;
   }
   .section {
     display: none;
+  }
+}
+@media (max-width: 460px) {
+  header {
+    gap: 6px;
+  }
+  .help,
+  .about {
+    padding-inline: 4px;
   }
   button {
     padding: 10px 12px;
@@ -241,13 +252,24 @@ canvas {
     font-size: 0.78rem;
   }
 }
-@media (max-width: 415px) {
+@media (max-width: 480px) {
   header:has(.secondary) .brand {
     font-size: 0;
     gap: 0;
   }
   header .secondary {
     padding-inline: 8px;
+  }
+}
+
+@media (max-width: 370px) {
+  header {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  header > :is(.help, .about, .secondary, .reference) {
+    font-size: 0.85rem;
+    outline-offset: 1px;
   }
 }
 
@@ -298,4 +320,46 @@ canvas {
 .export-choice button:last-child {
   display: block;
   margin-left: auto;
+}
+
+.help-panel {
+  width: min(94vw, 68rem);
+  height: min(92dvh, 52rem);
+  padding: 0;
+  overflow: hidden;
+}
+.help-panel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.help-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid #dce7e3;
+}
+.help-bar h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.help-bar button {
+  padding: 8px 15px;
+}
+.help-panel > p {
+  padding: 20px;
+}
+@media (max-width: 740px) {
+  .help-panel {
+    width: 100%;
+    height: 100dvh;
+    max-width: 100%;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .help-bar {
+    padding: 6px 16px;
+  }
 }

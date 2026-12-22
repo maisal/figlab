@@ -49,6 +49,8 @@ It checks the fitted curve, errors and units, TSV copy, F-drag selection,
 edge adjustment, weights, invalid starts, preview, retry and series changes.
 Set `FIGLAB_FIT_SCREENSHOT` to capture the selected range and fitted values.
 
+The Help test opens the panel with the keyboard, checks search, focus and
+scrolling, and closes it with Escape. It also opens a topic at 375 pixels.
 The reference check opens the separate page linked from Quick Plot.
 It checks the topic links against the catalog, looks up a model by keyboard,
 and follows a direct link at a narrow viewport.

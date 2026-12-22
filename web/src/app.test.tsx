@@ -96,9 +96,11 @@ it("shows the app version and a project-relative notices link in About", () => {
   document.body.append(root);
   try {
     render(<App />, root);
-    const dialog = root.querySelector("dialog");
+    const dialog = root.querySelector<HTMLDialogElement>(
+      'dialog[aria-labelledby="about-title"]',
+    );
     const button = root.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="dialog"]',
+      'button.about[aria-haspopup="dialog"]',
     );
     expect(button?.textContent).toBe("About");
     expect(dialog?.open).toBe(false);
@@ -115,6 +117,61 @@ it("shows the app version and a project-relative notices link in About", () => {
     expect(link?.target).toBe("_blank");
     dialog?.close();
     expect(dialog?.open).toBe(false);
+  } finally {
+    render(null, root);
+    root.remove();
+  }
+});
+
+it("opens local help on demand without starting a plot or navigating", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const connect = vi.fn();
+  const { href } = location;
+  const { title } = document;
+  try {
+    render(<App connect={connect} />, root);
+    const dialog = root.querySelector<HTMLDialogElement>("dialog.help-panel");
+    const button = root.querySelector<HTMLButtonElement>("button.help");
+    if (!dialog || !button) throw new Error("Missing Help controls");
+    expect(dialog.open).toBe(false);
+    expect(dialog.querySelector("nav")).toBeNull();
+    await act(async () => {
+      button.click();
+      await vi.dynamicImportSettled();
+    });
+    expect(dialog.open).toBe(true);
+    const field = dialog.querySelector("input");
+    if (!field) throw new Error("Missing topic search");
+    expect(document.activeElement).toBe(field);
+    await act(() => {
+      field.value = "GAUSS";
+      field.dispatchEvent(new Event("input"));
+    });
+    await act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", cancelable: true }),
+      );
+    });
+    expect(dialog.querySelector("article h1")?.textContent).toBe("gauss");
+    expect(dialog.querySelector("article")?.textContent).toContain("w > 0");
+    expect(dialog.querySelector("nav [aria-current]")?.textContent).toBe(
+      "gauss",
+    );
+    expect(field.value).toBe("");
+    await act(() => {
+      dialog
+        .querySelector<HTMLAnchorElement>('a[href="./reference.html#fit"]')
+        ?.click();
+    });
+    expect(dialog.querySelector("article h1")?.textContent).toBe("fit");
+    expect(location.href).toBe(href);
+    expect(document.title).toBe(title);
+    expect(connect).not.toHaveBeenCalled();
+    await act(() => {
+      dialog.querySelector("button")?.click();
+    });
+    expect(dialog.open).toBe(false);
   } finally {
     render(null, root);
     root.remove();

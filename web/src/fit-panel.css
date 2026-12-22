@@ -37,6 +37,13 @@
   font-weight: 600;
   cursor: pointer;
 }
+.fit-panel .formula {
+  margin-top: 8px;
+  color: #142b29;
+  font:
+    1.1rem/1.6 Georgia,
+    serif;
+}
 .fit-panel code {
   display: block;
   margin-top: 6px;

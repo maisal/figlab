@@ -31,6 +31,12 @@ allows zero to two header rows. Static checks also cover negated numeric
 constants such as `-inf`. A missing `vs` gives one E4004 that describes the
 expected argument, even when the value also has the wrong type.
 
+The checker and the runner both require a single bare name when `help`
+has an argument. A prefix, path, index or expression gives one E4004
+at the start of the argument. For example, `help vs fit` points to `vs`.
+The parent folder argument `..` still gives E4008. The runner looks up
+the name in the session only after these checks pass.
+
 A clean result leaves further checks for later passes. These include name
 resolution, expression types, array dimensions, fit parameter names and
 constraints between options. A reference to an unknown project array or user

@@ -1,3 +1,4 @@
+import { HelpButton } from "./help";
 import { FitPanel } from "./fit-panel";
 import { FitRange, dataX, type Interval } from "./fit-range";
 import type { FitResult } from "./fit";
@@ -402,6 +403,7 @@ export function App({
         >
           Reference
         </a>
+        <HelpButton />
         <button
           class="about"
           aria-haspopup="dialog"
