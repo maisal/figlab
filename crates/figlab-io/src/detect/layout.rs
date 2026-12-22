@@ -217,7 +217,7 @@ pub(super) fn find_table(text: &str, options: &Overrides) -> Result<Layout, &'st
     }
 
     // max_by_key keeps the last tie, so visit the preferred separator last.
-    let (sep, run) = OPTIONS
+    let candidates = OPTIONS
         .into_iter()
         .zip(runs)
         .zip(eligible)
@@ -229,10 +229,33 @@ pub(super) fn find_table(text: &str, options: &Overrides) -> Result<Layout, &'st
                 // An explicit skip cannot silently discard a ragged prefix.
                 && (options.skip.is_none() || run.height == *count)
         })
-        .map(|(pair, _)| pair)
-        // Trailing tabs alone cannot displace a table of actual measurements.
-        .max_by_key(|(_, run)| (run.has_content, run.height))
+        .map(|(pair, _)| pair);
+    // Trailing tabs alone cannot displace a table of actual measurements.
+    let rank = |(_, run): &(Separator, Run)| (run.has_content, run.height);
+    let mut best = candidates
+        .clone()
+        .max_by_key(rank)
         .ok_or("cannot find a table with two or more columns")?;
+    // A two-word preamble can extend a run that splits every timestamp
+    // at its space. Prefer a delimiter that keeps the date-time intact.
+    if best.0 == Separator::Whitespace && options.sep.is_none() {
+        best = candidates
+            .filter(|(sep, run)| {
+                *sep != Separator::Whitespace
+                    && run.height >= 2
+                    && lines(text, custom).skip(run.skip).any(|line| {
+                        line.contains(':')
+                            && fields(line, *sep).flatten().any(|value| {
+                                let value = value.trim();
+                                value.as_bytes().get(10) == Some(&b' ')
+                                    && super::values::datetime(value).is_some()
+                            })
+                    })
+            })
+            .max_by_key(rank)
+            .unwrap_or(best);
+    }
+    let (sep, run) = best;
     let skip = options.skip.unwrap_or(run.skip);
     if options.skip.is_none() && run.skip > 0 {
         check_preamble(text, sep, run, options)?;
