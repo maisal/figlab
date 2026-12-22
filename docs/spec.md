@@ -789,6 +789,17 @@ Before allocating columns, estimate the memory for the input, decoded and copied
 Use the same estimate on native and wasm. Return E5007 if it exceeds the 2 GB budget (Section 13) or a buffer cannot be reserved.
 Return the columns together only after the last row passes.
 
+**Import overrides.** When the user corrects a setting, read the whole file again. Detect each omitted setting. Explicit settings use the general reader with a contiguous input buffer, even for numeric CSV. It uses the same memory budget as automatic import.
+Use the values of the `load` options in `spec/commands.json`.
+
+- Use the chosen `encoding` without replacement characters. Reject Shift_JIS if the file has a UTF-8 byte order mark.
+- Use `comment` as the only prefix after leading whitespace. In the panel, ignore leading whitespace in the prefix too. An empty prefix disables comments.
+- The browser accepts `skip` from 0 to 4,294,967,295 at the wasm boundary. Count exactly `skip` metadata lines after removing comments. Include blank lines in this count. Require a consistent width for the remaining table rows.
+- Use the chosen `sep` and `decimal`. A decimal comma rules out a comma delimiter.
+- Keep exactly `header` rows for labels and units. Use every remaining data row to choose column types. Require at least one data row.
+- The `missing` list replaces the default markers. Empty fields are always missing, even with an empty list.
+- Use one valid local name per column when `names` is supplied. Check for duplicates and ASCII case conflicts. Keep the source labels.
+
 **Incremental numeric CSV.** The reader can process a UTF-8 file with an unquoted comma-separated header and numeric rows in one pass.
 Use this path only when the result agrees with full detection, including missing samples.
 Keep the output columns and at most 64 KiB of one unfinished record between chunks.
@@ -908,6 +919,8 @@ Editor-specific behavior:
 Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 
 - Shows the result of import detection on one line. The **Edit import settings** button opens the import panel with a preview.
+- Keep the file available to correct settings even when the first import fails, unless it exceeds the 500,000,000-byte limit. Show up to five rows and eight columns. Read complete lines from the first 256 KiB or the whole file if it fits. The sample can differ from the full table. Allow reimport even when the sample alone cannot be parsed.
+- Use the same parser for the sample and the full file. Leave fields blank for automatic detection. A change updates the sample only. **Reimport file** applies the settings to the whole file and resets the column selection on success. Keep the last good plot and settings on failure.
 - In the list of columns, select one column as x and check the columns to plot as y.
   - Choose the first numeric or date-time column that leaves at least one other numeric column for y. Skip columns with no finite samples. Plot all remaining numeric columns if there are six or fewer. With seven or more, plot only the first. Keep the file order, including constant columns.
   - For lines, x must be ascending (9.3). Show date-time values in the panel. Plot elapsed seconds from the first valid timestamp on the linear x axis. Keep the original samples in the worker.

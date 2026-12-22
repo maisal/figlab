@@ -1,0 +1,103 @@
+.import-dialog {
+  width: min(95vw, 50rem);
+  max-height: 94dvh;
+  overflow-wrap: anywhere;
+}
+.import-dialog form {
+  text-align: left;
+  margin-top: 12px;
+}
+.import-dialog p {
+  color: #48605b;
+  font-size: 0.88rem;
+}
+.import-dialog .error {
+  color: #9c3323;
+}
+.settings-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 14px;
+}
+.settings-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.settings-grid input:not([type="checkbox"]),
+.settings-grid select,
+.settings-grid textarea {
+  min-width: 0;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid #a6beb7;
+  font: inherit;
+  font-weight: 400;
+  padding: 8px;
+  color: inherit;
+  background: white;
+}
+.settings-grid textarea {
+  resize: vertical;
+}
+.settings-grid .toggle {
+  display: flex;
+  align-items: center;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.import-dialog h3 {
+  font-size: 1rem;
+  margin: 18px 0 5px;
+}
+.sample-scroll {
+  overflow: auto;
+  max-height: 13rem;
+  border: 1px solid #d8e1de;
+  border-radius: 8px;
+}
+.sample-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.sample-scroll th {
+  background: #eff6f3;
+}
+.sample-scroll td,
+.sample-scroll th {
+  white-space: pre;
+  text-align: left;
+  padding: 6px 12px;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sample-scroll td {
+  border-top: 1px solid #e6eeeb;
+}
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.edit-settings {
+  background: none;
+  border: 0;
+  color: #006957;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  padding: 6px 0;
+}
+.edit-settings:hover {
+  background: none;
+  color: #004e41;
+}
+.column-panel .edit-settings {
+  margin: -6px 16px 12px;
+}

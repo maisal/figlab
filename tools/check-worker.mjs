@@ -19,15 +19,15 @@ if (!isMainThread) {
       assert.equal(transfer.length, 1);
       assert.equal(transfer[0], data.points);
     }
-    if (data.kind === "cells") assert.deepEqual(transfer, [data.cells]);
+    if ("cells" in data) assert.deepEqual(transfer, [data.cells]);
     parentPort.postMessage(data, transfer);
-    if (data.kind === "cells") assert.equal(data.cells.byteLength, 0);
+    if ("cells" in data) assert.equal(data.cells.byteLength, 0);
     if ("points" in data) assert.equal(data.points.byteLength, 0);
   };
   await import(workerData);
   parentPort.on("message", ({ data, name, lastModified }) => {
     // Node clones a File as a Blob. Restore the two File metadata fields.
-    if (data.kind === "open" || data.kind === "preview") {
+    if (data.kind === "open" || data.kind === "preview" || data.kind === "inspect") {
       data.file = new File([data.file], name, { lastModified });
       if (name === "oversized.csv") {
         Object.defineProperty(data.file, "size", {value: 500_000_001});
@@ -141,7 +141,7 @@ if (!isMainThread) {
           this.onerror({});
           return;
         }
-        if (data.kind === "open" || data.kind === "preview") {
+        if (data.kind === "open" || data.kind === "preview" || data.kind === "inspect") {
           assert.ok(data.file instanceof File);
           const { name, lastModified } = data.file;
           if (data.kind === "open" && name === "abort.csv") abortApply.id = data.id;
@@ -384,6 +384,26 @@ if (!isMainThread) {
     const fallback = await bridge.open(new File(["t;v\n", "2;3\n".repeat(262145)], "values.txt"),options);
     assert.match(fallback.summary,/semicolon-separated/);
     assert.equal(fallback.columns[1].count,262145);
+    const previous = await bridge.svg();
+    const custom = new File(["// run 2\nstation\n0,0;1,5\n1,0;off\n2,0;2,5"], "run.txt");
+    const overrides = {
+      comment: "//", skip: 1, header: 0, decimal: "comma", sep: "semicolon",
+      missing: ["off"], names: ["t","z"], encoding: "utf8",
+    };
+    const sample = await bridge.inspect(custom, overrides);
+    assert.deepEqual(sample.cells, [[0,1,2],[1.5,null,2.5]]);
+    assert.equal(sample.partial, false);
+    assert.equal(sample.columns[1].name, "z");
+    const short = await bridge.inspect(large, {});
+    assert.equal(short.partial, true);
+    assert.equal(short.cells[0].length, 5);
+    await assert.rejects(bridge.inspect(custom, { ...overrides, skip: 100 }), /E5007/);
+    assert.equal(await bridge.svg(), previous);
+    const edited = await bridge.open(custom, undefined, overrides);
+    assert.deepEqual(edited.selection, { x: "t", y: ["z"] });
+    const saved = await bridge.svg();
+    await assert.rejects(bridge.open(custom, undefined, { ...overrides, skip: 100 }), /E5007/);
+    assert.equal(await bridge.svg(), saved);
     bridge.dispose();
     await assert.rejects(bridge.svg(), /closed/);
     workerFailure = true;

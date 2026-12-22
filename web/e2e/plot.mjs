@@ -297,6 +297,101 @@ try {
     true,
     true,
   ]);
+  // Correct a rejected file without choosing it again. The sample is isolated.
+  await drop("fix.txt", Buffer.from("t,v\n0,12\n1,ERR\n2,14\n3,15\n4,18"));
+  await page.getByRole("button", { name: "Edit settings for fix.txt" }).click();
+  const settings = page.getByRole("dialog", { name: "Import settings" });
+  const sample = settings.getByRole("table", { name: "Import preview" });
+  await settings.getByLabel("Delimiter").selectOption("comma");
+  await settings.getByRole("textbox", { name: "Missing values" }).fill("ERR");
+  await settings
+    .getByRole("textbox", { name: "Column names" })
+    .fill("time voltage");
+  await sample.getByRole("columnheader", { name: "voltage" }).waitFor();
+  await sample.getByRole("cell", { name: "—" }).waitFor();
+  if (process.env.FIGLAB_SETTINGS_SCREENSHOT)
+    await page.screenshot({ path: process.env.FIGLAB_SETTINGS_SCREENSHOT });
+  const submit = settings.getByRole("button", { name: "Reimport file" });
+  await submit.click();
+  await page.getByRole("heading", { name: "fix.txt" }).waitFor();
+  const edited = await save();
+  assert.match(edited.toString(), />voltage<\/text>/);
+  const edit = page.getByRole("button", { name: "Edit import settings" });
+  await edit.click();
+  await sample.getByRole("columnheader", { name: "voltage" }).waitFor();
+  assert.equal(await settings.getByLabel("Delimiter").inputValue(), "comma");
+  await settings.getByLabel("Delimiter").selectOption("tab");
+  await settings.locator(".error").waitFor();
+  await submit.click();
+  await page.getByRole("status").locator(".error").waitFor();
+  assert.deepEqual(await save(), edited);
+  await edit.click();
+  await sample.getByRole("columnheader", { name: "voltage" }).waitFor();
+  await settings.getByRole("button", { name: "Cancel" }).click();
+  assert.deepEqual(await save(), edited);
+  // Keep every override on reopen. Check the two switches against the sample.
+  await page.setViewportSize({ width: 390, height: 770 });
+  await drop(
+    "example.txt",
+    Buffer.from(
+      "// source\nnotes\ntime;signal\ns;V\n0,0;1,5\n1,0;4,3\n2,0;2,7",
+    ),
+  );
+  await page.getByRole("heading", { name: "example.txt" }).waitFor();
+  await edit.click();
+  await sample.getByRole("cell", { name: "1.5" }).waitFor();
+  const choices = {
+    encoding: "utf8",
+    sep: "semicolon",
+    decimal: "comma",
+    header: "2",
+  };
+  for (const [key, value] of Object.entries(choices))
+    await settings.locator("select[name=" + key + "]").selectOption(value);
+  await settings.getByLabel("Metadata lines to skip").fill("1");
+  await settings.getByLabel("Comment prefix").fill("  //");
+  await settings.getByRole("textbox", { name: "Missing values" }).fill("4,3");
+  await settings
+    .getByRole("textbox", { name: "Column names" })
+    .fill("interval value2");
+  await sample.getByRole("columnheader", { name: "value2 (V)" }).waitFor();
+  await sample.getByRole("cell", { name: "—" }).waitFor();
+  assert.ok(
+    await settings.evaluate((node) => node.scrollWidth === node.clientWidth),
+  );
+  await submit.click();
+  await page.getByRole("img", { name: "value2 vs interval" }).waitFor();
+  await edit.click();
+  for (const [key, value] of Object.entries(choices))
+    assert.equal(
+      await settings.locator("select[name=" + key + "]").inputValue(),
+      value,
+    );
+  assert.equal(
+    await settings.getByLabel("Metadata lines to skip").inputValue(),
+    "1",
+  );
+  assert.equal(await settings.getByLabel("Comment prefix").inputValue(), "//");
+  assert.equal(
+    await settings
+      .getByRole("textbox", { name: "Missing values" })
+      .inputValue(),
+    "4,3",
+  );
+  assert.equal(
+    await settings.getByRole("textbox", { name: "Column names" }).inputValue(),
+    "interval value2",
+  );
+  await settings.getByLabel("Empty fields only").check();
+  await sample.getByRole("cell", { name: "4.3" }).waitFor();
+  await settings.getByLabel("Empty fields only").uncheck();
+  await sample.getByRole("cell", { name: "—" }).waitFor();
+  await settings.getByLabel("No comments").check();
+  await settings.locator(".error").waitFor();
+  await settings.getByLabel("No comments").uncheck();
+  await sample.getByRole("cell", { name: "1.5" }).waitFor();
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "hidden" });
   assert.deepEqual(failures, []);
   console.log(
     browserType.name(),

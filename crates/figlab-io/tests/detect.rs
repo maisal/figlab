@@ -97,7 +97,7 @@ fn short_tables_and_missing_markers() {
 fn metadata_blanks_and_comments_do_not_shift_the_table() {
     let table = read("note\n # skip\n\nx;y\ns;V\n1,5;2e2\n\n% mid\n2,5;-3,5\n; end\n");
     assert_eq!(table.metadata, ["note", ""]);
-    assert_eq!(table.settings.comment, Some('#'));
+    assert_eq!(table.settings.comment.as_deref(), Some("#"));
     assert_eq!(table.settings.header, 2);
     assert_eq!(table.settings.decimal, Decimal::Comma);
     assert_eq!(numbers(&table, 0), &[1.5, 2.5]);

@@ -1,4 +1,4 @@
-//! Names inferred from source labels. Explicit names go through the store.
+//! Check explicit names and infer local names from source labels.
 
 use figlab_core::names::{NameError, validate_name};
 use std::collections::BTreeMap;
@@ -15,6 +15,30 @@ pub fn file_names(stems: &[&str]) -> Result<Vec<String>, NameError> {
     inferred_names(stems.iter().copied().map(Some), "file")
 }
 
+pub(crate) fn check_names(names: &[String]) -> Result<(), NameError> {
+    let mut reserved = BTreeMap::new();
+    for name in names {
+        validate_name(name)?;
+        reserve(&mut reserved, name)?;
+    }
+    Ok(())
+}
+
+fn reserve<'a>(reserved: &mut BTreeMap<String, &'a str>, raw: &'a str) -> Result<(), NameError> {
+    let key = raw.to_ascii_lowercase();
+    if let Some(other) = reserved.insert(key, raw) {
+        return Err(if raw == other {
+            NameError::Duplicate(raw.into())
+        } else {
+            NameError::CaseConflict {
+                name: raw.into(),
+                other: other.into(),
+            }
+        });
+    }
+    Ok(())
+}
+
 fn inferred_names<'a>(
     labels: impl Iterator<Item = Option<&'a str>>,
     prefix: &str,
@@ -26,17 +50,7 @@ fn inferred_names<'a>(
     for label in labels {
         let raw = label.unwrap_or_default();
         if !raw.is_empty() {
-            let key = raw.to_ascii_lowercase();
-            if let Some(other) = reserved.insert(key, raw) {
-                return Err(if raw == other {
-                    NameError::Duplicate(raw.into())
-                } else {
-                    NameError::CaseConflict {
-                        name: raw.into(),
-                        other: other.into(),
-                    }
-                });
-            }
+            reserve(&mut reserved, raw)?;
         }
         names.push(if validate_name(raw).is_ok() {
             raw.to_owned()

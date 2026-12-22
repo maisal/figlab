@@ -1,15 +1,26 @@
 //! Locate the table without storing a row index or a second copy of it.
 
-use super::{Decimal, Encoding, Separator};
+use super::{Decimal, Encoding, Format, Overrides, Separator};
 use std::borrow::Cow;
 
-pub(super) fn decode(input: &[u8]) -> Result<(Cow<'_, str>, Encoding, bool), &'static str> {
+pub(super) fn decode(
+    input: &[u8],
+    encoding: Option<Encoding>,
+) -> Result<(Cow<'_, str>, Encoding, bool), &'static str> {
     if let Some(rest) = input.strip_prefix(b"\xef\xbb\xbf") {
+        if encoding == Some(Encoding::ShiftJis) {
+            return Err("a UTF-8 byte order mark conflicts with Shift_JIS");
+        }
         let text = str::from_utf8(rest).map_err(|_| "invalid UTF-8 after the byte order mark")?;
         return Ok((Cow::Borrowed(text), Encoding::Utf8, true));
     }
-    if let Ok(text) = str::from_utf8(input) {
+    if encoding != Some(Encoding::ShiftJis)
+        && let Ok(text) = str::from_utf8(input)
+    {
         return Ok((Cow::Borrowed(text), Encoding::Utf8, false));
+    }
+    if encoding == Some(Encoding::Utf8) {
+        return Err("invalid UTF-8");
     }
     // The decoded UTF-8 may take up to three bytes per source byte.
     if input.len() > super::BUDGET / 4 {
@@ -17,19 +28,28 @@ pub(super) fn decode(input: &[u8]) -> Result<(Cow<'_, str>, Encoding, bool), &'s
     }
     let text = encoding_rs::SHIFT_JIS
         .decode_without_bom_handling_and_without_replacement(input)
-        .ok_or("input is neither UTF-8 nor Shift_JIS")?;
+        .ok_or(if encoding == Some(Encoding::ShiftJis) {
+            "invalid Shift_JIS"
+        } else {
+            "input is neither UTF-8 nor Shift_JIS"
+        })?;
     Ok((text, Encoding::ShiftJis, false))
 }
 
-fn comment(line: &str) -> Option<char> {
-    line.trim_start()
-        .chars()
-        .next()
-        .filter(|c| matches!(c, '#' | '%' | ';'))
+fn comment<'a>(line: &str, prefix: Option<&'a str>) -> Option<&'a str> {
+    let text = line.trim_start();
+    match prefix {
+        Some(prefix) => (!prefix.is_empty() && text.starts_with(prefix)).then_some(prefix),
+        None => ["#", "%", ";"].into_iter().find(|c| text.starts_with(c)),
+    }
 }
 
-pub(super) fn lines(text: &str) -> impl Iterator<Item = &str> + Clone {
-    text.lines().filter(|line| comment(line).is_none())
+pub(super) fn lines<'a>(
+    text: &'a str,
+    prefix: Option<&'a str>,
+) -> impl Iterator<Item = &'a str> + Clone {
+    text.lines()
+        .filter(move |line| comment(line, prefix).is_none())
 }
 
 impl Separator {
@@ -164,24 +184,31 @@ fn widths(line: &str) -> [usize; 4] {
 pub(super) struct Layout {
     pub sep: Separator,
     pub decimal: Decimal,
-    pub comment: Option<char>,
+    pub comment: Option<String>,
     pub skip: usize,
     pub width: usize,
     pub height: usize,
 }
 
-pub(super) fn find_table(text: &str) -> Result<Layout, &'static str> {
+pub(super) fn find_table(text: &str, options: &Overrides) -> Result<Layout, &'static str> {
     let mut runs = [Run::default(); 4];
-    let mut prefix = None;
+    let mut eligible = [0; 4];
+    let custom = options.comment.as_deref();
+    let mut prefix = custom;
     let mut index = 0;
     for line in text.lines() {
-        if let Some(c) = comment(line) {
+        if let Some(c) = comment(line, custom) {
             prefix.get_or_insert(c);
             continue;
         }
+        if options.skip.is_some_and(|skip| index < skip) {
+            index += 1;
+            continue;
+        }
         let has_content = !line.trim().is_empty();
-        for ((run, sep), width) in runs.iter_mut().zip(OPTIONS).zip(widths(line)) {
+        for (i, ((run, sep), width)) in runs.iter_mut().zip(OPTIONS).zip(widths(line)).enumerate() {
             if !sep.blank(line) {
+                eligible[i] += 1;
                 run.add(index, width);
                 run.has_content |= has_content;
             }
@@ -193,24 +220,35 @@ pub(super) fn find_table(text: &str) -> Result<Layout, &'static str> {
     let (sep, run) = OPTIONS
         .into_iter()
         .zip(runs)
+        .zip(eligible)
         .rev()
-        .filter(|(_, run)| run.width >= 2)
+        .filter(|((sep, run), count)| {
+            run.width >= 2
+                && options.sep.is_none_or(|choice| choice == *sep)
+                && !(options.decimal == Some(Decimal::Comma) && *sep == Separator::Comma)
+                // An explicit skip cannot silently discard a ragged prefix.
+                && (options.skip.is_none() || run.height == *count)
+        })
+        .map(|(pair, _)| pair)
         // Trailing tabs alone cannot displace a table of actual measurements.
         .max_by_key(|(_, run)| (run.has_content, run.height))
         .ok_or("cannot find a table with two or more columns")?;
-    if run.skip > 0 {
-        check_preamble(text, sep, run)?;
+    let skip = options.skip.unwrap_or(run.skip);
+    if options.skip.is_none() && run.skip > 0 {
+        check_preamble(text, sep, run, options)?;
     }
-    let decimal = if sep == Separator::Comma {
+    let decimal = if let Some(choice) = options.decimal {
+        choice
+    } else if sep == Separator::Comma {
         Decimal::Point
     } else {
-        decimal_separator(lines(text).skip(run.skip))
+        decimal_separator(lines(text, custom).skip(skip))
     };
     Ok(Layout {
         sep,
         decimal,
-        comment: prefix,
-        skip: run.skip,
+        comment: prefix.map(str::to_owned),
+        skip,
         width: run.width,
         height: run.height,
     })
@@ -218,17 +256,26 @@ pub(super) fn find_table(text: &str) -> Result<Layout, &'static str> {
 
 // A ragged measurement row can otherwise hide an earlier table by
 // turning the entire first part of the file into metadata.
-fn check_preamble(text: &str, sep: Separator, run: Run) -> Result<(), &'static str> {
+fn check_preamble(
+    text: &str,
+    sep: Separator,
+    run: Run,
+    options: &Overrides,
+) -> Result<(), &'static str> {
     let decimal = if sep == Separator::Comma {
         Decimal::Point
     } else {
         Decimal::Comma
     };
-    let mut rows = lines(text);
+    let format = Format {
+        decimal: options.decimal.unwrap_or(decimal),
+        options,
+    };
+    let mut rows = lines(text, options.comment.as_deref());
     let mut before = Row::default();
     let mut last = Row::default();
     for line in rows.by_ref().take(run.skip).filter(|line| !sep.blank(line)) {
-        let row = Row::inspect(line, sep, decimal);
+        let row = Row::inspect(line, sep, format);
         if row.width >= 2 && last.width >= 2 && (row.numeric || row.bad_quote) {
             return Err("inconsistent column count after data rows");
         }
@@ -244,7 +291,7 @@ fn check_preamble(text: &str, sep: Separator, run: Run) -> Result<(), &'static s
         if before.measurement
             && rows
                 .find(|line| !sep.blank(line))
-                .is_some_and(|line| Row::inspect(line, sep, decimal).measurement)
+                .is_some_and(|line| Row::inspect(line, sep, format).measurement)
         {
             return Err("inconsistent column count between data rows");
         }
@@ -261,7 +308,7 @@ struct Row {
 }
 
 impl Row {
-    fn inspect(line: &str, sep: Separator, decimal: Decimal) -> Self {
+    fn inspect(line: &str, sep: Separator, format: Format<'_>) -> Self {
         let mut row = Self {
             numeric: true,
             ..Self::default()
@@ -272,10 +319,10 @@ impl Row {
                 row.bad_quote = true;
                 break;
             };
-            if !crate::import::missing(&value) {
-                let number = super::Kind::Number.accepts(&value, decimal);
+            if !format.absent(&value) {
+                let number = super::Kind::Number.accepts(&value, format);
                 row.numeric &= number;
-                row.measurement |= number || super::Kind::DateTime.accepts(&value, decimal);
+                row.measurement |= number || super::Kind::DateTime.accepts(&value, format);
             }
         }
         row

@@ -1,8 +1,39 @@
 //! Classify cells and parse them into typed columns.
 
-use super::{Column, ColumnData, Decimal};
-use crate::import::missing;
+use super::{Column, ColumnData, Decimal, Overrides};
 use std::borrow::Cow;
+
+#[derive(Clone, Copy)]
+pub(super) struct Format<'a> {
+    pub decimal: Decimal,
+    pub options: &'a Overrides,
+}
+
+impl Format<'_> {
+    pub fn absent(self, field: &str) -> bool {
+        let text = field.trim();
+        match &self.options.missing {
+            None => crate::import::missing(text),
+            Some(markers) => text.is_empty() || markers.contains(text),
+        }
+    }
+
+    fn number(self, field: &str) -> Option<f64> {
+        if self.absent(field) {
+            return Some(f64::NAN);
+        }
+        if self.options.decimal == Some(Decimal::Comma) && field.contains('.') {
+            return None;
+        }
+        let value = if self.decimal == Decimal::Comma && field.contains(',') {
+            crate::import::number(&field.replace(',', "."))
+        } else {
+            crate::import::number(field)
+        };
+        // An explicit list can remove a default marker such as NA.
+        value.filter(|v| !v.is_nan())
+    }
+}
 
 pub(super) enum Kind {
     Number,
@@ -11,10 +42,10 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub fn accepts(&self, field: &str, decimal: Decimal) -> bool {
+    pub fn accepts(&self, field: &str, format: Format<'_>) -> bool {
         match self {
-            Self::Number => number(field, decimal).is_some(),
-            Self::DateTime => missing(field) || datetime(field.trim()).is_some(),
+            Self::Number => format.number(field).is_some(),
+            Self::DateTime => format.absent(field) || datetime(field.trim()).is_some(),
             Self::Text => true,
         }
     }
@@ -28,8 +59,8 @@ pub(super) struct Votes {
 }
 
 impl Votes {
-    pub fn add(&mut self, field: &str, decimal: Decimal) {
-        if let Some(n) = number(field, decimal) {
+    pub fn add(&mut self, field: &str, format: Format<'_>) {
+        if let Some(n) = format.number(field) {
             if !n.is_nan() {
                 self.number += 1;
             }
@@ -57,12 +88,12 @@ impl Column {
     pub(super) fn push(
         &mut self,
         field: Cow<'_, str>,
-        decimal: Decimal,
+        format: Format<'_>,
     ) -> Result<(), &'static str> {
-        let absent = missing(&field);
+        let absent = format.absent(&field);
         self.missing += usize::from(absent);
         match &mut self.data {
-            ColumnData::Number(samples) => samples.push(number(&field, decimal).ok_or("number")?),
+            ColumnData::Number(samples) => samples.push(format.number(&field).ok_or("number")?),
             ColumnData::DateTime(samples) => samples.push(if absent {
                 f64::NAN
             } else {
@@ -71,14 +102,6 @@ impl Column {
             ColumnData::Text(samples) => samples.push((!absent).then(|| field.into_owned())),
         }
         Ok(())
-    }
-}
-
-fn number(field: &str, decimal: Decimal) -> Option<f64> {
-    if decimal == Decimal::Comma && field.contains(',') {
-        crate::import::number(&field.replace(',', "."))
-    } else {
-        crate::import::number(field)
     }
 }
 

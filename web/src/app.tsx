@@ -1,8 +1,10 @@
+import { maxFileSize } from "./messages";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { Painter } from "./canvas";
 import { createPlotBridge, type PlotBridge } from "./bridge";
 import { TableButton } from "./table";
+import { ImportDialog, type Source } from "./import";
 import { ColumnPanel } from "./columns";
 import type { Selection } from "./selection";
 import type { Plot } from "./bridge";
@@ -35,7 +37,11 @@ export function App({
   const bridge = useRef<PlotBridge | null>(null);
   const disposed = useRef(false);
   const painter = useRef<Painter | null>(null);
-  const current = useSignal<({ file: string } & Plot) | null>(null);
+  const current = useSignal<({ file: string; source: Source } & Plot) | null>(
+    null,
+  );
+  const editing = useSignal<Source | null>(null);
+  const rejected = useSignal<Source | null>(null);
   const busy = useSignal("");
   const error = useSignal("");
   const dragging = useSignal(false);
@@ -82,12 +88,16 @@ export function App({
     };
   }, [plot, error]);
 
-  async function openFile(file: File | undefined) {
+  async function openFile(
+    file: File | undefined,
+    overrides?: Source["overrides"],
+  ) {
     if (!file) return;
     if (busy.value) {
       skipped.value = "Please drop " + file.name + " again when ready.";
       return;
     }
+    rejected.value = null;
     skipped.value = "";
     busy.value = "Reading " + file.name;
     error.value = "";
@@ -114,10 +124,15 @@ export function App({
               },
             }
           : undefined,
+        overrides,
       );
-      current.value = { file: file.name, ...next };
+      current.value = { file: file.name, source: { file, overrides }, ...next };
     } catch (reason) {
-      if (!controller?.signal.aborted) error.value = statusMessage(reason);
+      if (!controller?.signal.aborted) {
+        error.value = statusMessage(reason);
+        if (bridge.current && file.size <= maxFileSize)
+          rejected.value = { file, overrides };
+      }
     } finally {
       importing.value = null;
       previewRows.value = 0;
@@ -132,7 +147,7 @@ export function App({
     error.value = "";
     try {
       const next = await session.select(selection);
-      current.value = { file: plot.file, ...next };
+      current.value = { file: plot.file, source: plot.source, ...next };
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -229,6 +244,19 @@ export function App({
           <button>Close</button>
         </form>
       </dialog>
+      {editing.value && bridge.current && (
+        <ImportDialog
+          source={editing.value}
+          session={bridge.current}
+          onClose={() => {
+            editing.value = null;
+          }}
+          onImport={({ file, overrides }) => {
+            editing.value = null;
+            void openFile(file, overrides);
+          }}
+        />
+      )}
       <div class="stage">
         {importing.value && (
           <section class="importing" aria-label="Import in progress">
@@ -302,6 +330,9 @@ export function App({
               <ColumnPanel
                 columns={plot.columns}
                 summary={plot.summary}
+                onEdit={() => {
+                  editing.value = plot.source;
+                }}
                 selection={plot.selection}
                 colors={
                   new Map(
@@ -368,6 +399,18 @@ export function App({
             ) : (
               "Files stay on this device."
             ))}
+          {rejected.value && !busy.value && (
+            <div>
+              <button
+                class="edit-settings"
+                onClick={() => {
+                  editing.value = rejected.value;
+                }}
+              >
+                Edit settings for {rejected.value.file.name}
+              </button>
+            </div>
+          )}
           {skipped.value && <div>{skipped.value}</div>}
         </div>
       </div>
