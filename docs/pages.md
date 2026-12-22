@@ -1,6 +1,6 @@
 # Publish Quick Plot on GitHub Pages
 
-The [Pages workflow](../.github/workflows/pages.yml) publishes the M2 app at
+The [Pages workflow](../.github/workflows/pages.yml) publishes the web app at
 [maisal.github.io/figlab/](https://maisal.github.io/figlab/).
 It runs on pushes to `main` in `maisal/figlab`. Pull requests have no deployment.
 

@@ -145,8 +145,7 @@ if (!isMainThread) {
             data: {
               kind: "points",
               id: -1,
-              x: "root.time",
-              y: "root.signal",
+              paths: [["root.time", "root.signal"]],
               target: { kind: "svg", widthPt: 100 },
             },
           });
@@ -170,9 +169,9 @@ if (!isMainThread) {
     const fixture = (path) => readFile(new URL("../tests/" + path, import.meta.url));
     const file = new File([await fixture("import/utf8_bom.csv")], "utf8_bom.csv");
     await assert.rejects(bridge.open(new File(["x,y\n1,wrong\n"], "bad.csv")), {
-      message: "E5007: cannot read or write 'bad.csv': invalid number in data row 1, column 2",
+      message: "E5007: cannot read or write 'bad.csv': a line plot needs an X column and a numeric Y column",
     });
-    const graph = await bridge.open(file);
+    const { graph } = await bridge.open(file);
     assert.equal(checkOrder, false);
     assert.deepEqual(events.splice(0), ["failed", "createGraph", "addTrace", "opened"]);
     assert.deepEqual(graph, JSON.parse(await fixture("graph/figure.json")));
@@ -208,12 +207,11 @@ if (!isMainThread) {
     rejectTrace = false;
     for (const [name, bytes, message] of [
       ["duplicate.csv", "v,v\n1,2\n", "E3008: name exists"],
-      ["reserved.csv", "v,if\n1,2\n", "E3004: reserved name"],
       ["case.csv", "v,V\n1,2\n", "E3003: case conflict"],
       [
         "short.csv",
         "t\n1\n",
-        "E5007: cannot read or write 'short.csv': a line plot needs two numeric columns",
+        "E5007: cannot read or write 'short.csv': cannot find a table with two or more columns",
       ],
       [
         "descending.csv",
@@ -257,8 +255,54 @@ if (!isMainThread) {
       bridge.open(second),
       bridge.draw(320, paint),
     ]);
-    assert.equal(queued[2].axes.left.label, "b");
+    assert.equal(queued[2].graph.axes.left.label, "b");
     assert.notEqual(await bridge.svg(), svg);
+    // A fresh table owns its columns. A failed edit cannot replace its graph.
+    const mixed = await bridge.open(new File([
+      "t,if,signal,state\n0,4,10,on\n1,3,11,off\n2,,12,on\n3,1,13,off\n"
+    ], "mixed.csv"));
+    assert.deepEqual(mixed.selection, { x: "t", y: ["col2", "signal"] });
+    assert.equal(mixed.columns[1].label, "if");
+    assert.equal(mixed.columns[1].missing, 1);
+    assert.equal(mixed.columns[1].min, 1);
+    assert.equal(mixed.columns[1].max, 4);
+    assert.equal(mixed.columns[3].type, "string");
+    assert.match(mixed.summary, /UTF-8.*comma-separated.*header/);
+    const overlay = await bridge.svg();
+    assert.match(overlay, /#1f77b4/);
+    await bridge.draw(640, paint);
+    await Promise.all([
+      assert.rejects(bridge.select({ x: "col2", y: ["signal"] }), /ascending order/),
+      assert.rejects(bridge.svg(), /ascending order/),
+    ]);
+    await assert.rejects(bridge.select({x:"t",y:["state"]}), /Invalid column/);
+    assert.equal(await bridge.svg(), overlay);
+    const changed = await bridge.select({x:"signal",y:["col2"]});
+    assert.equal(changed.graph.axes.bottom.label, "signal");
+    assert.doesNotMatch(await bridge.svg(), /#1f77b4/);
+    const dated = await bridge.open(new File([await fixture("import/datetime.csv")], "datetime.csv"));
+    assert.equal(dated.selection.x, "timestamp");
+    assert.equal(dated.columns[0].min, "2026-03-01 00:00:00");
+    assert.match(await bridge.svg(), /elapsed s/);
+    const noHeader = await bridge.open(new File([await fixture("import/percent_comment_no_header.txt")], "data.txt"));
+    assert.deepEqual(noHeader.selection, {x:"col1", y:["col2","col3"]});
+    // Keep the Shift_JIS header and units but use an ascending x column.
+    const bytes = await fixture("import/shift_jis.csv");
+    const header = bytes.subarray(0, bytes.indexOf(10, bytes.indexOf(10) + 1) + 1);
+    const sjis = await bridge.open(new File([header, "100,1.2\n200,1.5\n"], "shift.csv"));
+    assert.match(sjis.summary, /Shift_JIS/);
+    assert.equal(sjis.columns[0].unit, "K");
+    assert.equal(sjis.columns[0].name, "col1");
+    assert.match(await bridge.svg(), />col1<\/text>/);
+    const extremes = await bridge.open(new File(["x,y,z\n0,1,inf\n1,2,-inf\n2,inf,inf\n"], "limits.csv"));
+    assert.deepEqual(extremes.selection, { x: "x", y: ["y"] });
+    assert.equal(extremes.columns[1].max, "inf");
+    assert.equal(extremes.columns[2].min, "-inf");
+    assert.equal(extremes.columns[2].missing, 0);
+    assert.equal(extremes.columns[2].hasFinite, false);
+    // A long repeated source name tests the guard without a huge allocation.
+    const wide = new File([",".repeat(2000)], "x".repeat(100000));
+    await assert.rejects(bridge.open(wide), /column summaries exceed the memory budget/);
     // The second slice includes the only nonzero y sample.
     const rows = "0,0\n".repeat(262144);
     await bridge.open(new File(["t,v\n", rows, "1,1\n"], "large.csv"));

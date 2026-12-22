@@ -2,7 +2,9 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { Painter } from "./canvas";
 import { createPlotBridge, type PlotBridge } from "./bridge";
-import type { Graph } from "./graph";
+import { ColumnPanel } from "./columns";
+import type { Selection } from "./selection";
+import type { Plot } from "./bridge";
 import { statusMessage } from "./status";
 
 function download(svg: string, id: string) {
@@ -29,7 +31,7 @@ export function App({
   const bridge = useRef<PlotBridge | null>(null);
   const disposed = useRef(false);
   const painter = useRef<Painter | null>(null);
-  const current = useSignal<{ file: string; graph: Graph } | null>(null);
+  const current = useSignal<({ file: string } & Plot) | null>(null);
   const busy = useSignal("");
   const error = useSignal("");
   const dragging = useSignal(false);
@@ -91,8 +93,23 @@ export function App({
         return;
       }
       bridge.current = session;
-      const graph = await session.open(file);
-      current.value = { file: file.name, graph };
+      const next = await session.open(file);
+      current.value = { file: file.name, ...next };
+    } catch (reason) {
+      error.value = statusMessage(reason);
+    } finally {
+      busy.value = "";
+    }
+  }
+
+  async function select(selection: Selection) {
+    const session = bridge.current;
+    if (!plot || !session || busy.value) return;
+    busy.value = "Updating columns…";
+    error.value = "";
+    try {
+      const next = await session.select(selection);
+      current.value = { file: plot.file, ...next };
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -154,8 +171,7 @@ export function App({
           ref={input}
           type="file"
           hidden
-          accept=".csv,text/csv"
-          aria-label="CSV file"
+          aria-label="Data file"
           onChange={(event) => {
             void openFile(event.currentTarget.files?.[0]);
             event.currentTarget.value = "";
@@ -167,7 +183,7 @@ export function App({
             disabled={!!busy.value}
             onClick={() => input.current?.click()}
           >
-            Open CSV
+            Open file
           </button>
         )}
         <button
@@ -180,7 +196,7 @@ export function App({
       </header>
       <dialog ref={about} aria-labelledby="about-title">
         <h2 id="about-title">About figlab</h2>
-        <p>Quick Plot turns a CSV file into a line graph in your browser.</p>
+        <p>Quick Plot turns a data table into a line graph in your browser.</p>
         <a href="./THIRD-PARTY-NOTICES.html" target="_blank" rel="noopener">
           Third-party notices
         </a>
@@ -207,23 +223,44 @@ export function App({
                 Save SVG
               </button>
             </div>
-            <div class="page">
-              <canvas
-                ref={canvas}
-                role="img"
-                aria-label={
-                  plot.graph.axes.left.label +
-                  " vs " +
-                  plot.graph.axes.bottom.label
+            <div class="plot-grid">
+              <div class="chart">
+                <div class="page">
+                  <canvas
+                    ref={canvas}
+                    role="img"
+                    aria-label={
+                      plot.graph.axes.left.label +
+                      " vs " +
+                      plot.graph.axes.bottom.label
+                    }
+                  />
+                </div>
+                <div class="caption">
+                  <span>
+                    {plot.graph.size.plotWidth} × {plot.graph.size.plotHeight}{" "}
+                    plot area
+                  </span>
+                  <span>Linear axes</span>
+                </div>
+              </div>
+              <ColumnPanel
+                columns={plot.columns}
+                summary={plot.summary}
+                selection={plot.selection}
+                colors={
+                  new Map(
+                    plot.graph.traces.map((trace) => [
+                      trace.id,
+                      trace.style.color,
+                    ]),
+                  )
                 }
+                disabled={!!busy.value}
+                onSelect={(next) => {
+                  void select(next);
+                }}
               />
-            </div>
-            <div class="caption">
-              <span>
-                {plot.graph.size.plotWidth} × {plot.graph.size.plotHeight} plot
-                area
-              </span>
-              <span>Linear axes</span>
             </div>
           </div>
         ) : (
@@ -255,17 +292,17 @@ export function App({
                 stroke-width="2"
               />
             </svg>
-            <h1>Drop a CSV to plot it</h1>
+            <h1>Drop a data file to plot it</h1>
             <p>
-              Use a header row and numeric columns in a UTF-8 file.
+              Open a CSV, TSV or text table with at least two columns.
               <br />
-              Sort by the first column (x). The second column is y.
+              Use an ascending X column and choose one or more Y series.
             </p>
             <button
               disabled={!!busy.value}
               onClick={() => input.current?.click()}
             >
-              Choose CSV
+              Choose file
             </button>
           </section>
         )}

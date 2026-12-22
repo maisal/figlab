@@ -10,11 +10,14 @@ A command line tool, `figlab`, gives the same results as the browser app.
 
 ## Status
 
-Quick Plot draws a line from the first two columns of a UTF-8 CSV file.
-Use a header row and numeric data. Sort the first column (x) in ascending order.
+Quick Plot detects the separator, header, units and column types in a text table.
+Use UTF-8 or Shift_JIS. The initial X column must be in ascending order.
+Choose an X column and check one or more numeric Y columns to overlay lines.
+Date-time X values in `YYYY-MM-DDTHH:MM:SS` format are plotted as elapsed seconds.
 
-After [Pages deployment](docs/pages.md), open [Quick Plot](https://maisal.github.io/figlab/).
+Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.
+For several traces, try [simple.csv](tests/import/simple.csv) and toggle **error** in the Y column.
 The [command-line example](tests/lang/m2/README.md) shows how to draw the same plot
 with `figlab run` and compare the two files.
 

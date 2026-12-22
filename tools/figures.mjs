@@ -41,11 +41,12 @@ async function loadWasm() {
     new Uint8Array(memory.buffer, input.address(), data.length).set(data);
     const samples = input.finish(file, 0n);
     try {
-      const created = render.apply_operation("[]", samples.create_graph());
-      const [graph] = JSON.parse(render.apply_operation(created, samples.add_trace()));
+      const [horizontal, vertical] = JSON.parse(samples.summary()).columns;
+      const created = render.apply_operation("[]", samples.create_graph(horizontal.name, false));
+      const [graph] = JSON.parse(render.apply_operation(created, samples.add_trace(horizontal.name, vertical.name, 0)));
       const json = JSON.stringify(graph);
       const [{ x, y }] = graph.traces;
-      const values = samples.points(x, y, 0, render.plot_width(json));
+      const values = samples.points(JSON.stringify([[x, y]]), new Uint32Array(1), 0, render.plot_width(json));
       const points = Buffer.from(values.buffer, values.byteOffset, values.byteLength);
       const svg = Buffer.from(renderer.export_svg(json, values));
       return { svg, points };

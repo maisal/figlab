@@ -435,6 +435,8 @@ The M2 page accepts a UTF-8 CSV with a header and at least two numeric columns.
 Use the first column for x and the second for y. The x values must be in ascending order (9.3).
 The file picker and drop area use the same path. Ask the user to retry a drop made while busy.
 Show an error if import fails. Keep the previous plot available and allow another file.
+M3 extends the browser path with automatic table detection (10.1) and column selection (12.2).
+The command-line fixture still uses the strict M2 reader.
 
 **Shared figure.** Plot `signal` against `time` in a 60 mm by 45 mm plot area. Margins for text increase the total SVG size.
 Use linear bottom and left axes with automatic ranges and ticks. Label them `time` and `signal` respectively.
@@ -733,7 +735,7 @@ load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=sh
 
 **Inferred names (M3).** When `names` is absent, use the column label for each array.
 For a matrix or a folder created by a wildcard, use the file name without its last extension.
-Keep the original labels and file name in the notes. Show the original label in Quick Plot when present.
+Keep the original labels and file name in the notes. Show the original label in Quick Plot when present. The notes share one copy of the metadata lines before the table.
 
 - Keep valid local names (language.md 2.3). Check nonempty labels or file stems for duplicates (E3008) and ASCII case conflicts (E3003) before assigning names, even with `replace=true`.
 - Use `colN` for a missing, empty, invalid, overlong or reserved label, including a command name. N is the column number starting at 1. Without a header the names are `col1`, `col2`, and so on.
@@ -892,9 +894,14 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 
 - Shows the result of import detection on one line. The **Edit import settings** button opens the import panel with a preview.
 - In the list of columns, select one column as x and check the columns to plot as y.
-  - [Proposal] Initially, the first numeric (or date-time) column is x. If there are 6 or fewer remaining numeric columns, all are overlaid; with 7 or more, only the first is plotted
+  - Choose the first numeric or date-time column that leaves at least one other numeric column for y. Skip columns with no finite samples. Plot all remaining numeric columns if there are six or fewer. With seven or more, plot only the first. Keep the file order, including constant columns.
+  - For lines, x must be ascending (9.3). Show date-time values in the panel. Plot elapsed seconds from the first valid timestamp on the linear x axis. Keep the original samples in the worker.
+  - Selecting a new x removes it from y. If this would leave no y series, use the old x if numeric, or the first available numeric column. Keep at least one y selected.
+  - The panel shows source labels and units. Use local array names on the axes and `value` for a shared y axis. Match each selected column to its line color (8.1).
+  - Check the memory estimate for column names, notes and summaries before building them. Report E5007 if the table and its summaries exceed the budget in Section 13.
+  - On a new file or column change, prepare all graph operations before replacing the displayed plot. If any step fails, keep the previous plot, selection and SVG available.
   - Selecting a string column as x gives a bar chart on a category axis (8.3.1)
-- Shows the minimum, maximum, number of points, and number of NaN values of each column.
+- Show the range, total rows and missing count. Include infinities in the range and display them as `inf` or `-inf`. Count only missing samples as missing.
 - The Quick Fit section (6.5.1) shows the series to fit, the model selection, and the parameter table.
 - The **Prepare figure** button names the graph, applies a template (8.7) and size, and turns it into a regular graph.
 

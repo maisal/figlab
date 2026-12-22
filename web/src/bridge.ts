@@ -1,10 +1,21 @@
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import type { Graph } from "./graph";
-import type { Applied, Request, Target, WorkerMessage } from "./messages";
+import type { Selection } from "./selection";
+import type {
+  Applied,
+  Request,
+  Target,
+  WorkerMessage,
+  PlotInfo,
+  Lines,
+} from "./messages";
 
+export type Plot = PlotInfo & { graph: Graph };
 export interface PlotBridge {
-  /** Replace the current plot only after both graph operations succeed. */
-  open(file: File): Promise<Graph>;
+  /** Replace the current plot only after all graph operations succeed. */
+  open(file: File): Promise<Plot>;
+  /** Plot different columns from the same in-memory table. */
+  select(selection: Selection): Promise<Plot>;
   /** Supply the plot width in device pixels. Read the view only during paint. */
   draw(widthPx: number, paint: (view: DataView) => void): Promise<void>;
   /** Request a fresh selection at export resolution. */
@@ -42,18 +53,21 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     stop(new Error("Invalid worker message"));
   };
 
-  // Serialize all requests. Only a drop is a dependency of later draws and
-  // exports. An empty queue lets the caller use the last successful plot.
+  // Each change uses a private graph until the worker confirms it.
+  // Queued reads depend on that change. A fresh drop starts a new chain.
   let tail = Promise.resolve();
   let opening: Promise<unknown> | undefined;
-  function schedule<T>(task: () => Promise<T>, fresh = false) {
-    const dependency = fresh ? undefined : opening;
+  function schedule<T>(
+    task: () => Promise<T>,
+    kind: "open" | "select" | "read" = "read",
+  ) {
+    const dependency = kind === "open" ? undefined : opening;
     const result = tail.then(async () => {
       if (dependency) await dependency;
       if (closed) throw closed;
       return task();
     });
-    if (fresh) opening = result;
+    if (kind !== "read") opening = result;
     const clear = () => {
       if (tail === next) opening = undefined;
     };
@@ -63,7 +77,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   function request(message: Request) {
-    return new Promise<Graph | ArrayBuffer>((resolve, reject) => {
+    return new Promise<Plot | Lines>((resolve, reject) => {
       pending = reject;
       // A fresh graph model belongs to this drop until the worker commits.
       let model = "[]";
@@ -87,10 +101,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         pending = undefined;
         worker.onmessage = null;
         if (data.kind === "failed") reject(new Error(data.error));
-        else if (data.kind === "points") resolve(data.points);
+        else if (data.kind === "points") resolve(data);
         else {
           const [next] = JSON.parse(model) as Graph[];
-          if (next) resolve(next);
+          if (next) resolve({ graph: next, ...data.info });
           else reject(new Error("Missing graph"));
         }
       };
@@ -98,36 +112,51 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     });
   }
 
-  async function select(target: Target) {
-    const trace = graph?.traces[0];
-    if (!trace) throw new Error("No file is open");
-    const points = await request({
+  async function selectLines(target: Target) {
+    if (!graph?.traces.length) throw new Error("No file is open");
+    const lines = await request({
       kind: "points",
       id: ++counter,
-      x: trace.x,
-      y: trace.y,
+      paths: graph.traces.map(({ x, y }) => [x, y]),
       target,
     });
-    if (!(points instanceof ArrayBuffer)) throw new Error("Missing points");
-    return new Float64Array(points);
+    if (!("points" in lines)) throw new Error("Missing points");
+    return {
+      points: new Float64Array(lines.points),
+      counts: new Uint32Array(lines.counts),
+    };
+  }
+
+  function update(message: Extract<Request, { kind: "open" | "select" }>) {
+    return schedule(async () => {
+      const result = await request(message);
+      if (!("graph" in result)) throw new Error("Missing graph");
+      graph = result.graph;
+      return { ...result, graph: structuredClone(graph) };
+    }, message.kind);
   }
 
   return {
     open(file) {
-      return schedule(async () => {
-        const result = await request({ kind: "open", id: ++counter, file });
-        if (result instanceof ArrayBuffer) throw new Error("Missing graph");
-        graph = result;
-        return structuredClone(graph);
-      }, true);
+      return update({ kind: "open", id: ++counter, file });
+    },
+    select(selection) {
+      return update({ kind: "select", id: ++counter, selection });
     },
     draw(widthPx, paint) {
       return schedule(async () => {
         const columns = Math.ceil(widthPx);
         if (!(columns >= 1 && columns <= 0xffffffff))
           throw new Error("Invalid plot width");
-        const points = await select({ kind: "screen", columns });
-        const address = renderer.draw(JSON.stringify(graph), points);
+        const { points, counts } = await selectLines({
+          kind: "screen",
+          columns,
+        });
+        const address = renderer.draw_lines(
+          JSON.stringify(graph),
+          points,
+          counts,
+        );
         const length = renderer.draw_len();
         // A wasm allocation can detach the old buffer. Read it only now.
         paint(new DataView(memory.buffer, address, length));
@@ -137,8 +166,11 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       return schedule(async () => {
         if (!graph) throw new Error("No file is open");
         const json = JSON.stringify(graph);
-        const points = await select({ kind: "svg", widthPt: plot_width(json) });
-        return renderer.export_svg(json, points);
+        const { points, counts } = await selectLines({
+          kind: "svg",
+          widthPt: plot_width(json),
+        });
+        return renderer.export_svg_lines(json, points, counts);
       });
     },
     dispose() {

@@ -3,15 +3,22 @@
 use wasm_bindgen::prelude::*;
 
 use figlab_core::{
+    array::NumericArray,
     line::{LineError, LineTrace, Resolution},
     store::{OnConflict, Store},
 };
-use figlab_graph::{Graph, Name, Operation, Trace};
-use figlab_io::{FileMetadata, ImportError, import_csv};
+use figlab_graph::{Color, Graph, Name, Operation, Trace};
+use figlab_io::{
+    ImportError, column_names,
+    detect::{ColumnData, detect_table},
+};
 use figlab_runner::{
     error_summary,
     points::{SelectionError, export_resolution, select_lines},
 };
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Identify the loaded module when checking a production build.
 #[wasm_bindgen]
@@ -32,7 +39,7 @@ pub struct CsvInput(Vec<u8>);
 
 #[wasm_bindgen]
 impl CsvInput {
-    /// Reserve one contiguous input for the M2 CSV reader.
+    /// Reserve one contiguous input for table detection.
     #[wasm_bindgen(constructor)]
     pub fn new(size: usize) -> Result<Self, JsError> {
         let mut bytes = Vec::new();
@@ -50,36 +57,154 @@ impl CsvInput {
 
     /// Consume the file, keeping the arrays only in this worker.
     pub fn finish(self, file: &str, modified_ms: i64) -> Result<Samples, JsError> {
+        let table = detect_table(&self.0, file).map_err(|err| match err {
+            ImportError::File { reason, .. } => file_error(file, reason),
+            ImportError::Name(e) => name_error(e),
+        })?;
+        let input_size = self.0.len();
+        drop(self);
+        if !fits_worker(&table, input_size, file.len()) {
+            return Err(file_error(
+                file,
+                "column summaries exceed the memory budget",
+            ));
+        }
+        let preamble: Arc<[String]> = table.metadata.into();
+        let labels = table
+            .columns
+            .iter()
+            .map(|c| c.label.as_deref())
+            .collect::<Vec<_>>();
+        let names = column_names(&labels).map_err(name_error)?;
+        let s = table.settings;
+        let settings = json!({
+            "encoding": s.encoding.as_str(), "bom": s.bom, "sep": s.sep.as_str(),
+            "decimal": s.decimal.as_str(), "skip": s.skip, "header": s.header, "comment": s.comment,
+        });
         let mut store = Store::default();
-        let metadata = FileMetadata {
-            name: file,
-            modified_ms,
-        };
-        let csv = import_csv(&mut store, self.0.as_slice(), metadata, OnConflict::Reject).map_err(
-            |error| match error {
-                ImportError::File { reason, file } => file_error(&file, reason),
-                ImportError::Name(e) => {
-                    JsError::new(&format!("{}: {}", e.code(), error_summary(e.code())))
+        let mut text = BTreeMap::new();
+        let mut origins = BTreeMap::new();
+        let mut columns = Vec::new();
+        for (name, column) in names.into_iter().zip(table.columns) {
+            let mut info = json!({
+                "name": name, "label": column.label, "unit": column.unit, "count": table.rows,
+                "missing": column.missing, "min": null, "max": null,
+            });
+            let (kind, values) = match column.data {
+                ColumnData::Text(values) => {
+                    info["type"] = json!("string");
+                    text.insert(name, values);
+                    columns.push(info);
+                    continue;
                 }
-            },
-        )?;
-        let [x, y, ..] = csv.columns.as_slice() else {
-            return Err(file_error(file, "a line plot needs two numeric columns"));
-        };
+                ColumnData::Number(values) => ("number", values),
+                ColumnData::DateTime(values) => ("datetime", values),
+            };
+            let mut min = f64::INFINITY;
+            let mut max = f64::NEG_INFINITY;
+            let mut finite = false;
+            for &value in &values {
+                finite |= value.is_finite();
+                if !value.is_nan() {
+                    min = min.min(value);
+                    max = max.max(value);
+                }
+            }
+            info["type"] = json!(kind);
+            info["hasFinite"] = json!(finite);
+            if min <= max {
+                info["min"] = extreme(min);
+                info["max"] = extreme(max);
+            }
+            // Keep the absolute samples for the table. Plot elapsed seconds
+            // to keep the linear tick labels short.
+            if kind == "datetime"
+                && let Some(&origin) = values.iter().find(|v| v.is_finite())
+            {
+                info["origin"] = json!(origin);
+                origins.insert(name.clone(), origin);
+            }
+            let mut array = NumericArray::new(values);
+            array.data_unit = if kind == "datetime" {
+                "s".into()
+            } else {
+                column.unit.unwrap_or_default()
+            };
+            array.note_preamble = Arc::clone(&preamble);
+            array.note = json!({
+                "file": file, "modified_ms": modified_ms, "settings": settings,
+                "label": column.label, "origin": info.get("origin")
+            })
+            .to_string();
+            store
+                .insert_array(&name, array, OnConflict::Reject)
+                .map_err(name_error)?;
+            columns.push(info);
+        }
         Ok(Samples {
             file: file.to_owned(),
             store,
-            columns: [x.clone(), y.clone()],
+            origins,
+            summary: json!({"settings": settings, "columns": columns}).to_string(),
+            _text: text,
+            _metadata: preamble,
         })
     }
 }
 
-/// Imported samples and the first two column names for a Quick Plot.
+// Decimal GB, as in spec.md 13. Include typed cells, decoded text and
+// the additional cost of building the browser summary. Allow 4 KiB for
+// each name, store entry, note and JSON objects, plus escaped strings.
+fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, file_len: usize) -> bool {
+    let mut cost = bytes
+        .saturating_mul(4)
+        .saturating_add(table.metadata.len().saturating_mul(24));
+    for column in &table.columns {
+        let text = column
+            .label
+            .as_ref()
+            .map_or(0, String::len)
+            .saturating_add(column.unit.as_ref().map_or(0, String::len));
+        cost = cost
+            .saturating_add(4096)
+            .saturating_add(table.rows.saturating_mul(24))
+            .saturating_add(file_len.saturating_mul(12))
+            .saturating_add(text.saturating_mul(32));
+        if cost > 2_000_000_000 {
+            return false;
+        }
+    }
+    true
+}
+
+fn extreme(value: f64) -> serde_json::Value {
+    if value.is_finite() {
+        json!(value)
+    } else if value.is_sign_positive() {
+        json!("inf")
+    } else {
+        json!("-inf")
+    }
+}
+
+fn name_error(error: figlab_core::names::NameError) -> JsError {
+    JsError::new(&format!(
+        "{}: {}",
+        error.code(),
+        error_summary(error.code())
+    ))
+}
+
+/// Columns of a single file. Only summaries and selected points leave the worker.
 #[wasm_bindgen]
 pub struct Samples {
     file: String,
     store: Store,
-    columns: [String; 2],
+    origins: BTreeMap<String, f64>,
+    summary: String,
+    // Keep the original text for the table. Do not copy it into graph messages.
+    _text: BTreeMap<String, Vec<Option<String>>>,
+    _metadata: Arc<[String]>,
 }
 
 impl Samples {
@@ -96,17 +221,28 @@ impl Samples {
 
 #[wasm_bindgen]
 impl Samples {
-    /// First operation for a new drop. Wait for its reply before adding the trace.
-    pub fn create_graph(&self) -> Result<String, JsError> {
+    /// Only column metadata and detected settings, never the source arrays.
+    pub fn summary(&self) -> String {
+        self.summary.clone()
+    }
+
+    /// Create a fresh graph for a drop or a new column selection.
+    pub fn create_graph(&self, x: &str, multiple: bool) -> Result<String, JsError> {
+        let mut graph = Graph::new(GRAPH, "60mm", "45mm")?;
+        if self.origins.contains_key(x) {
+            graph.axes.bottom.label = format!("{x} (elapsed s)");
+        }
+        if multiple {
+            graph.axes.left.label = "value".into();
+        }
         Ok(serde_json::to_string(&Operation::CreateGraph {
-            graph: Graph::new(GRAPH, "60mm", "45mm")?,
+            graph,
             replace: false,
         })?)
     }
 
-    /// Plot the second column against the first.
-    pub fn add_trace(&self) -> Result<String, JsError> {
-        let [x, y] = &self.columns;
+    /// Prepare one checked trace in the chosen order.
+    pub fn add_trace(&self, x: &str, y: &str, index: usize) -> Result<String, JsError> {
         let horizontal = self
             .store
             .array(x)
@@ -117,7 +253,8 @@ impl Samples {
             .map_err(|_| JsError::new("E3001: missing y array"))?;
         LineTrace::new(horizontal.array, vertical.array)
             .map_err(|e| self.selection_error(SelectionError::Line(e)))?;
-        let trace = Trace::line(y, horizontal.path, vertical.path)?;
+        let mut trace = Trace::line(y, horizontal.path, vertical.path)?;
+        trace.style.color = Color::quick_plot(index);
         Ok(serde_json::to_string(&Operation::AddTrace {
             graph: Name::new(GRAPH)?,
             trace,
@@ -129,14 +266,44 @@ impl Samples {
     /// sends array paths and either screen columns or a physical export width.
     pub fn points(
         &self,
-        x: &str,
-        y: &str,
+        paths_json: &str,
+        counts: &mut [u32],
         columns: u32,
         export_width_pt: Option<f64>,
     ) -> Result<Vec<f64>, JsError> {
         let resolution = export_width_pt.map_or(Resolution::Screen { columns }, export_resolution);
-        let mut lines = select_lines(&self.store, &[(x, y)], resolution)
+        let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
+        if paths.len() != counts.len() {
+            return Err(JsError::new("Expected one count per line"));
+        }
+        let mut lines = select_lines(&self.store, &paths, resolution)
             .map_err(|error| self.selection_error(error))?;
-        Ok(lines.remove(0).into_flattened())
+        for (((x, _), count), line) in paths.iter().zip(counts).zip(&mut lines) {
+            *count = u32::try_from(line.len())?;
+            if let Some(origin) = self.origins.get(x.strip_prefix("root.").unwrap_or(x)) {
+                for point in line {
+                    point[0] -= origin;
+                }
+            }
+        }
+        let mut iter = lines.into_iter();
+        let mut packed = iter.next().unwrap_or_default();
+        packed.extend(iter.flatten());
+        Ok(packed.into_flattened())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_expansion_before_building_column_summaries() {
+        let mut table = detect_table(b"x,y\n1,2\n", "a").unwrap();
+        table.rows = 10_000_000;
+        assert!(fits_worker(&table, 100_000_000, 20));
+        assert!(!fits_worker(&table, 1, usize::MAX));
+        table.rows = usize::MAX;
+        assert!(!fits_worker(&table, 1, 1));
     }
 }
