@@ -7,6 +7,14 @@ export type PlotInfo = {
   summary: string;
 };
 
+export type TableRange = {
+  row: number;
+  rows: number;
+  column: number;
+  columns: number;
+};
+export type Cells = { cells: ArrayBuffer };
+
 export type Lines = { points: ArrayBuffer; counts: number[] };
 
 export type Target =
@@ -14,6 +22,7 @@ export type Target =
 
 export type Request =
   | { kind: "open"; id: number; file: File }
+  | { kind: "cells"; id: number; range: TableRange }
   | { kind: "select"; id: number; selection: Selection }
   | {
       kind: "points";
@@ -33,5 +42,6 @@ export type MainMessage = Request | Applied;
 export type WorkerMessage =
   | { kind: "apply"; id: number; step: number; operation: GraphOperation }
   | { kind: "opened"; id: number; info: PlotInfo }
+  | ({ kind: "cells"; id: number } & Cells)
   | ({ kind: "points"; id: number } & Lines)
   | { kind: "failed"; id: number; error: string };

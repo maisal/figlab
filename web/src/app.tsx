@@ -2,6 +2,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { Painter } from "./canvas";
 import { createPlotBridge, type PlotBridge } from "./bridge";
+import { TableButton } from "./table";
 import { ColumnPanel } from "./columns";
 import type { Selection } from "./selection";
 import type { Plot } from "./bridge";
@@ -136,7 +137,8 @@ export function App({
       class={dragging.value ? "workspace dragging" : "workspace"}
       onDragOver={(event) => {
         event.preventDefault();
-        dragging.value = true;
+        if (!event.currentTarget.querySelector("dialog[open]"))
+          dragging.value = true;
       }}
       onDragLeave={(event) => {
         if (!(
@@ -148,6 +150,7 @@ export function App({
       onDrop={(event) => {
         event.preventDefault();
         dragging.value = false;
+        if (event.currentTarget.querySelector("dialog[open]")) return;
         void openFile(event.dataTransfer?.files[0]);
       }}
     >
@@ -214,6 +217,14 @@ export function App({
                   {plot.graph.axes.left.label} vs {plot.graph.axes.bottom.label}
                 </span>
               </div>
+              {bridge.current && (
+                <TableButton
+                  file={plot.file}
+                  columns={plot.columns}
+                  session={bridge.current}
+                  disabled={!!busy.value}
+                />
+              )}
               <button
                 disabled={!!busy.value}
                 onClick={() => {

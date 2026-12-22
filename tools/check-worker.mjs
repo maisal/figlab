@@ -19,7 +19,9 @@ if (!isMainThread) {
       assert.equal(transfer.length, 1);
       assert.equal(transfer[0], data.points);
     }
+    if (data.kind === "cells") assert.deepEqual(transfer, [data.cells]);
     parentPort.postMessage(data, transfer);
+    if (data.kind === "cells") assert.equal(data.cells.byteLength, 0);
     if (data.kind === "points") assert.equal(data.points.byteLength, 0);
   };
   await import(workerData);
@@ -267,6 +269,11 @@ if (!isMainThread) {
     assert.equal(mixed.columns[1].min, 1);
     assert.equal(mixed.columns[1].max, 4);
     assert.equal(mixed.columns[3].type, "string");
+    const range = {row: 1, rows: 2, column: 1, columns: 3};
+    assert.deepEqual(await bridge.cells(range), [[3, null], [11,12], ["off","on"]]);
+    for (const invalid of [{row: -1}, {row:3}, {rows:0}, {column:0.5}, {columns:4}, {rows: 2**32+1}]) {
+      await assert.rejects(bridge.cells({...range, ...invalid}), /Invalid table range/);
+    }
     assert.match(mixed.summary, /UTF-8.*comma-separated.*header/);
     const overlay = await bridge.svg();
     assert.match(overlay, /#1f77b4/);
@@ -284,6 +291,21 @@ if (!isMainThread) {
     assert.equal(dated.selection.x, "timestamp");
     assert.equal(dated.columns[0].min, "2026-03-01 00:00:00");
     assert.match(await bridge.svg(), /elapsed s/);
+    const [timestamps] = await bridge.cells({row: 1, rows: 1, column: 0, columns: 1});
+    assert.deepEqual(timestamps,[Date.UTC(2026,2,1,1)/1000]);
+    const exact = new File(["step,signal,mode\n0,-0,a\n1,1.2345678901234567,b\n2,inf,c\n3,-inf,\n"], "exact.csv");
+    await bridge.open(exact);
+    assert.deepEqual(await bridge.cells({row:0, rows:4, column:1, columns:2}), [
+      [-0,1.2345678901234567,"inf","-inf"], ["a","b","c",null]
+    ]);
+    // Count UTF-8 bytes across a window and leave the worker usable after an error.
+    const longText = "é".repeat(4 * 1024 * 1024);
+    await bridge.open(new File(["x,y,text\n0,1,", longText, "\n1,2,z\n"], "long.csv"));
+    const textRange = { row: 0, rows: 1, column: 2, columns: 1 };
+    assert.deepEqual(await bridge.cells(textRange), [[longText]]);
+    await assert.rejects(bridge.cells({ ...textRange, rows: 2 }), /E5007.*8 MiB/);
+    assert.deepEqual(await bridge.cells({ ...textRange, row: 1 }), [["z"]]);
+    assert.match(await bridge.svg(), /class="trace"/);
     const noHeader = await bridge.open(new File([await fixture("import/percent_comment_no_header.txt")], "data.txt"));
     assert.deepEqual(noHeader.selection, {x:"col1", y:["col2","col3"]});
     // Keep the Shift_JIS header and units but use an ascending x column.
@@ -309,6 +331,7 @@ if (!isMainThread) {
     await bridge.draw(1, paint);
     assert.equal(sizes.at(-1), 2);
     assert.equal(lastY, 1);
+    assert.deepEqual(await bridge.cells({row:262144, rows:1, column:0, columns:2}), [[1],[1]]);
     bridge.dispose();
     await assert.rejects(bridge.svg(), /closed/);
     workerFailure = true;

@@ -31,7 +31,14 @@ it("reports drops while busy and releases a connection made after unmount", asyn
   await act(() => {
     render(null, root);
   });
-  finish({ open, select: vi.fn(), dispose, draw: vi.fn(), svg: vi.fn() });
+  finish({
+    cells: vi.fn(),
+    open,
+    select: vi.fn(),
+    dispose,
+    draw: vi.fn(),
+    svg: vi.fn(),
+  });
   await connecting;
   expect(dispose).toHaveBeenCalledOnce();
   expect(open).not.toHaveBeenCalled();

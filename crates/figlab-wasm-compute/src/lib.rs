@@ -146,7 +146,7 @@ impl CsvInput {
             store,
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
-            _text: text,
+            text,
             _metadata: preamble,
         })
     }
@@ -195,7 +195,7 @@ fn name_error(error: figlab_core::names::NameError) -> JsError {
     ))
 }
 
-/// Columns of a single file. Only summaries and selected points leave the worker.
+/// Columns of a single file. Only summaries, visible cells and selected points leave the worker.
 #[wasm_bindgen]
 pub struct Samples {
     file: String,
@@ -203,7 +203,7 @@ pub struct Samples {
     origins: BTreeMap<String, f64>,
     summary: String,
     // Keep the original text for the table. Do not copy it into graph messages.
-    _text: BTreeMap<String, Vec<Option<String>>>,
+    text: BTreeMap<String, Vec<Option<String>>>,
     _metadata: Arc<[String]>,
 }
 
@@ -224,6 +224,57 @@ impl Samples {
     /// Only column metadata and detected settings, never the source arrays.
     pub fn summary(&self) -> String {
         self.summary.clone()
+    }
+
+    /// Encode the visible cells in column order as UTF-8 JSON. Keep absent
+    /// cells distinct from text, negative zero and infinite numbers.
+    pub fn cells(&self, names: &str, start: usize, count: usize) -> Result<Vec<u8>, JsError> {
+        let names: Vec<&str> = serde_json::from_str(names)?;
+        let invalid = || JsError::new("Invalid table range");
+        if !(1..=256).contains(&count) || !(1..=64).contains(&names.len()) {
+            return Err(invalid());
+        }
+        let range = start..start.checked_add(count).ok_or_else(invalid)?;
+        // A single field can occupy most of the file. JSON escaping can
+        // expand it sixfold before the buffer is copied out of wasm.
+        let mut text_left = 8_usize * 1024 * 1024;
+        let mut data = vec![b'['];
+        for (index, name) in names.into_iter().enumerate() {
+            if index > 0 {
+                data.push(b',');
+            }
+            if let Some(values) = self.text.get(name) {
+                let cells = values.get(range.clone()).ok_or_else(invalid)?;
+                for value in cells.iter().flatten() {
+                    text_left = text_left.checked_sub(value.len()).ok_or_else(|| {
+                        file_error(&self.file, "visible text exceeds the 8 MiB table limit")
+                    })?;
+                }
+                serde_json::to_writer(&mut data, cells)?;
+            } else {
+                let values = self.store.array(name).map_err(name_error)?;
+                let cells = values
+                    .array
+                    .values()
+                    .get(range.clone())
+                    .ok_or_else(invalid)?;
+                data.push(b'[');
+                for (row, &value) in cells.iter().enumerate() {
+                    if row > 0 {
+                        data.push(b',');
+                    }
+                    if value.is_infinite() {
+                        serde_json::to_writer(&mut data, if value < 0. { "-inf" } else { "inf" })?;
+                    } else {
+                        // serde_json writes NaN as null.
+                        serde_json::to_writer(&mut data, &value)?;
+                    }
+                }
+                data.push(b']');
+            }
+        }
+        data.push(b']');
+        Ok(data)
     }
 
     /// Create a fresh graph for a drop or a new column selection.
