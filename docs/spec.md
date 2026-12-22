@@ -276,7 +276,7 @@ let pos = fit2.c1
 |---|---|
 | `model` | A built-in model, or an `fn` with `\|` |
 | `vs` | The independent-variable array (if left out, the coordinates of y are used) |
-| `init` | Initial parameter values. Optional for built-in models, which estimate them from the data |
+| `init` | Initial parameter values. Optional for built-in models, which use [initial estimates](fit-models.md) from the data |
 | `fix` | Parameters to hold fixed |
 | `bounds` | Parameter bounds, written as ranges (`tau=0..inf`) |
 | `range`, `points` | The part of the data used for the fit (a coordinate range, or a range of point indices). In the GUI, set from cursors or a selection on the graph |
@@ -317,8 +317,14 @@ The folder given by `into` receives:
   - Edit initial values, fixed parameters, and bounds in a table
   - Overlay the model curve at the initial values on the graph to check it
 - A parameter that ends on a bound stays exactly on it, and its error is 0. The degrees of freedom are the number of points minus the number of free parameters that are not on a bound (ADR 0015).
-- [To confirm] With `sigma`, whether the parameter errors are absolute or scaled by √χ²_red.
-- Numerical correctness is checked against the certified values of the NIST Statistical Reference Datasets (StRD) for nonlinear regression.
+- For the solver, select finite sample pairs in the requested range. Pass one positive finite `sigma` per selected sample if weights are used. The solver minimizes the sum of squared residuals divided by their respective variances. Report each residual as the observation minus the fitted value, in the original data unit.
+- A lower bound must be smaller than the upper bound after applying model constraints (E5012). The solver requires finite starting values inside the bounds, including endpoints (E5013). Both checks include fixed parameters. Parameter indices in these messages start at zero.
+- Provide at least one sample and at least as many samples as free parameters. Invalid input, a nonfinite initial sum of squares or a fit above the memory budget gives E5014. Check the sample buffers, Jacobian and parameter matrices before allocating them.
+- The default limit is 200 Jacobian evaluations. The final covariance calculation does not count toward the limit. On non-convergence, keep the last accepted parameters. If all parameters are fixed, evaluate the model once and report zero iterations.
+- The solver uses analytic gradients for built-in models. For forward differences, step backward near an upper bound. Reduce the step when necessary to stay in the interval. Use relative roundoff when snapping to a bound, including for very small parameters near zero.
+- Compute covariance by a pivoted QR factorization of the final weighted Jacobian. Scale its columns before checking the rank so changes in units do not affect the test. Set the rows and columns for fixed and bound parameters to zero. The remaining entries and errors are NaN when the Jacobian lacks full rank or there are no degrees of freedom. With no degrees of freedom, χ²_red is also NaN.
+- [To confirm] With `sigma`, the M3 solver scales parameter errors by √χ²_red as in the unweighted case. The choice between absolute and scaled errors for the command is open.
+- The [numeric tests](../tests/numeric/README.md) check the certified values of NIST StRD for nonlinear regression.
 - Out of scope: global fits that share parameters across data sets, and confidence bands of the fitted curve, are left for future consideration.
 
 #### 6.5.1 Quick Fit

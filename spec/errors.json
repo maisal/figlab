@@ -440,6 +440,27 @@
       "at": "the first token for an unsupported statement, positional form or omitted option, otherwise the first unsupported option name in source order",
       "doc": "The current build can parse this form but cannot execute it. Parsing alone never reports this error.",
       "section": "language.md 8"
+    },
+    {
+      "code": "E5012",
+      "name": "invalid_fit_bounds",
+      "message": "invalid bounds for parameter {index}",
+      "doc": "After applying model constraints, the lower bound must be smaller than the upper bound.",
+      "section": "spec.md 6.5"
+    },
+    {
+      "code": "E5013",
+      "name": "invalid_fit_start",
+      "message": "parameter {index} must start at a finite value within its bounds",
+      "doc": "A starting value must be finite and lie within the bounds even for a fixed parameter.",
+      "section": "spec.md 6.5"
+    },
+    {
+      "code": "E5014",
+      "name": "invalid_fit_input",
+      "message": "invalid fit input: {reason}",
+      "doc": "Check the data, parameter count, weights, model at the starting values, iteration limit and memory budget.",
+      "section": "spec.md 6.5"
     }
   ]
 }

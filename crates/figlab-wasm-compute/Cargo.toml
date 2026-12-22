@@ -21,3 +21,16 @@ wasm-bindgen.workspace = true
 
 [lints]
 workspace = true
+
+# Only the test harness links the NIST fixtures and the S6 formulas.
+[dev-dependencies]
+libm.workspace = true
+
+[[example]]
+name = "fit_numeric"
+path = "../../tests/numeric/native.rs"
+
+[[example]]
+name = "fit_numeric_wasm"
+path = "../../tests/numeric/wasm.rs"
+crate-type = ["cdylib"]

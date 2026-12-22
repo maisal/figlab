@@ -57,6 +57,8 @@ test("the build includes the Rust, production npm and bundled font notices", asy
   const html = await readFile(join("web/dist", notices), "utf8");
   for (const name of [
     "wasm-bindgen",
+    "nalgebra",
+    "num-traits",
     "harfrust",
     "skrifa",
     "preact",
@@ -66,6 +68,14 @@ test("the build includes the Rust, production npm and bundled font notices", asy
     assert.ok(html.includes(name + " "), name);
   }
   assert.match(html, /rust-lang\/libm as a whole/);
+  assert.match(html, /levenberg-marquardt 0\.15\.0 \(MIT\)/);
+  assert.match(html, /Copyright \(c\) 2020 rust-cv/);
+  assert.match(html, /Minpack Copyright Notice \(1999\) University of Chicago/);
+  assert.match(
+    html,
+    /This product includes software developed by the University of Chicago, as Operator of Argonne National Laboratory\./,
+  );
+  assert.match(html, /POSSIBILITY OF SUCH LOSS OR DAMAGES/);
   assert.match(html, /Copyright .*Jason Miller/);
   assert.match(html, /Copyright .*Preact Team/);
   assert.match(html, /Arimo Regular \(OFL-1.1\)/);
