@@ -125,6 +125,8 @@ dependencies = [
  "figlab-render",
  "figlab-runner",
  "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
