@@ -4,6 +4,11 @@ These tests define how an implementation of the figlab command language must beh
 `figlab test tests/lang` runs them once the `figlab` command exists.
 Until then, `mise run check:lang` checks that the files are well formed: the format, the folder rules below, known error codes, and lines that exist.
 
+The Rust tests in `figlab-lang` also run the lexer on every file in `syntax/`.
+They read the source as bytes and compare the E1xxx codes and physical positions with the expected results.
+A file with only an E2xxx error must pass the lexer.
+Run `cargo test -p figlab-lang --test lexer` for these tests alone.
+
 ## Files
 
 Each test is a source file and its expected result:
@@ -46,3 +51,14 @@ Edit these files with a script, not with an editor that may change line endings.
 1. Write the source file and its `.expected.json` file.
 2. If the test is about a rule that language.md does not state clearly, make the rule clear in language.md in the same change.
 3. Run `mise run check:lang`.
+
+## Recovery cases
+
+The Rust lexer tests also cover files with several errors (language.md 8).
+A bad byte on a comment-only line is reported separately. The line still has no effect on indentation.
+If a bad byte, a bare CR or an unclosed string cuts off a loop header, the next line can start the body.
+A tab can introduce a continuation during recovery. It gives E1002.
+
+Only an `end` at the opening depth closes a loop.
+An unmatched `end` gives E1009. If its indentation also falls between block depths, the line gets E1001 too.
+A loop left open at the end of the file gives E1010 at its `for`.
