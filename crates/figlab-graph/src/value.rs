@@ -2,6 +2,56 @@
 use crate::GraphError;
 use serde::{Deserialize, Serialize};
 
+/// An opaque RGB line color. Graph JSON stores the value as `#rrggbb`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Color(pub [u8; 3]);
+
+impl Color {
+    /// Default for a line in the command language.
+    pub const BLACK: Self = Self([0; 3]);
+
+    /// Color at a zero-based position in the Quick Plot palette (spec.md 8.1).
+    pub fn quick_plot(index: usize) -> Self {
+        const PALETTE: [Color; 11] = [
+            Color::BLACK,
+            Color([0x1f, 0x77, 0xb4]),
+            Color([0xff, 0x7f, 0x0e]),
+            Color([0x2c, 0xa0, 0x2c]),
+            Color([0xd6, 0x27, 0x28]),
+            Color([0x94, 0x67, 0xbd]),
+            Color([0x8c, 0x56, 0x4b]),
+            Color([0xe3, 0x77, 0xc2]),
+            Color([0x7f, 0x7f, 0x7f]),
+            Color([0xbc, 0xbd, 0x22]),
+            Color([0x17, 0xbe, 0xcf]),
+        ];
+        PALETTE[index % PALETTE.len()]
+    }
+}
+
+impl Serialize for Color {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let [r, g, b] = self.0;
+        s.serialize_str(&format!("#{r:02x}{g:02x}{b:02x}"))
+    }
+}
+
+impl TryFrom<String> for Color {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let invalid = "expected a color in #rrggbb form";
+        let hex = text.strip_prefix('#').ok_or(invalid)?;
+        if hex.len() != 6 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(invalid);
+        }
+        let rgb = u32::from_str_radix(hex, 16).map_err(|_| invalid)?;
+        let [_, r, g, b] = rgb.to_be_bytes();
+        Ok(Self([r, g, b]))
+    }
+}
+
 fn valid_name(text: &str) -> bool {
     let mut bytes = text.bytes();
     text.len() <= 255

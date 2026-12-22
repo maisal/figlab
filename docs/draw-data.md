@@ -9,7 +9,7 @@ All fields are little-endian. There is no padding. In TypeScript, use a
 `DataView` on render memory with the little-endian flag set. Check the magic
 and version before reading counts. Renew the view after calls that may grow memory.
 
-## Figure, version 1
+## Figure, version 2
 
 [`Figure::encode`](../crates/figlab-draw/src/figure.rs) writes the header,
 then the strokes, then one [text section](#text-section-version-1).
@@ -20,7 +20,7 @@ Scale the whole page to fit the canvas. The page already includes the margins.
 | Header field | Type | Meaning |
 |---|---|---|
 | magic | 4 bytes | ASCII `FLDG` |
-| version | u16 | 1 |
+| version | u16 | 2 |
 | widthPt, heightPt | 2 × f64 | Full page size |
 | plotXPt, plotYPt | 2 × f64 | Top left of the plot |
 | plotWidthPt, plotHeightPt | 2 × f64 | Plot size without margins |
@@ -31,21 +31,34 @@ Each stroke has these fields in order.
 | Field | Type | Meaning |
 |---|---|---|
 | kind | u8 | 0 for axis, 1 for tick, 2 for line trace |
+| rgb | 3 × u8 | Red, green and blue, each from 0 to 255 |
 | widthPt | f64 | Stroke width |
 | pointCount | u32 | Number of vertices |
 | points | pointCount × 2 × f64 | Consecutive x, y pairs in page coordinates |
 
-Start with a white page. Draw the strokes in order in solid black with
+Start with a white page. Draw the strokes in order in their own colors with
 round joins and butt caps. Start a fresh path for each stroke. Use
 `moveTo` for the first point and `lineTo` for the rest. A lone point
 has no marker. Draw the text last, in black.
 
-## Layout for M2
+Version 2 adds the three color bytes to every stroke. Axes and ticks are
+black. Each segment of a trace uses the RGB color in the graph. SVG uses
+the same color, with black inherited from the enclosing group.
+
+## Line inputs and layout
+
+On the main thread, `Renderer.draw_lines` and `Renderer.export_svg_lines`
+take a graph as JSON, a `Float64Array` of consecutive x, y pairs, and a
+`Uint32Array` with one pair count per trace in graph order. Selections
+can have different lengths. A count can be zero. The counts must cover
+the input exactly. Missing samples count as pairs, like any other sample.
+Select points at screen resolution for drawing and export resolution for SVG.
 
 [`layout`](../crates/figlab-render/src/layout.rs) takes one prepared xy
 array for each trace in graph order. The caller selects points before layout.
 A non-finite value in either column breaks the stroke. Only finite pairs
-contribute to either range. The x range spans the data. The y range adds
+contribute to either range. All traces share the same two ranges.
+The x range spans the data. The y range adds
 5% of the span at each end. For a constant coordinate, add 5% of its
 absolute value on each side, or 1 if that step rounds to zero.
 Clamp the ends to finite values. With no finite pair use 0 to 1 on both axes.

@@ -1,7 +1,7 @@
 //! Layout and SVG share the same physical coordinates.
 
 use figlab_draw::{Figure, Stroke, StrokeKind};
-use figlab_graph::{Graph, Model, Name, Operation, Trace, apply};
+use figlab_graph::{Color, Graph, Model, Name, Operation, Trace, apply};
 use figlab_render::{RenderError, TextShaper, layout, svg};
 
 fn graph() -> Graph {
@@ -245,6 +245,51 @@ fn traces_share_ranges_and_keep_their_input_order() {
     close(lines[1].points[0][0], figure.plot.x_pt);
     assert_eq!(lines[0].points[1], lines[1].points[1]);
     assert!(lines[0].points[0][1] > lines[1].points[0][1]);
+}
+
+#[test]
+fn overlaid_lines_share_labels_and_keep_each_color_across_breaks() {
+    let mut graph = graph();
+    graph.axes.left.label = "value".to_owned();
+    let mut trace = Trace::line("other", "root.time", "root.other").unwrap();
+    trace.style.color = Color::quick_plot(1);
+    let (model, _) = apply(
+        &Model::try_from(vec![graph]).unwrap(),
+        Operation::AddTrace {
+            graph: Name::new("fig1").unwrap(),
+            trace,
+            replace: false,
+        },
+    )
+    .unwrap();
+    let first = [[0.0, -10.0], [4.0, 0.0]];
+    let second = [
+        [0.0, 2.0],
+        [1.0, 4.0],
+        [2.0, f64::NAN],
+        [3.0, 6.0],
+        [4.0, 10.0],
+    ];
+    let figure = layout(model.get("fig1").unwrap(), &[&first, &second], &shaper()).unwrap();
+    check_page(&figure);
+    let lines = traces(&figure);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0].rgb, [0; 3]);
+    assert_eq!(lines[1].rgb, [31, 119, 180]);
+    assert_eq!(lines[2].rgb, lines[1].rgb);
+    let plot = figure.plot;
+    close(
+        lines[0].points[0][1],
+        plot.y_pt + plot.height_pt * 21.0 / 22.0,
+    );
+    close(lines[2].points[1][1], plot.y_pt + plot.height_pt / 22.0);
+    let xml = svg(&figure).unwrap();
+    assert_eq!(
+        xml.matches(r##"class="trace" stroke="#1f77b4""##).count(),
+        2
+    );
+    assert_eq!(xml.matches(">time</text>").count(), 1);
+    assert_eq!(xml.matches(">value</text>").count(), 1);
 }
 
 #[test]

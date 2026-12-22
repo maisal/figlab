@@ -1,5 +1,5 @@
 //! The web tests check the same JSON against the graph schema.
-use figlab_graph::{Graph, GraphError, Model, Name, Operation, Trace, apply};
+use figlab_graph::{Color, Graph, GraphError, Model, Name, Operation, Trace, apply};
 use serde_json::{Value, from_str, from_value, json, to_value};
 
 const FIGURE: &str = include_str!("../../../tests/graph/figure.json");
@@ -59,6 +59,22 @@ fn example_matches_the_shared_json_in_both_directions() {
         }
     }
     assert_eq!(model, Model::default());
+}
+
+#[test]
+fn quick_plot_uses_the_command_palette_in_drawing_order() {
+    let table: Value = from_str(include_str!("../../../spec/commands.json")).unwrap();
+    let names = [
+        "black", "blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive",
+        "cyan",
+    ];
+    for (index, name) in names.iter().enumerate() {
+        let color = Color::quick_plot(index);
+        let json = to_value(color).unwrap();
+        assert_eq!(json, table["colors"][name]);
+        assert_eq!(from_value::<Color>(json).unwrap(), color);
+        assert_eq!(Color::quick_plot(index + names.len()), color);
+    }
 }
 
 #[test]

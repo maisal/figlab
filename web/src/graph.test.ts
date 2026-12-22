@@ -23,6 +23,19 @@ describe("graph contract", () => {
     ]);
   });
 
+  it("accepts RGB line colors in settings and operations", () => {
+    const [source] = figure.traces;
+    if (!source) throw new Error("Missing fixture trace");
+    const trace = {
+      ...source,
+      id: "reference",
+      y: "root.reference",
+      style: { ...source.style, color: "#1f77b4" },
+    };
+    expect(isGraph({ ...figure, traces: [source, trace] })).toBe(true);
+    expect(isOperation({ ...operations[1], trace })).toBe(true);
+  });
+
   it("matches TypeScript operations to Rust messages", () => {
     const graph: Graph = {
       id: "fig1",

@@ -27,7 +27,13 @@ pub fn svg(figure: &Figure) -> Result<String, RenderError> {
         if !positive(width) || stroke.points.is_empty() {
             return Err(RenderError::InvalidGeometry);
         }
-        write!(out, r#"<path class="{kind}" stroke-width="{width}" d=""#).unwrap();
+        write!(out, r#"<path class="{kind}" "#).unwrap();
+        // Black paths inherit the group stroke, including the M2 reference.
+        if stroke.rgb != [0; 3] {
+            let [r, g, b] = stroke.rgb;
+            write!(out, r##"stroke="#{r:02x}{g:02x}{b:02x}" "##).unwrap();
+        }
+        write!(out, r#"stroke-width="{width}" d=""#).unwrap();
         for (i, &[x, y]) in stroke.points.iter().enumerate() {
             if !x.is_finite() || !y.is_finite() {
                 return Err(RenderError::InvalidGeometry);

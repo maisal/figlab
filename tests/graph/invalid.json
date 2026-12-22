@@ -20,6 +20,10 @@
     { "y": [1, 2, 3] },
     { "xAxis": "left" },
     { "style": { "mode": "markers", "color": "#000000", "width": "1pt", "dash": "solid" } },
+    { "style": { "mode": "line", "color": "#abc", "width": "1pt", "dash": "solid" } },
+    { "style": { "mode": "line", "color": "#+12345", "width": "1pt", "dash": "solid" } },
+    { "style": { "mode": "line", "color": "#1F77B4", "width": "1pt", "dash": "solid" } },
+    { "style": { "mode": "line", "color": "#00000000", "width": "1pt", "dash": "solid" } },
     { "samples": [1, 2, 3] }
   ],
   "operation": [
