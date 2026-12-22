@@ -723,6 +723,16 @@ load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=sh
 - Dropping a file imports it with the detected settings and plots it immediately (1.2). To correct the settings, open the import panel with a preview. The chosen settings are recorded in the history as the matching command.
 - The note of each imported array records the source file name, its modification time, and the import settings. [To confirm] The source file itself is not copied into the project.
 
+**Inferred names (M3).** When `names` is absent, use the column label for each array.
+For a matrix or a folder created by a wildcard, use the file name without its last extension.
+Keep the original labels and file name in the notes. Show the original label in Quick Plot when present.
+
+- Keep valid local names (language.md 2.3). Check nonempty labels or file stems for duplicates (E3008) and ASCII case conflicts (E3003) before assigning names, even with `replace=true`.
+- Use `colN` for a missing, empty, invalid, overlong or reserved label, including a command name. N is the column number starting at 1. Without a header the names are `col1`, `col2`, and so on.
+- Use `fileN` for an unusable file stem. For one file N is 1. For a wildcard, number the matched files from 1 in ascending UTF-8 byte order of their file names.
+- Reserve valid names first. If a generated name would collide even in ASCII case, append `_2`, `_3`, and so on until it is free. For example, `2theta,Col1,fit` gives `col1_2,Col1,col3`.
+- Explicit names still follow language.md 2.3. Entries in the destination do not affect inferred names. Apply the usual checks in 5.2 before storing any arrays.
+
 **M2 numeric CSV.** The browser and CLI pass the file name and modification time to the same reader.
 Read UTF-8 with an optional BOM, comma separators, a decimal point and one header row of local names.
 Each non-empty data row must have as many fields as the header. Require at least one data row.
@@ -1016,4 +1026,4 @@ The draft's requirements have no priorities yet, so this document proposes them.
 | 5 | Should source files be copied into the project (Section 10)? | No |
 | 6 | Which fonts can be used (9.2)? | Bundled fonts + fonts loaded by the user |
 | 7 | Acceptance figures and priorities of each requirement (draft) | The proposal in Section 14 |
-| 8 | How does a file name or a column label that is not a valid name (such as `2theta`, `fit`, `Energy (meV)`, or a Japanese label) become a folder or array name (language.md 2.3)? What are the names of the columns of a file without a header row? | To decide with the import code (roadmap.md M3). The original text is kept in the note |
+| 8 | How do file names and column labels become local names? What if there is no header? | Section 10, inferred names ([#81](https://github.com/maisal/figlab/issues/81)). Keep valid names and use numbered names for the rest. |

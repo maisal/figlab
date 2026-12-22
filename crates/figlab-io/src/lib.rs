@@ -2,5 +2,8 @@
 //! the project storage format.
 
 mod import;
+mod names;
 
 pub use import::{FileMetadata, ImportError, ImportedCsv, import_csv};
+
+pub use names::{column_names, file_names};
