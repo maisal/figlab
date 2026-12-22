@@ -96,11 +96,77 @@ pub(super) fn write_svg(name: &str, svg: &[u8]) -> io::Result<()> {
         _ => {}
     }
 
-    replace_svg(path, svg)
+    replace_file(path, svg, None)
+}
+
+pub(super) struct Source {
+    pub bytes: Vec<u8>,
+    metadata: Metadata,
+}
+
+fn open_source(path: &Path, write: bool) -> io::Result<(File, Metadata)> {
+    let meta = fs::symlink_metadata(path)?;
+    if is_link(&meta) || !meta.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut options = File::options();
+    options.read(true).write(write);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    Ok((file, meta))
+}
+
+pub(super) fn read_source(path: &Path) -> io::Result<Source> {
+    let (mut file, metadata) = open_source(path, false)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(Source { bytes, metadata })
+}
+
+// Catch saves made while formatting. This check and rename are separate
+// operations, so concurrent writers still need to coordinate.
+fn check_source(path: &Path, original: &Source) -> io::Result<()> {
+    let changed = || io::Error::other("source changed during formatting");
+    let (mut file, current) = open_source(path, true)?;
+    let old = &original.metadata;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (old.dev(), old.ino()) != (current.dev(), current.ino()) {
+            return Err(changed());
+        }
+    }
+    if old.permissions() != current.permissions() || current.len() != original.bytes.len() as u64 {
+        return Err(changed());
+    }
+    let mut buffer = [0; 8192];
+    for chunk in original.bytes.chunks(buffer.len()) {
+        file.read_exact(&mut buffer[..chunk.len()])?;
+        if &buffer[..chunk.len()] != chunk {
+            return Err(changed());
+        }
+    }
+    if file.read(&mut buffer[..1])? != 0 {
+        return Err(changed());
+    }
+    Ok(())
 }
 
 // Never truncate the target or claim an existing temporary file.
-fn replace_svg(path: &Path, svg: &[u8]) -> io::Result<()> {
+pub(super) fn replace_file(path: &Path, bytes: &[u8], source: Option<&Source>) -> io::Result<()> {
+    let permissions = source.map(|s| s.metadata.permissions());
+    if permissions.as_ref().is_some_and(fs::Permissions::readonly) {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
     let mut options = File::options();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -119,15 +185,55 @@ fn replace_svg(path: &Path, svg: &[u8]) -> io::Result<()> {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             other => other?,
         };
-        let result = file.write_all(svg).and_then(|_| file.sync_all());
+        let result = file.write_all(bytes).and_then(|_| {
+            #[cfg(unix)]
+            if let Some(mode) = &permissions {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o777))?;
+            }
+            file.sync_all()
+        });
         drop(file);
-        let result = result.and_then(|_| fs::rename(&temp, path));
+        let result = result.and_then(|_| {
+            if let Some(original) = source {
+                check_source(path, original)?;
+            }
+            fs::rename(&temp, path)
+        });
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
         return result;
     }
     Err(ErrorKind::AlreadyExists.into())
+}
+
+#[test]
+fn formatting_leaves_a_changed_or_removed_source_alone() {
+    let dir = std::env::temp_dir().join(format!("figlab-stale-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let target = dir.join("file.figc");
+    fs::write(&target, b"x=1").unwrap();
+    let old = read_source(&target).unwrap();
+    let save = || replace_file(&target, b"x = 1\n", Some(&old));
+    fs::write(&target, b"x=2").unwrap();
+    assert_eq!(
+        save().unwrap_err().to_string(),
+        "source changed during formatting"
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"x=2");
+    fs::rename(&target, dir.join("backup")).unwrap();
+    assert!(save().is_err());
+    assert!(!target.exists());
+    #[cfg(unix)]
+    {
+        fs::write(&target, b"x=1").unwrap();
+        assert!(save().is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"x=1");
+        fs::remove_file(&target).unwrap();
+    }
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -140,7 +246,7 @@ fn temporary_file_collisions_leave_other_files_untouched() {
     let other = project.join(format!(".figlab-{pid}-1.tmp"));
     fs::write(&stale, "earlier").unwrap();
     fs::write(&other, "unrelated").unwrap();
-    replace_svg(&target, b"new").unwrap();
+    replace_file(&target, b"new", None).unwrap();
     assert_eq!(fs::read_to_string(&target).unwrap(), "new");
     assert_eq!(fs::read_to_string(&stale).unwrap(), "earlier");
     assert_eq!(fs::read_to_string(&other).unwrap(), "unrelated");

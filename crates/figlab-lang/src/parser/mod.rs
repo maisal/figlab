@@ -5,10 +5,12 @@
 
 mod ast;
 mod expr;
+mod format;
 mod statement;
 
-use crate::lexer::{Diagnostic, Position, Token, TokenKind, lex};
+use crate::lexer::{Diagnostic, Lexed, Position, Token, TokenKind, lex};
 pub use ast::*;
+pub use format::format;
 
 const COMMANDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/commands.rs"));
 
@@ -35,14 +37,18 @@ struct Block<'a> {
 
 /// Parse source bytes, retaining valid statements and all diagnostics.
 pub fn parse(kind: FileKind, source: &[u8]) -> Parsed<'_> {
-    let lexed = lex(source);
+    parse_lines(kind, &mut lex(source))
+}
+
+// The formatter also uses the tokens, including punctuation outside the tree.
+fn parse_lines<'a>(kind: FileKind, lexed: &mut Lexed<'a>) -> Parsed<'a> {
     let mut result = Parsed {
-        errors: lexed.layout_errors,
+        errors: std::mem::take(&mut lexed.layout_errors),
         ..Parsed::default()
     };
     let mut blocks: Vec<Block> = Vec::new();
     let mut statements = Vec::new();
-    for line in lexed.lines {
+    for line in &mut lexed.lines {
         let Some(first) = line.tokens.first() else {
             result.errors.extend(line.error);
             continue;
@@ -65,7 +71,7 @@ pub fn parse(kind: FileKind, source: &[u8]) -> Parsed<'_> {
             Err(parser.error("E2001"))
         } else {
             parser
-                .statement(kind, line.documentation)
+                .statement(kind, std::mem::take(&mut line.documentation))
                 .and_then(|statement| {
                     parser.finish()?;
                     Ok(Some(Statement {
