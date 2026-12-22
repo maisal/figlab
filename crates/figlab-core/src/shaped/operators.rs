@@ -45,7 +45,7 @@ pub enum Binary {
 
 // IEEE arithmetic can produce different NaN payloads on native and wasm.
 // Keep the result bits stable without changing signed zeros or infinities.
-fn canonical(value: f64) -> f64 {
+pub(super) fn canonical(value: f64) -> f64 {
     if value.is_nan() {
         f64::from_bits(0x7ff8_0000_0000_0000)
     } else {

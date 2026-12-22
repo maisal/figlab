@@ -4,9 +4,11 @@
 //! caller accounts for other live data. We also check that the operands
 //! and result together fit the 2 GB limit in spec.md 13.
 
+mod indexing;
 mod operators;
 
 use crate::array::Coordinates;
+pub use indexing::{IndexError, Selector, assignment};
 pub use operators::{Binary, Unary};
 
 const LIMIT: usize = 2_000_000_000;
@@ -213,9 +215,25 @@ impl Value {
 }
 
 // Signed zero and platform-specific NaN payloads do not distinguish axes.
-fn same_axis(a: &Coordinates, b: &Coordinates) -> bool {
+pub(crate) fn same_axis(a: &Coordinates, b: &Coordinates) -> bool {
+    same_axis_from(a, a.start, b)
+}
+
+fn same_axis_from(a: &Coordinates, start: f64, b: &Coordinates) -> bool {
     let same = |x: f64, y: f64| x == y || (x.is_nan() && y.is_nan());
-    same(a.start, b.start) && same(a.step, b.step) && a.unit == b.unit
+    same(start, b.start) && same(a.step, b.step) && a.unit == b.unit
+}
+
+fn copy_axis(axis: &Coordinates, start: f64) -> Result<Coordinates, ArrayError> {
+    let mut unit = String::new();
+    unit.try_reserve_exact(axis.unit.len())
+        .map_err(|_| TooLarge)?;
+    unit.push_str(&axis.unit);
+    Ok(Coordinates {
+        start,
+        step: axis.step,
+        unit,
+    })
 }
 
 // Validate the whole expression before allocating a result or copying units.
@@ -279,15 +297,7 @@ fn evaluate<const N: usize>(
     let mut result = Array::new(shape, values)?;
     for (out, axis) in result.coordinates_mut().iter_mut().zip(axes) {
         if let Some((_, axis)) = axis {
-            let mut unit = String::new();
-            unit.try_reserve_exact(axis.unit.len())
-                .map_err(|_| TooLarge)?;
-            unit.push_str(&axis.unit);
-            *out = Some(Coordinates {
-                start: axis.start,
-                step: axis.step,
-                unit,
-            });
+            *out = Some(copy_axis(axis, axis.start)?);
         }
     }
     Ok(Value::Array(result))
