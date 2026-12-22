@@ -5,6 +5,7 @@
 /target/
 /web/dist/
 /web/wasm/
+!/web/public/plot.svg
 
 # Build output and downloads of the experiments (experiments/README.md)
 /experiments/*/target/

@@ -1,0 +1,20 @@
+# Check Quick Plot
+
+Run `mise run dev` and drop `tests/import/utf8_bom.csv` on the page.
+You can also use **Choose CSV**. Check the time and signal labels, then use
+**Save SVG**. The download is `fig1.svg`. Use **Open CSV** or drop a new file
+to replace the plot. An import error leaves the previous plot in place.
+
+For a repeatable test, run `BROWSER_CHANNEL=chrome mise run e2e` with Chrome
+installed. To use the bundled Chromium build instead, run
+`mise run install:web`, `pnpm exec playwright install chromium` and
+`mise run e2e`. Use `BROWSER_NAME=firefox` or `BROWSER_NAME=webkit` with
+the matching Playwright browser installed.
+
+The test starts Vite preview on the local machine. It drops an invalid file
+and then the shared CSV. It checks the canvas, reuse of Arimo glyph paths
+and both downloads across a resize. Set `FIGLAB_REFERENCE` to the
+[CLI output](../../tests/lang/m2/README.md) to compare both paths byte for byte.
+Set `FIGLAB_OUTPUT` to keep the first download. To check a running site, set
+`FIGLAB_URL` to its root URL with a trailing slash and run
+`node web/e2e/plot.mjs` from the repository root.

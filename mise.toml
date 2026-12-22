@@ -71,3 +71,8 @@ run = "jj --config-file tools/jj-repo-config.toml fix -s 'roots(trunk()..@)'"
 description = "Build both wasm modules and start the web app locally"
 depends = ["install:web", "wasm"]
 run = "pnpm run dev"
+
+[tasks.e2e]
+description = "Build the site and check the CSV drop and SVG download in a browser"
+depends = ["install:web"]
+run = ["pnpm run build", "node web/e2e/plot.mjs"]
