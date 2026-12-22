@@ -2,7 +2,12 @@
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { ColumnPanel } from "./columns";
-import { initialSelection, type Column, type Selection } from "./selection";
+import {
+  columnHeading,
+  initialSelection,
+  type Column,
+  type Selection,
+} from "./selection";
 
 function numeric(name: string): Column {
   return { name, type: "number", count: 1000, missing: 0, min: 0, max: 9 };
@@ -108,19 +113,27 @@ function show(
   return onSelect;
 }
 
+it("shows the local name once and retains a different source label", () => {
+  const column = numeric("col4");
+  expect(columnHeading(column)).toBe("col4");
+  expect(columnHeading({ ...column, label: "" })).toBe("col4");
+  expect(columnHeading({ ...column, label: "col4" })).toBe("col4");
+  expect(columnHeading({ ...column, label: "rate" })).toBe("col4 · rate");
+});
+
 it("shows file metadata, the source label, units, range, and counts", () => {
   const a = { ...numeric("a"), label: "Signal", unit: "mV", missing: 2 };
   show([date, a, text, missing]);
   expect(root.textContent).toContain("UTF-8 · Header row");
   const row = input("Y", "a").closest("tr");
-  expect(row?.textContent).toContain("Signal (mV)");
+  expect(row?.textContent).toContain("a · Signal (mV)");
   expect(row?.textContent).toContain("Min 0");
   expect(row?.textContent).toContain("Max 9");
   expect(row?.textContent).toContain("1,000 points");
   expect(row?.textContent).toContain("2 missing");
   expect(row?.querySelector(".column-swatch")).toBeTruthy();
   expect(input("Y", "a").getAttribute("aria-label")).toBe(
-    "Y series Signal (a)",
+    "Y series a · Signal",
   );
   expect(input("X", "date").checked).toBe(true);
   expect(input("Y", "a").checked).toBe(true);

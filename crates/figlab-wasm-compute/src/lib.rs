@@ -22,7 +22,7 @@ use figlab_runner::{
 };
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Identify the loaded module when checking a production build.
@@ -142,10 +142,14 @@ impl Samples {
         let names = if let Some(names) = options.names {
             names
         } else {
+            // Quick Plot treats later copies of a label like missing names.
+            // Keep the source labels for display and notes. The shared name
+            // allocator still reserves later names and checks ASCII case.
+            let mut seen = BTreeSet::new();
             let labels = table
                 .columns
                 .iter()
-                .map(|c| c.label.as_deref())
+                .map(|c| c.label.as_deref().filter(|label| seen.insert(*label)))
                 .collect::<Vec<_>>();
             column_names(&labels).map_err(name_error)?
         };
@@ -592,6 +596,26 @@ impl Samples {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_repeated_labels_without_taking_a_later_name() {
+        let bytes = b"x,rate,/s,rate,/s,Col4,col4_2\r\n0,1,2,3,4,5,6\r\n1,7,8,9,10,11,12\r\n";
+        let samples = CsvInput(bytes.to_vec()).finish("data.csv", 0).unwrap();
+        let summary: serde_json::Value = serde_json::from_str(&samples.summary()).unwrap();
+        let columns = summary["columns"].as_array().unwrap();
+        let names = columns
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            ["x", "rate", "col3", "col4_3", "col5", "Col4", "col4_2"]
+        );
+        assert_eq!(columns[3]["label"], "rate");
+        assert_eq!(columns[4]["label"], "/s");
+        assert_eq!(columns[1]["min"], 1.0);
+        assert_eq!(columns[3]["min"], 3.0);
+    }
 
     #[test]
     fn apply_panel_choices_and_report_the_result() {

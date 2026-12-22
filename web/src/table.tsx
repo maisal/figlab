@@ -2,7 +2,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { PlotBridge, TableCells } from "./bridge";
 import type { TableRange } from "./messages";
-import type { Column } from "./selection";
+import { columnHeading, type Column } from "./selection";
 import "./table.css";
 
 const px = (value: number) => String(value) + "px";
@@ -224,7 +224,7 @@ export function TableView({ session, columns }: Source) {
             {range &&
               visible.map((column, i) => {
                 const label = shorten(
-                  (column.label || column.name) +
+                  columnHeading(column) +
                     (column.unit ? " (" + column.unit + ")" : ""),
                 );
                 return (

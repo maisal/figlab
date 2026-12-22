@@ -141,7 +141,8 @@ The bridge starts [the compute worker](../web/src/compute.worker.ts) and loads t
   The bridge makes a new view for every draw because a wasm allocation can detach earlier views.
 
 CSV errors use the CLI codes and messages without a script position.
-For example, duplicate column names give E3008.
+For example, duplicate names in the **Column names** field give E3008.
+With that field blank, Quick Plot assigns separate names to repeated source labels (spec.md 10).
 The browser reports E5007 with the dropped file name and the reason for a read or format failure.
 This also covers files with fewer than two columns, descending x values, invalid plot resolutions and invalid horizontal view ranges.
 A missing array gives E3001. A mismatch between the x and y lengths gives E5003.

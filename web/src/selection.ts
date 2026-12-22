@@ -14,6 +14,11 @@ export type Column = {
   origin?: number;
 };
 
+/** Put the unique name first so a long source label cannot hide it. */
+export function columnHeading({ name, label }: Column) {
+  return label && label !== name ? name + " · " + label : name;
+}
+
 export type Selection = {
   x: string;
   y: string[];

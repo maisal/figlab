@@ -217,9 +217,13 @@ if (!isMainThread) {
     assert.deepEqual(events.splice(0), ["createGraph", "addTrace", "failed"]);
     assert.equal(await bridge.svg(), svg);
     rejectTrace = false;
+    await assert.rejects(
+      bridge.open(second, undefined, { names: ["v", "v"] }),
+      /E3008: name exists/,
+    );
     for (const [name, bytes, message] of [
-      ["duplicate.csv", "v,v\n1,2\n", "E3008: name exists"],
       ["case.csv", "v,V\n1,2\n", "E3003: case conflict"],
+      ["mixed-case.csv", "v,v,V\n1,2,3\n", "E3003: case conflict"],
       [
         "short.csv",
         "t\n1\n",
@@ -511,7 +515,7 @@ if (!isMainThread) {
     assert.equal(lastY, 1);
     assert.deepEqual(await bridge.cells({row:262144, rows:1, column:0, columns:2}), [[1],[1]]);
     const complete = await bridge.svg();
-    await assert.rejects(bridge.open(new File(["v,v\n", rows], "wide.csv")), /E3008: name exists/);
+    await assert.rejects(bridge.open(new File(["v,V\n", rows], "wide.csv")), /E3003: case conflict/);
     assert.equal(await bridge.svg(), complete);
     let previews = 0;
     const options = {
@@ -549,6 +553,13 @@ if (!isMainThread) {
     ), /E5007/);
     assert.equal(previews, 2);
     assert.equal(await bridge.svg(), complete);
+    // Use the same names in the sample and the incremental reader.
+    const repeated = new File(["v,v\n", rows, "1,9\n"], "repeated.csv");
+    const preview = await bridge.inspect(repeated, {});
+    assert.deepEqual(preview.columns.map(c => c.name), ["v", "col2"]);
+    const full = await bridge.open(repeated, options);
+    assert.deepEqual(full.selection, { x: "v", y: ["col2"] });
+    assert.deepEqual(await bridge.cells({row:262144, rows:1, column:0, columns:2}), [[1],[9]]);
     const fallback = await bridge.open(new File(["t;v\n", "2;3\n".repeat(262145)], "values.txt"),options);
     assert.match(fallback.summary,/semicolon-separated/);
     assert.equal(fallback.columns[1].count,262145);
