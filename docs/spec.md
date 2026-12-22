@@ -757,28 +757,30 @@ Publish all columns together. A failed import leaves existing arrays unchanged, 
 
 ### 10.1 Automatic detection
 
-Whether a dropped file is read correctly with no further input determines how usable Quick Plot is. The following are detected automatically:
+The M3 reader in `figlab-io` detects one table in this order. The fixtures in `tests/import/` check the result.
 
-| Detected | Method |
-|---|---|
-| Encoding | Check whether the file is valid UTF-8; if not, try Shift_JIS and others. A leading BOM is also checked |
-| Delimiter | Of comma, tab, semicolon, and whitespace, the one that gives the most consistent column count per line |
-| Leading metadata lines | Find the line where the table with a consistent column count starts; earlier lines are skipped and recorded in the note |
-| Header row and unit row | If the first 1–2 lines of the table cannot be read as numbers, they are treated as column names and units (e.g. `Energy`, `meV`) |
-| Comment lines | Lines starting with `#`, `%`, or `;` |
-| Column types | Number, date-time, or string. The decimal separator (`.` / `,`) is also detected |
-| Missing values | Empty fields, `NaN`, `NA`, `-`, etc. |
+1. Check the **encoding**. A UTF-8 byte order mark requires UTF-8. Skip the mark. Otherwise try UTF-8 first, then Shift_JIS. Do not replace invalid input with replacement characters.
+2. Ignore **comment lines** wherever they occur. The first non-space character of a comment is `#`, `%` or `;`. Report the first prefix seen.
+3. Find the **delimiter and table start**. Try tab, semicolon, comma and whitespace in that order. For each candidate, find the longest run of rows at the end of the file with the same field count of two or more. Ignore blank lines between rows. Prefer runs with at least one non-whitespace character over runs of tabs and spaces alone. Then take the longest run. Break ties in the order above.
+   - In whitespace mode, split on runs of spaces and tabs. Ignore leading and trailing spaces and tabs.
+   - In tab mode, keep a line of tabs as a row of missing samples. Ignore a line of whitespace only if it contains no delimiter.
+   - A quoted field may contain delimiters. A pair of double quotes inside it stands for one double quote. Each record fits on one line.
+4. Keep the **metadata lines** before the first table row for the array note, including blank lines but excluding comments. Their number is `skip`. A change in row width can hide earlier measurements. Check the skipped lines with the chosen delimiter.
+   - If a row with at least two fields is followed by another such row with only numbers or missing values, report E5007. Also report E5007 for a malformed quote after a delimiter on that second row.
+   - Check the last non-blank skipped row. If the rows on either side both have the table width, reject a malformed quote in any field of the skipped row. Also reject it if both neighbors have a number or a date-time. These errors give E5007.
+5. Select a **decimal comma** only when the delimiter is not a comma, digits surround at least one comma and digits surround no point. Otherwise use a decimal point.
+6. Choose the most frequent **column type** (number, date-time or string) per column. Leave out the first two rows and missing values. For a table with only one or two rows, use the last row. A tie gives a string column. An empty vote gives a numeric column.
+7. Check the **header and unit rows**. The first row is a header if any field does not fit its column type. Only then check the second row for units by the same rule. Always keep at least one data row.
+8. Treat empty fields, `NaN`, `nan`, `NA`, `N/A` and `-` as **missing values**. They fit every type.
 
-Detection runs in this order. [Proposal] The rules are confirmed with the import code (roadmap.md M3) and the files in `tests/import/`.
-
-1. **Encoding**: a byte order mark means UTF-8, and the mark is skipped. Otherwise a file that is valid UTF-8 is UTF-8, and other files are tried as Shift_JIS.
-2. **Comment lines**: lines whose first non-space character is `#`, `%`, or `;` are comments. They are set aside before anything else, wherever they are.
-3. **Delimiter and table start**: for each candidate (tab, semicolon, comma, whitespace), find the longest run of lines at the end of the file in which every non-blank line splits into the same number of fields, and that number is 2 or more. Whitespace means runs of spaces and tabs, and leading and trailing whitespace is ignored. The candidate with the longest run wins. On a tie, the first in the order above wins. The run is the table.
-4. **Metadata lines**: the lines before the table, including blank lines but not comment lines, are metadata. Their number is `skip`.
-5. **Decimal separator**: a comma is the decimal separator only if the delimiter is not a comma, some fields have digits on both sides of a comma, and no field has digits on both sides of a point.
-6. **Column types**: each column is a number, a date-time, or a string: the type of most of its values, leaving out the first two lines of the table and missing values.
-7. **Header and unit rows**: the first line of the table is a header row if one of its fields does not fit the type of its column. If it is, the second line is a unit row if one of its fields does not fit either. Missing values fit every type.
-8. **Missing values**: empty fields, `NaN`, `nan`, `NA`, `N/A`, and `-`.
+Date-times use `YYYY-MM-DDTHH:MM:SS` with a valid calendar date and a 24-hour clock.
+Store seconds since `1970-01-01T00:00:00` without applying a local time zone.
+Keep each missing sample in place. Use NaN for numbers and date-times and an absent value for text.
+Keep the original label, unit and text fields. Trim surrounding whitespace when checking numbers, date-times and missing markers.
+Fail with E5007 if the encoding is invalid, no table is found or a data value does not fit its detected type.
+Before allocating columns, estimate the memory for the input, decoded and copied text, metadata, type counts, headers and samples.
+Use the same estimate on native and wasm. Return E5007 if it exceeds the 2 GB budget (Section 13) or a buffer cannot be reserved.
+Return the columns together only after the last row passes.
 
 - The result of detection is shown on one line in the Quick Plot panel (e.g. `UTF-8 · comma-separated · 12 metadata lines skipped · header row · unit row`).
 - Detection is tested with files actually produced by measurement instruments.
