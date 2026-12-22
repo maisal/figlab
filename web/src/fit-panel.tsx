@@ -9,7 +9,7 @@ import {
   type FitRequest,
   type FitResult,
 } from "./fit";
-import type { Column } from "./selection";
+import { columnHeading, type Column } from "./selection";
 import "./fit-panel.css";
 
 type Props = {
@@ -317,12 +317,6 @@ function FitRun(props: RunProps) {
   );
 }
 
-function label(column: Column) {
-  return column.label && column.label !== column.name
-    ? column.label + " (" + column.name + ")"
-    : column.name;
-}
-
 function interval(range: [number, number]) {
   const labels = range.map(compact);
   return (labels[0] === labels[1] ? range : labels).join(" … ");
@@ -410,7 +404,7 @@ export function FitPanel(props: Props) {
                 const column = byName.get(name);
                 return (
                   <option key={name} value={name}>
-                    {column ? label(column) : name}
+                    {column ? columnHeading(column) : name}
                   </option>
                 );
               })}
@@ -438,7 +432,7 @@ export function FitPanel(props: Props) {
                   <option value="">Unweighted</option>
                   {errors.map((c) => (
                     <option key={c.name} value={c.name}>
-                      σ · {label(c)}
+                      σ · {columnHeading(c)}
                     </option>
                   ))}
                 </select>

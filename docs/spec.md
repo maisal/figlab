@@ -183,7 +183,7 @@ flowchart LR
 - Folders can be nested. There is a "current folder"; arrays and variables written by name alone are looked up there (changed with `cd`).
 - The current folder starts at `root`. A bare name searches only that folder. Paths such as `scan.time` start there too. Graph traces keep the resolved path, such as `root.data.scan.time`, so changing folders does not change the trace.
 - A folder and an array cannot share a name. A source registration is separate (language.md 5.4). When a command replaces a folder, it clears its contents. If that removes the current folder, the new folder becomes current.
-- Import checks all column names before storing any arrays. A duplicate column in the input fails even with `replace=true`. That option only replaces existing arrays in the destination.
+- Import checks all column names before storing any arrays. Duplicate array names fail even with `replace=true`. That option only replaces existing arrays in the destination. Quick Plot assigns distinct names to repeated source labels (Section 10).
 - Besides arrays, folders can hold numeric and string variables. Variables are saved in the project too.
 - The results of a fit are also created as a folder (6.5).
 
@@ -812,7 +812,8 @@ load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=sh
 For a matrix or a folder created by a wildcard, use the file name without its last extension.
 Keep the original labels and file name in the notes. Show the original label in Quick Plot when present. The notes share one copy of the metadata lines before the table.
 
-- Keep valid local names (language.md 2.3). Check nonempty labels or file stems for duplicates (E3008) and ASCII case conflicts (E3003) before assigning names, even with `replace=true`.
+- Keep valid local names (language.md 2.3). For `load`, check nonempty labels or file stems for duplicates (E3008) and ASCII case conflicts (E3003) before assigning names, even with `replace=true`.
+- When Quick Plot chooses names, keep the first occurrence of a label. Treat later exact copies as missing names. This also applies to labels that cannot be local names. Keep the original labels on every column. For example, `x,rate,/s,rate,/s` gives `x,rate,col3,col4,col5`. Labels that differ only in ASCII case still give E3003. Explicit names must be unique.
 - Use `colN` for a missing, empty, invalid, overlong or reserved label, including a command name. N is the column number starting at 1. Without a header the names are `col1`, `col2`, and so on.
 - Use `fileN` for an unusable file stem. For one file N is 1. For a wildcard, number the matched files from 1 in ascending UTF-8 byte order of their file names.
 - Reserve valid names first. If a generated name would collide even in ASCII case, append `_2`, `_3`, and so on until it is free. For example, `2theta,Col1,fit` gives `col1_2,Col1,col3`.
@@ -998,7 +999,7 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
   - Choose the first numeric or date-time column that leaves at least one other numeric column for y. Skip columns with no finite samples. Plot all remaining numeric columns if there are six or fewer. With seven or more, plot only the first. Keep the file order, including constant columns.
   - For lines, x must be ascending (9.3). Show date-time values in the panel. Show calendar labels by default for a date-time x. **X-axis labels** switches between **Date and time** and **Elapsed seconds**. Keep the choice when toggling y series. Reset it on an x change. Both modes use seconds from the first valid timestamp. Keep the original samples in the worker.
   - Selecting a new x removes it from y. If this would leave no y series, use the old x if numeric, or the first available numeric column. Keep at least one y selected.
-  - The panel shows source labels and units. Use local array names on the axes and `value` for a shared y axis. Match each selected column to its line color (8.1).
+  - The panel and table show source labels and units. If a local name differs from the label, show it first so repeated labels can be distinguished. Use the same heading for the column controls, Quick Fit and tooltips. Use local array names on the axes and `value` for a shared y axis. Match each selected column to its line color (8.1).
   - Check the memory estimate for column names, notes and summaries before building them. Report E5007 if the table and its summaries exceed the budget in Section 13.
   - On a new file or column change, prepare all graph operations before replacing the displayed plot. If any step fails, keep the previous plot, selection and SVG available.
   - Selecting a text X gives a category axis (8.3.1). Choose **Grouped bars**, **Stacked bars** or **Category counts**.

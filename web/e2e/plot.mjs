@@ -555,6 +555,44 @@ try {
   await sample.getByRole("columnheader", { name: "voltage" }).waitFor();
   await settings.getByRole("button", { name: "Cancel" }).click();
   assert.deepEqual(await save(), edited);
+  // Repeated source labels stay distinct across the panel, table and preview.
+  await drop(
+    "repeated.csv",
+    Buffer.from("x,rate,/s,rate,/s\r\n0,1,2,3,4\r\n1,5,6,7,8\r\n"),
+  );
+  await page.getByRole("heading", { name: "repeated.csv" }).waitFor();
+  assert.deepEqual(await labels.allTextContents(), [
+    "rate",
+    "col3",
+    "col4",
+    "col5",
+  ]);
+  await page
+    .getByRole("region", { name: "Column selection" })
+    .getByText("col4 · rate", { exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByLabel("Fit series")
+      .locator('option[value="col4"]')
+      .textContent(),
+    "col4 · rate",
+  );
+  await series("col4 · rate").click();
+  assert.equal((await save()).toString().match(/class="trace"/g)?.length, 3);
+  assert.ok(await series("rate").isChecked());
+  assert.ok(!(await series("col4 · rate").isChecked()));
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await table.getByRole("columnheader", { name: "col3 · /s" }).waitFor();
+  await page.keyboard.press("Escape");
+  await table.waitFor({ state: "hidden" });
+  await edit.click();
+  await sample.getByRole("columnheader", { name: "col5" }).waitFor();
+  await settings
+    .getByRole("textbox", { name: "Column names" })
+    .fill("x a b a c");
+  await settings.getByText(/E3008/).waitFor();
+  await settings.getByRole("button", { name: "Cancel" }).click();
   // Keep every override on reopen. Check the two switches against the sample.
   await page.setViewportSize({ width: 390, height: 770 });
   await drop(

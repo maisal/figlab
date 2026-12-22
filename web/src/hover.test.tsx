@@ -120,9 +120,9 @@ it("shows the original visible series and highlights the returned CSS position",
     y: 21,
   });
   const tip = root.querySelector('[role="tooltip"]');
-  expect(tip?.textContent).toContain("Control (other)");
+  expect(tip?.textContent).toContain("other · Control");
   expect(tip?.textContent).toContain("point 238");
-  expect(tip?.textContent).toContain("1.98401 ms");
+  expect(tip?.textContent).toContain("time · Time = 1.98401 ms");
   expect(tip?.textContent).toContain("5412 counts");
   const dot = root.querySelector<HTMLElement>(".plot-highlight");
   expect(dot?.style.left).toBe("40px");

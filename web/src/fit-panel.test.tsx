@@ -373,6 +373,18 @@ it("allows manual starts after failure and rejects a late preview on cancel", as
   );
 });
 
+it("distinguishes fit series with the same source label", () => {
+  const { mount, props } = setup();
+  const columns = props.columns.map((c) =>
+    c.name === "control" ? { ...c, label: "signal" } : c,
+  );
+  mount({ columns });
+  const options = select("series").options;
+  expect(options[0]?.textContent).toBe("signal");
+  expect(options[1]?.textContent).toBe("control · signal");
+  expect(options[1]?.value).toBe("control");
+});
+
 it("keeps weights with their own series and blocks starts while disabled", async () => {
   const { mount, request } = setup();
   await choose("model", "gauss");

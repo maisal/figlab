@@ -4,6 +4,7 @@ import type { Plot } from "./bridge";
 import type { FitResult } from "./fit";
 import type { Trace } from "./graph";
 import type { Bounds } from "./navigation";
+import { columnHeading } from "./selection";
 import "./hover.css";
 
 export type HoverQuery = {
@@ -269,11 +270,7 @@ function Tooltip({
           if (!trace) return null;
           const y = counts ? undefined : columns.get(trace.y);
           const label =
-            "model" in hit
-              ? hit.model
-              : y?.label && y.label !== trace.id
-                ? y.label + " (" + trace.id + ")"
-                : trace.id;
+            "model" in hit ? hit.model : y ? columnHeading(y) : trace.id;
           return (
             <div
               key={"model" in hit ? "fit" : hit.series}
@@ -285,7 +282,7 @@ function Tooltip({
               <strong>{label}</strong>{" "}
               {!info.bars && "index" in hit && <small>point {hit.index}</small>}
               <div>
-                {x?.label || "x"} ={" "}
+                {x ? columnHeading(x) : "x"} ={" "}
                 {categories
                   ? categories[hit.x]
                   : x?.type === "datetime"

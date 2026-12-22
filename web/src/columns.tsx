@@ -2,6 +2,7 @@ import { useId } from "preact/hooks";
 import { PlotControls } from "./bars";
 import {
   categorySelection,
+  columnHeading,
   lineColumns,
   type Column,
   type Selection,
@@ -20,14 +21,14 @@ type ColumnPanelProps = {
 };
 
 function ColumnInfo({ column, color }: { column: Column; color?: string }) {
-  const { name, label, unit, type, min, max, count, missing } = column;
+  const { unit, type, min, max, count, missing } = column;
   return (
     <>
       <span class="column-label">
         {color && (
           <span class="column-swatch" style={{ backgroundColor: color }} />
         )}
-        {label || name}
+        {columnHeading(column)}
         {unit && <span class="column-unit"> ({unit})</span>}
       </span>
       {type === "string" ? (
@@ -176,9 +177,8 @@ export function ColumnPanel({
             </thead>
             <tbody>
               {columns.map((column) => {
-                const { name, label } = column;
-                const title =
-                  label && label !== name ? label + " (" + name + ")" : name;
+                const { name } = column;
+                const title = columnHeading(column);
                 const isX = name === selection.x;
                 const isY = plotted.has(name);
                 const lastY = isY && plotted.size === 1;
