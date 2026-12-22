@@ -96,6 +96,10 @@ pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
 <h1>Third-party notices</h1>
 <h2>Rust crates</h2>
 ${rustNotices()}
+<h2>Fitting solver</h2>
+<p>This product includes software developed by the University of Chicago, as Operator of Argonne National Laboratory.</p>
+${notice("levenberg-marquardt 0.15.0", "MIT", readFileSync("crates/figlab-core/src/fit/lm/MIT.txt", "utf8"))}
+${notice("MINPACK", "Minpack", readFileSync("crates/figlab-core/src/fit/lm/Minpack.txt", "utf8"))}
 <h2>npm packages</h2>
 ${npmNotices()}
 <h2>Fonts</h2>

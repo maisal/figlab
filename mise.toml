@@ -17,6 +17,15 @@ cargo-deny = "0.20.2"
 description = "Checks to pass before opening a PR"
 depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web", "figures"]
 
+[tasks.numeric]
+description = "Verify NIST fits and compare all result bytes on native and wasm"
+run = [
+    "cargo build --locked --release --example fit_numeric",
+    "cargo build --locked --profile wasm-compute --target wasm32-unknown-unknown --example fit_numeric_wasm",
+    'wasm-bindgen --target web --out-dir "${CARGO_TARGET_DIR:-target}/numeric" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm-compute/examples/fit_numeric_wasm.wasm"',
+    "node tests/numeric/check.mjs",
+]
+
 [tasks.figures]
 description = "Compare the M2 CLI output with the reviewed SVG and check missing samples"
 run = [
@@ -61,6 +70,7 @@ run = [
     "pnpm run -s build",
     "node tools/check-wasm.mjs",
     "node tools/check-worker.mjs",
+    "mise run --skip-tools numeric",
     "node --test tools/pages.test.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",

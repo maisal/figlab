@@ -54,7 +54,10 @@ The generated page in `web/public/` stays out of version control.
 [`about.toml`](../about.toml) for the Rust packages targeting WebAssembly.
 It fetches the locked packages before reading their licenses offline.
 For libm and ryu it uses the original files when the report supplies a template.
-It also includes the licenses of direct and transitive production packages
+The [fitting solver](../crates/figlab-core/src/fit/lm) is part of figlab-core.
+The generator reads its MIT and Minpack notices directly from that folder.
+This product includes software developed by the University of Chicago, as Operator of Argonne National Laboratory.
+The page also includes the licenses of direct and transitive production packages
 from `pnpm licenses list --prod` and the [Arimo license](../web/public/fonts/OFL.txt).
 
 `mise run check:web` checks the notices in `web/dist/` and tests the asset

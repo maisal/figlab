@@ -5,6 +5,7 @@
 
 pub mod aggregate;
 pub mod array;
+pub mod fit;
 pub mod line;
 pub mod math;
 pub mod names;

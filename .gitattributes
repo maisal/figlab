@@ -3,3 +3,4 @@ tests/lang/** -text
 tests/import/** -text
 tests/figures/m2/*.figc -text
 tests/figures/m2/expected.svg -text
+tests/numeric/data/*.dat -text

@@ -21,6 +21,9 @@ figlab-runner = { path = "crates/figlab-runner" }
 # Pure Rust math functions. They give the same bits on native builds and wasm
 # (docs/language.md 10.2). See clippy.toml.
 libm = "0.2.16"
+# The solver uses the same math library on native and wasm (ADR 0015).
+nalgebra = { version = "0.34.2", default-features = false, features = ["alloc", "libm"] }
+num-traits = { version = "0.2.19", default-features = false, features = ["libm"] }
 # Keep this version in sync with the CLI in mise.toml.
 wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
 
