@@ -431,6 +431,10 @@ The runner stops at the first error with a nonzero exit status. The failed state
 **Browser.** Drop the same file into a fresh session. The dropped `File` supplies the input directly (Section 10).
 No folder permission is needed. For the two-column example, use the first column as x and the second as y.
 Create the same graph and trace as the script, then offer the SVG as a download.
+The M2 page accepts a UTF-8 CSV with a header and at least two numeric columns.
+Use the first column for x and the second for y. The x values must be in ascending order (9.3).
+The file picker and drop area use the same path. Ask the user to retry a drop made while busy.
+Show an error if import fails. Keep the previous plot available and allow another file.
 
 **Shared figure.** Plot `signal` against `time` in a 60 mm by 45 mm plot area. Margins for text increase the total SVG size.
 Use linear bottom and left axes with automatic ranges and ticks. Label them `time` and `signal` respectively.

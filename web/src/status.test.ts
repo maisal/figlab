@@ -1,8 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { statusMessage } from "./status";
 
-describe("statusMessage", () => {
-  it("names the app", () => {
-    expect(statusMessage()).toContain("figlab");
-  });
+it("keeps the file diagnostic and handles an unknown failure", () => {
+  expect(statusMessage(new Error("Invalid header"))).toBe("Invalid header");
+  expect(statusMessage(null)).toContain("UTF-8 CSV");
 });
