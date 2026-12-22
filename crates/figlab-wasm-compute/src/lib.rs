@@ -1,6 +1,7 @@
 //! Browser entry point for the compute worker (spec.md Section 4).
 
 mod bars;
+mod fit;
 mod overrides;
 
 use wasm_bindgen::prelude::*;
@@ -131,12 +132,12 @@ impl Samples {
         options: Overrides,
     ) -> Result<Self, JsError> {
         let repeated = file.len().saturating_add(overrides::note_size(&options));
-        if !fits_worker(&table, input_size, repeated) {
+        let Some(fit_budget) = fit_space(&table, input_size, repeated) else {
             return Err(file_error(
                 file,
                 "column summaries exceed the memory budget",
             ));
-        }
+        };
         let preamble: Arc<[String]> = table.metadata.into();
         let names = if let Some(names) = options.names {
             names
@@ -221,6 +222,7 @@ impl Samples {
             store,
             lines: RefCell::default(),
             bars: None,
+            fit_budget,
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
             text,
@@ -232,7 +234,7 @@ impl Samples {
 // Decimal GB, as in spec.md 13. Include typed cells, decoded text and
 // the additional cost of building the browser summary. Allow 4 KiB for
 // each name, store entry, note and JSON objects, plus escaped strings.
-fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) -> bool {
+fn fit_space(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) -> Option<usize> {
     let mut cost = bytes
         .saturating_mul(4)
         .saturating_add(table.metadata.len().saturating_mul(24));
@@ -247,11 +249,11 @@ fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) 
             .saturating_add(table.rows.saturating_mul(24))
             .saturating_add(repeated.saturating_mul(12))
             .saturating_add(text.saturating_mul(32));
-        if cost > 2_000_000_000 {
-            return false;
-        }
     }
-    true
+    // Reuse the conservative table estimate, including room for line indices.
+    2_000_000_000usize
+        .checked_sub(cost)
+        .map(|remaining| remaining.min(256_000_000))
 }
 
 fn extreme(value: f64) -> serde_json::Value {
@@ -279,6 +281,7 @@ pub struct Samples {
     store: Store,
     lines: RefCell<LineCache>,
     bars: Option<bars::Data>,
+    fit_budget: usize,
     origins: BTreeMap<String, f64>,
     summary: String,
     // Keep the original text for the table. Do not copy it into graph messages.
@@ -622,9 +625,9 @@ mod tests {
     fn reject_expansion_before_building_column_summaries() {
         let mut table = figlab_io::detect::detect_table(b"x,y\n1,2\n", "a").unwrap();
         table.rows = 10_000_000;
-        assert!(fits_worker(&table, 100_000_000, 20));
-        assert!(!fits_worker(&table, 1, usize::MAX));
+        assert!(fit_space(&table, 100_000_000, 20).is_some());
+        assert!(fit_space(&table, 1, usize::MAX).is_none());
         table.rows = usize::MAX;
-        assert!(!fits_worker(&table, 1, 1));
+        assert!(fit_space(&table, 1, 1).is_none());
     }
 }

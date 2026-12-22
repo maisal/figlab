@@ -4,11 +4,13 @@ mod axis;
 mod bars;
 mod calendar;
 mod clip;
+mod fit;
 mod layout;
 mod svg;
 mod text;
 
-pub use layout::{layout, layout_scaled, layout_view};
+pub use fit::draw_fit;
+pub use layout::{layout, layout_defined, layout_scaled, layout_view};
 pub use svg::svg;
 pub use text::{TextError, TextShaper};
 

@@ -1,3 +1,4 @@
+import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import type { GraphOperation, Trace } from "./graph";
 import type { Column, Selection } from "./selection";
@@ -46,6 +47,7 @@ export type Target = {
 
 export type HoverPaths = [Trace["x"], Trace["y"]][];
 export type Request =
+  | { kind: "fit"; id: number; options: FitRequest }
   | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
   | { kind: "cells"; id: number; range: TableRange }
   | {
@@ -80,6 +82,7 @@ export type Applied = {
 export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
+  | { kind: "fit"; id: number; fit: FitResult }
   | { kind: "hover"; id: number; hits: Hit[] }
   | { kind: "apply"; id: number; step: number; operation: GraphOperation }
   | ({ kind: "inspected"; id: number } & ImportSample)

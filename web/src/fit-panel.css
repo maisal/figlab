@@ -1,0 +1,145 @@
+.fit-panel {
+  min-width: 0;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid #d8e1de;
+  background: white;
+  font-size: 0.83rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fit-panel h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.fit-panel fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fit-panel p,
+.fit-panel details,
+.fit-panel .fit-range {
+  color: #48605b;
+  line-height: 1.45;
+  margin: 8px 0 0;
+}
+.fit-panel .fit-ok {
+  color: #006957;
+}
+.fit-panel .error {
+  color: #a83421;
+}
+.fit-panel summary {
+  color: #005f50;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fit-panel code {
+  display: block;
+  margin-top: 6px;
+}
+.fit-panel kbd {
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid #d8e1de;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.fit-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.fit-panel label {
+  min-width: 0;
+  font-weight: 600;
+}
+.fit-panel :is(select, input) {
+  width: 100%;
+  min-height: 34px;
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid #a6beb7;
+  background: white;
+  color: #142b29;
+  border-radius: 6px;
+  padding: 7px;
+}
+.fit-panel :is(select, input, summary):focus-visible {
+  outline: 2px solid #006957;
+  outline-offset: 2px;
+}
+.fit-panel select:enabled {
+  cursor: pointer;
+}
+.fit-panel :disabled:is(input, select) {
+  opacity: 0.6;
+}
+.fit-controls select {
+  margin-top: 4px;
+}
+.fit-weights {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+}
+.fit-panel table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  line-height: 1.35;
+}
+.fit-panel :is(th, td) {
+  text-align: left;
+  padding: 5px 4px;
+  border-bottom: 1px solid #e2ebe7;
+}
+.fit-panel thead {
+  background: #edf4f1;
+  color: #37554f;
+  font-size: 0.78rem;
+}
+.fit-panel .derived {
+  border-top: 2px solid #bad0c8;
+}
+.fit-panel :is(th, td):last-child {
+  padding-left: 10px;
+}
+.fit-panel :is(th, td):nth-child(2) {
+  text-align: right;
+}
+.fit-fields {
+  margin-top: 10px;
+}
+.fit-fields label {
+  display: grid;
+  grid-template-columns: 2.8rem minmax(0, 1fr) minmax(2rem, 20%);
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.fit-fields label span:last-child {
+  color: #48605b;
+  font-weight: 400;
+}
+.fit-range,
+.fit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fit-actions {
+  margin-top: 12px;
+}
+.fit-panel button {
+  margin: 0;
+  padding: 7px 11px;
+  font-size: 0.83rem;
+}

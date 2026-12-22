@@ -359,7 +359,25 @@ gauss   range x = 1.20 … 2.80 meV (412 points)
 - **Copy**: copies as tab-separated text that can be pasted into a spreadsheet (name, value, error, unit), or in the form `x0 = 1.9842(11) meV`.
 - **Weights**: if an error column for y was imported, the user can choose whether to use it as weights. Otherwise the fit is unweighted.
 - **When the fit does not converge**: a warning is shown, and initial values can be edited in the parameter table to retry (Edit initial values). The curve at the initial values can also be overlaid to check them.
-- **History**: Quick Fit is also recorded as a `fit … into=fit1` command. When saved as a project, the results (`fit1.x0`, etc.) are kept. When the range is dragged and the fit rerun many times, only the last result is recorded.
+
+In the M3 browser app, Quick Fit works on line plots. Use the original
+finite X and Y pairs in the closed X interval, regardless of decimation or
+log display. Date-time X uses seconds from the time origin. If a column of
+standard deviations is selected, each included pair needs a finite, positive
+standard deviation. Dragging an edge commits the range on release. The arrow
+keys also adjust the edges. **Use visible range** follows the current view again.
+
+The compute worker accepts up to 64 KiB of fit options. It reserves up to
+256 MB of the remaining memory budget for the fit. If the selected samples
+do not fit, it asks for a smaller range. Only the most recent request updates
+the panel and curve. **Copy** uses full precision in the TSV. SVG includes
+the fitted curve when its series is visible. Initial-value previews and
+range controls are temporary. While editing initial values, a range change
+keeps the draft. Retry uses the new range. Cancel returns to automatic
+starts if the range has changed. A replaced fit that has not started is skipped.
+A fit already running in wasm finishes before the next worker request.
+
+- **History** (M4): Quick Fit is also recorded as a `fit … into=fit1` command. When saved as a project, the results (`fit1.x0`, etc.) are kept. When the range is dragged and the fit rerun many times, only the last result is recorded.
 - **Scope**: the MVP only fits a single built-in model. Fitting several peaks at once (choosing the number of peaks, a linear background, etc.) is left for the future. Good initial values are hard to estimate automatically for these fits.
 
 ### 6.6 History
@@ -1060,6 +1078,7 @@ point 238
 - Hidden series (12.3.3) are excluded.
 - In Quick Plot, search the visible part of the original ascending X array. Use CSS pixels for distances. The closest point must be within 8 pixels. Unified mode needs a visible sample within 8 horizontal pixels. Then find the nearest visible X in each series. Skip missing samples and nonpositive values on log axes.
 - Number samples from zero. For date-time columns, keep the original timestamp when copying a point. In elapsed mode, show seconds and the original timestamp together. Changing the plot or its view clears pinned points. Invalid hover geometry gives E5007.
+- A fitted line uses the model samples drawn for the curve. Show the model name, X and Y. Omit the row number. Prefer a data sample in a tie. Skip initial-value previews.
 - For a bar, measure the distance to its visible rectangle. Unified mode shows the same row across visible series.
   Report the component value on a stack and the bin center on a histogram. Copy category names in place of numeric X.
 - In unified mode, search within the trigger radius until one series has a hit. Then also find the nearest visible sample in each other series, including those checked earlier. Only a full search can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.

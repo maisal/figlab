@@ -34,6 +34,13 @@ When the view changes, **Save SVG** offers two choices.
 Use **Auto range** to clear saved limits, then apply the view again.
 Tooltips stay out of the SVG.
 
+For a line plot, choose a model in **Quick Fit** to fit the first visible series.
+Hold F and drag across the plot to select an X range. Move either edge to refit.
+Choose a different series or a column of standard deviations if needed.
+Use **Copy** to paste parameters, errors and units into a spreadsheet.
+**Edit initial values** lets you preview the starting curve and retry.
+Only the fitted curve goes into the SVG. Choose no model to remove it.
+
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.
 For several traces, try [simple.csv](tests/import/simple.csv) and toggle **error** in the Y column.

@@ -1,3 +1,4 @@
+import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import { applyViewOperation, definedView } from "./view";
@@ -44,6 +45,8 @@ export interface PlotBridge {
   inspect(file: File, overrides: Overrides): Promise<Sample>;
   /** Plot different columns from the same in-memory table. */
   select(selection: Selection): Promise<Plot>;
+  /** Fit the original samples in the selected interval. */
+  fit: (options: FitRequest, signal: AbortSignal) => Promise<FitResult>;
   /** Find original samples in the current plot, even between decimated points. */
   hover: (paths: HoverPaths, options: HoverQuery) => Promise<Hit[]>;
   /** Read a small window in source column order. */
@@ -53,12 +56,18 @@ export interface PlotBridge {
     widthPx: number,
     paint: (view: DataView, effective: Bounds) => void,
     view?: View,
+    fit?: FitResult | null,
   ): Promise<void>;
   /** Store the current plot ranges, scales and visibility through Rust. */
   applyView(view: View): Promise<Graph>;
   /** Request a fresh selection at export resolution. */
-  svg(): Promise<string>;
+  svg(fit?: FitResult | null): Promise<string>;
   dispose(): void;
+}
+
+function curveFor(traces: Graph["traces"], fit?: FitResult | null) {
+  if (!fit || !traces.some((t) => t.id === fit.series)) return;
+  return Float64Array.from(fit.curve, (value) => value ?? NaN);
 }
 
 export async function createPlotBridge(): Promise<PlotBridge> {
@@ -118,70 +127,71 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     const cancel = () => {
       worker.postMessage({ kind: "cancel", id: message.id });
     };
-    return new Promise<Plot | Lines | Cells | ImportSample | { hits: Hit[] }>(
-      (resolve, reject) => {
-        options?.signal.throwIfAborted();
-        options?.signal.addEventListener("abort", cancel, { once: true });
-        pending = reject;
-        // A fresh graph model belongs to this drop until the worker commits.
-        let model = "[]";
-        worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
-          if (data.id !== message.id || closed) return;
-          if (data.kind === "apply") {
-            const reply: Applied = {
-              kind: "applied",
-              id: data.id,
-              step: data.step,
-            };
-            try {
-              model = apply_operation(model, JSON.stringify(data.operation));
-            } catch (error) {
-              reply.error =
-                error instanceof Error ? error.message : String(error);
-            }
-            worker.postMessage(reply);
-            return;
+    return new Promise<
+      Plot | Lines | Cells | ImportSample | { hits: Hit[] } | { fit: FitResult }
+    >((resolve, reject) => {
+      options?.signal.throwIfAborted();
+      options?.signal.addEventListener("abort", cancel, { once: true });
+      pending = reject;
+      // A fresh graph model belongs to this drop until the worker commits.
+      let model = "[]";
+      worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
+        if (data.id !== message.id || closed) return;
+        if (data.kind === "apply") {
+          const reply: Applied = {
+            kind: "applied",
+            id: data.id,
+            step: data.step,
+          };
+          try {
+            model = apply_operation(model, JSON.stringify(data.operation));
+          } catch (error) {
+            reply.error =
+              error instanceof Error ? error.message : String(error);
           }
-          pending = undefined;
-          worker.onmessage = null;
-          if (data.kind === "preview") {
-            try {
-              const [draft] = JSON.parse(model) as Graph[];
-              if (!draft) throw new Error("Missing preview graph");
-              const address = renderer.draw_lines(
-                JSON.stringify(draft),
-                new Float64Array(data.points),
-                new Uint32Array(data.counts),
+          worker.postMessage(reply);
+          return;
+        }
+        pending = undefined;
+        worker.onmessage = null;
+        if (data.kind === "preview") {
+          try {
+            const [draft] = JSON.parse(model) as Graph[];
+            if (!draft) throw new Error("Missing preview graph");
+            const address = renderer.draw_lines(
+              JSON.stringify(draft),
+              new Float64Array(data.points),
+              new Uint32Array(data.counts),
+            );
+            const length = renderer.draw_len();
+            if (!options?.signal.aborted)
+              options?.preview(
+                new DataView(memory.buffer, address, length),
+                data.rows,
               );
-              const length = renderer.draw_len();
-              if (!options?.signal.aborted)
-                options?.preview(
-                  new DataView(memory.buffer, address, length),
-                  data.rows,
-                );
-              resolve(data);
-            } catch (error) {
-              reject(
-                error instanceof Error ? error : new Error("Preview failed"),
-              );
-            }
-          } else if (data.kind === "failed") reject(new Error(data.error));
-          else if (
-            data.kind === "hover" ||
-            data.kind === "points" ||
-            data.kind === "cells" ||
-            data.kind === "inspected"
-          )
             resolve(data);
-          else {
-            const [next] = JSON.parse(model) as Graph[];
-            if (next) resolve({ graph: next, ...data.info });
-            else reject(new Error("Missing graph"));
+          } catch (error) {
+            reject(
+              error instanceof Error ? error : new Error("Preview failed"),
+            );
           }
-        };
-        worker.postMessage(message);
-      },
-    ).finally(() => options?.signal.removeEventListener("abort", cancel));
+        } else if (data.kind === "failed") reject(new Error(data.error));
+        else if (
+          data.kind === "fit" ||
+          data.kind === "hover" ||
+          data.kind === "points" ||
+          data.kind === "cells" ||
+          data.kind === "inspected"
+        )
+          resolve(data);
+        else {
+          const [next] = JSON.parse(model) as Graph[];
+          if (next) resolve({ graph: next, ...data.info });
+          else reject(new Error("Missing graph"));
+        }
+      };
+      worker.postMessage(message);
+    }).finally(() => options?.signal.removeEventListener("abort", cancel));
   }
 
   async function selectLines(target: Target, source = graph) {
@@ -258,6 +268,15 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     select(selection) {
       return update({ kind: "select", id: ++counter, selection });
     },
+    fit(options, signal) {
+      return schedule(async () => {
+        // A replaced panel can still have a fit waiting behind a draw.
+        signal.throwIfAborted();
+        const data = await request({ kind: "fit", id: ++counter, options });
+        if (!("fit" in data)) throw new Error("Missing fit result");
+        return data.fit;
+      });
+    },
     hover(paths, options) {
       return schedule(async () => {
         const data = await request({
@@ -277,7 +296,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         return JSON.parse(new TextDecoder().decode(data.cells)) as TableCells;
       });
     },
-    draw(widthPx, paint, view) {
+    draw(widthPx, paint, view, fit) {
       return schedule(async () => {
         const columns = Math.ceil(widthPx);
         if (!(columns >= 1 && columns <= 0xffffffff))
@@ -315,6 +334,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           new Float64Array(bounds ?? (blankLog ? [0, 1, 0, 1] : [])),
           logX,
           logY,
+          curveFor(traces, fit),
         );
         const effective = Array.from(renderer.view_bounds()) as Bounds;
         const length = renderer.draw_len();
@@ -350,7 +370,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         return structuredClone(updated);
       });
     },
-    svg() {
+    svg(fit) {
       return schedule(async () => {
         if (!graph) throw new Error("No file is open");
         const json = JSON.stringify(graph);
@@ -366,7 +386,12 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           },
           { ...graph, traces },
         );
-        return renderer.export_svg_lines(json, points, counts);
+        return renderer.export_svg_lines(
+          json,
+          points,
+          counts,
+          fit?.preview ? undefined : curveFor(traces, fit),
+        );
       });
     },
     dispose() {
