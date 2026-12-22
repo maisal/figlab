@@ -397,11 +397,25 @@ Options follow the positional arguments in any order. Only the canonical format 
 | `export name "file.svg"` | Write the graph as SVG to `<dir>/file.svg`. No export options run in M2. |
 
 `load`, `graph` and `plot` also accept `replace=true` or `replace=false`. A duplicate name gives E3008 unless replacement is requested.
-An unregistered source or missing graph gives E3001. A missing `from` gives E4006.
+Report E3008 at the file name for `load`, the graph name for `graph` and the y name for `plot`.
+
+A statement outside the M2 command subset gives E5011 (language.md Section 8).
+For a parsed command, the runner checks for argument errors first. It uses this order.
+
+1. Check the positional argument count (E4003). Check option names in source order for unknown names (E4001) and duplicates (E4002).
+   Then check for missing required options (E4006), such as a missing `from`.
+2. Check positional values before option values, each in source order.
+   Check literal types (E4004) and allowed values (E4005). A positional `..` outside `cd` gives E4008.
+3. Check whether the build supports this command form and its options (E5011).
+4. Resolve names and run the command. An unregistered source or missing graph gives E3001.
+
+For `plot`, look up y first, then x. Check that the arrays have equal lengths before looking up the graph.
+Different lengths give E5003 at x. A later `load` can replace one array of an existing trace.
+If its length no longer matches the other array, `export` gives E5003 at the graph name before writing the file.
+
 `source` checks its directory when it runs. A missing or inaccessible directory or a path to a file gives E5007 at the source name.
 An unreadable or malformed CSV gives E5007 at the file name in `load`. A failed write gives E5007 at the file name in `export`.
-For statements, options or argument forms outside this subset, the runner reports E5011 (language.md Section 8).
-It stops at the first error with a nonzero exit status. The failed statement has no effect. A successful run exits with status zero.
+The runner stops at the first error with a nonzero exit status. The failed statement has no effect. A successful run exits with status zero.
 
 **Browser.** Drop the same file into a fresh session. The dropped `File` supplies the input directly (Section 10).
 No folder permission is needed. For the two-column example, use the first column as x and the second as y.

@@ -17,6 +17,7 @@ figlab-graph = { path = "crates/figlab-graph" }
 figlab-io = { path = "crates/figlab-io" }
 figlab-lang = { path = "crates/figlab-lang" }
 figlab-render = { path = "crates/figlab-render" }
+figlab-runner = { path = "crates/figlab-runner" }
 # Pure Rust math functions. They give the same bits on native builds and wasm
 # (docs/language.md 10.2). See clippy.toml.
 libm = "0.2.16"

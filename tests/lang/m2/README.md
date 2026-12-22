@@ -4,8 +4,16 @@ Use [figure.figc](figure.figc) and the original [UTF-8 CSV](../../import/utf8_bo
 The input has a byte order mark. Keep the file bytes intact.
 The [execution rules](../../../docs/spec.md#671-csv-to-svg-in-m2) cover the command subset and shared graph settings.
 
-These are targets for the M2 runner [#52](https://github.com/maisal/figlab/issues/52) and CLI [#53](https://github.com/maisal/figlab/issues/53).
-Until they exist, `mise run check:lang` checks the fixture pairs and expected results against the schema.
+Run `cargo test -p figlab-runner` to check these scripts with the shared command runner.
+Each test starts with an empty session. The test host reads the original CSV bytes and applies the Rust graph operations.
+It records the requested output name. The CLI test in [#53](https://github.com/maisal/figlab/issues/53) checks the rendered file.
+`mise run check:lang` also checks the fixture pairs and expected results against the schema.
+
+The CLI and compute worker implement `figlab_runner::Host`.
+The host checks source directories, reads files, applies graph operations and writes the SVG.
+`Session::run` waits for each reply before advancing. A failed request must leave the host unchanged.
+The session keeps earlier results and exposes the arrays through `Session::store`.
+The runner checks arguments and options against the command table before checking the M2 subset and resolving names (language.md 8).
 
 ## Run the script
 
@@ -38,7 +46,7 @@ Check these points in the single trace. The x values must come from the file.
 4. Compare the files with `cmp "$project/fig1.svg" "$project/browser.svg"`. Expect status 0.
 5. Resize the window and download again under a different name. Compare the new file with the CLI output too.
 
-The runner tests in [#52](https://github.com/maisal/figlab/issues/52) will set up the input and check the array values above.
+The runner tests check the array values above.
 The reviewed reference SVG and automated comparison come with [#59](https://github.com/maisal/figlab/issues/59).
 
 ## Check the failures
