@@ -64,8 +64,8 @@ The code of the experiments is in `experiments/`. It is not part of the product 
   - draw the text on Canvas from the glyph outlines, with one cached `Path2D` per glyph (ADR 0010)
 - cli: `figlab run` writes the same SVG
 - CI: the first determinism test and the first figure comparison test. Publish the web app on Pages (the owner turns on Pages in the repository settings)
-- wasm build: the compute and render modules, each in its own boundary package (development.md Section 2). Use the build settings of [ADR 0013](adr/0013-wasm-size-and-startup.md): a wasm-only Cargo profile (the native `figlab` command keeps opt-level 3), `wasm-bindgen --target web`, and `wasm-opt -Oz`. Pin wasm-bindgen-cli and binaryen in `mise.toml`
-- Measure the speed of fitting and decimation in the compute module with opt-level "z" and with 3, and fix its level (ADR 0013)
+- Build compute and render in separate boundary packages (development.md Section 2). Use wasm-only Cargo profiles, `wasm-bindgen --target web` and `wasm-opt -Oz` ([ADR 0013](adr/0013-wasm-size-and-startup.md)). Keep native `figlab` at opt-level 3. Pin wasm-bindgen-cli and binaryen in `mise.toml`
+- Build compute at opt-level 3. The [M2 measurements](../experiments/m2-compute/README.md) compare fitting and decimation at "z" and 3 ([ADR 0017](adr/0017-compute-wasm-optimization.md))
 
 Done when: drop the [example CSV](../tests/import/utf8_bom.csv) on the published page and save the plot as SVG. The bytes must match the output of [the same example on the command line](../tests/lang/m2/README.md), even after resizing the browser window.
 

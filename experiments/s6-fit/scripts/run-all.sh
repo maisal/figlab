@@ -9,7 +9,10 @@
 #   target/s6-results/.
 set -eu
 cd "$(dirname "$0")/.."
-[ -d downloads/lm-bounded ] || ./scripts/fetch.sh
+# The M2 timing experiment can prepare the Rust solver alone.
+if [ ! -f downloads/lm-bounded/Cargo.toml ] || [ ! -f downloads/cmpfit/cmpfit-1.5/mpfit.c ]; then
+    ./scripts/fetch.sh
+fi
 cargo test --release --locked -p s6fit
 cargo build --release --locked -p s6cli
 ./target/release/s6cli all --out target/s6-results/native

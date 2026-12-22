@@ -31,6 +31,7 @@ The repository is public, so anyone can later see why things are the way they ar
 | [0014](0014-ui-framework.md) | The web UI uses Preact with signals | Accepted |
 | [0015](0015-fitting-library.md) | Fitting uses a fork of the `levenberg-marquardt` crate with cmpfit-style bounds | Accepted |
 | [0016](0016-graph-operations-in-rust.md) | Graph operations are applied in Rust (`figlab-graph`), on the main thread | Accepted |
+| [0017](0017-compute-wasm-optimization.md) | Build compute wasm and its dependencies at opt-level 3 | Accepted |
 
 ## Template
 

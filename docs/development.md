@@ -64,7 +64,7 @@ figlab/
 │   ├── import/            test files for import detection (sources and licenses listed in README)
 │   └── figures/           acceptance figures (data, specs, reference PDFs, scripts, expected SVG/PNG)
 ├── fuzz/                  fuzzing of the parser and CSV detection
-├── experiments/           code of the M1 experiments, not part of the product (roadmap.md M1, experiments/README.md)
+├── experiments/           independent experiments (experiments/README.md)
 ├── .github/               workflows, Issue and PR templates, etc. (Section 5)
 ├── Cargo.toml             Rust workspace
 ├── clippy.toml            forbids the standard float functions, for bit-identical results (language.md 10.2)
@@ -189,8 +189,9 @@ Node runs their default initializers and checks the asset URLs, package names an
 Until the worker and UI import the loaders, Vite keeps them as separate entries.
 
 `mise-tasks/wasm` builds the two `cdylib` packages for `wasm32-unknown-unknown`.
-The `wasm` profile uses opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
-The M2 benchmark will decide the final compute setting. The native CLI keeps release opt-level 3.
+Render uses the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
+Compute uses `wasm-compute`, which inherits those settings and changes opt-level to 3 for the whole module ([ADR 0017](adr/0017-compute-wasm-optimization.md)).
+The native CLI keeps release opt-level 3.
 Keep the wasm-bindgen crate and CLI at the same version. When Dependabot updates the crate, update the CLI pin in `mise.toml` in the same PR.
 The script runs `wasm-bindgen --target web` and then `wasm-opt -Oz` for each module.
 It writes `compute.js` and `render.js` next to their TypeScript declarations and wasm files.
