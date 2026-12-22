@@ -5,3 +5,5 @@
 
 pub mod array;
 pub mod math;
+pub mod names;
+pub mod store;

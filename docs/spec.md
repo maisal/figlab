@@ -181,6 +181,9 @@ flowchart LR
 ### 5.2 Folders and variables
 
 - Folders can be nested. There is a "current folder"; arrays and variables written by name alone are looked up there (changed with `cd`).
+- The current folder starts at `root`. A bare name searches only that folder. Paths such as `scan.time` start there too. Graph traces keep the resolved path, such as `root.data.scan.time`, so changing folders does not change the trace.
+- A folder and an array cannot share a name. A source registration is separate (language.md 5.4). When a command replaces a folder, it clears its contents. If that removes the current folder, the new folder becomes current.
+- Import checks all column names before storing any arrays. A duplicate column in the input fails even with `replace=true`. That option only replaces existing arrays in the destination.
 - Besides arrays, folders can hold numeric and string variables. Variables are saved in the project too.
 - The results of a fit are also created as a folder (6.5).
 
