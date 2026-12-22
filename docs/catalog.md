@@ -36,7 +36,8 @@ parsed `.figf` file and keeps the signatures and adjacent
 [`///` comments](language.md#61-documentation-comments).
 The catalog adds all the signatures together or rejects the file. It reports
 E3009 for an unknown argument in a comment and E3010 for a repeated one.
-The host must check function bodies separately.
+To check the bodies and obtain a catalog for all files together, use the
+[function checker](checker.md#pure-functions).
 
 ## Names in a project
 

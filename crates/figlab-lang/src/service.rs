@@ -2,7 +2,7 @@
 
 use crate::{
     checker::{CommandError, check_commands},
-    error_summary,
+    error_summary, functions,
     lexer::{Position, TokenKind, lex_with_comments},
     parser::{COMMANDS, FileKind, parse_lines},
 };
@@ -75,6 +75,9 @@ pub fn analyze(kind: FileKind, source: &str) -> (Vec<Span<'_>>, Vec<CommandError
     }
     spans.sort_by_key(|span| span.start);
     let parsed = parse_lines(kind, &mut lines);
+    if kind == FileKind::Function {
+        return (spans, functions::check_document(&parsed));
+    }
     let mut diagnostics = check_commands(&parsed);
     diagnostics.extend(parsed.errors.into_iter().map(|e| CommandError {
         code: e.code,

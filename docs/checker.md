@@ -50,3 +50,37 @@ the catalog and literal checks and stops at the first error in
 forms still run separately. For example, a missing `vs` before the x argument
 of `plot` is a positional mismatch in static checking. M2 execution reports
 E5011 for the unsupported form. Static checking never reports E5011.
+
+## Pure functions
+
+Parse each `.figf` file with `FileKind::Function`. Pass the complete set to
+[`figlab_lang::functions::check_functions`](../crates/figlab-lang/src/functions.rs)
+in a stable file order. The checker collects signatures before checking calls.
+A function can call another one later in the file or in a different file.
+
+- A successful check returns a replacement [help catalog](catalog.md).
+  The host can install it in one step. On failure, keep the old catalog.
+  The error result has one list per file in the order supplied. Each list
+  includes parser diagnostics and follows physical source order.
+- The catalog checks each signature and its adjacent documentation.
+  A legal function name is available to later checks even when its
+  comments or arguments contain errors. The checker reports each duplicate
+  and still visits all bodies that the parser kept.
+- A value reference in a body must name one of its inputs or parameters.
+  E3012 points at the first component of any other reference, including
+  a path such as `root.scan`. The message names the full path.
+  Function calls use a separate lookup.
+  For example, the two names in `fn total(sum) = sum(sum)` refer to a
+  built-in function and its caller's input.
+- E3001 points at an unknown function name. E4010 points at a call to
+  a user function with a named argument or a wrong number of arguments.
+  Count the inputs and parameters together.
+- The checker follows calls in source order. E3011 points at a call that
+  returns to a function on the active path, including a direct self-call.
+
+When the language worker inspects one function file, it checks local calls
+and defers a missing function only if another file could define it.
+A command or fit model used as a function gives E3001 in both modes.
+The worker still checks every expression inside the arguments. Checking built-in argument types
+and counts, inferring expression types and running functions remain separate
+work.
