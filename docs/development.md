@@ -30,6 +30,8 @@ figlab/
 ├── docs/
 │   ├── draft.md           requirements
 │   ├── spec.md            specification
+│   ├── draw-data.md       versioned format shared by Rust and TypeScript
+│   ├── fonts.md           bundled font source, preparation and checksums
 │   ├── language.md        command language definition
 │   ├── development.md     this document
 │   ├── roadmap.md         order of work up to the MVP
@@ -43,7 +45,7 @@ figlab/
 │   ├── figlab-lang/       lexing, parsing, checking, canonical formatting (reads spec/commands.json at build time)
 │   ├── figlab-io/         CSV detection and import, .npy, project storage format
 │   ├── figlab-graph/      graph model and graph operations: check, apply, inverse (ADR 0016)
-│   ├── figlab-draw/       draw data types, shared by render and export (no font libraries)
+│   ├── figlab-draw/       draw data types and encoder, shared by render and export (no font libraries)
 │   ├── figlab-render/     layout, text measurement, building the draw data, SVG export (spec.md 9.1)
 │   ├── figlab-export-pdf/ PDF export from the draw data and the font bytes
 │   ├── figlab-export-png/ PNG export: rasterizing and PNG encoding
@@ -52,6 +54,7 @@ figlab/
 │   └── figlab-cli/        the `figlab` command (links all of the above into one native binary)
 ├── web/                   TypeScript + Vite (UI, screen drawing, file I/O)
 │   ├── src/
+│   ├── public/fonts/      Arimo Regular and its license
 │   └── e2e/               Playwright tests
 ├── tests/
 │   ├── lang/              language conformance tests (.figc and expected results)
@@ -71,7 +74,11 @@ figlab/
 ├── eslint.config.js       lint settings for web/
 ├── mise.toml              pinned tool versions and task definitions (Section 3)
 ├── mise-tasks/            longer tasks as scripts (3.2)
-├── tools/                 helper files for developers: the checks of spec/ (check:lang) and of npm licenses (6.6), and the jj repository config template (4.1)
+├── tools/
+│   ├── check-font-features.sh   native and wasm font dependencies (ADR 0010)
+│   ├── check-spec.mjs           checks of spec/ and test fixtures (check:lang)
+│   ├── check-npm-licenses.mjs   npm license check (6.6)
+│   └── jj-repo-config.toml      jj repository config template (4.1)
 └── .gitignore             ignores local/ (personal, untracked files) and mise.local.toml
 ```
 
@@ -86,7 +93,8 @@ figlab/
   | export-pdf | the first time the user exports PDF | `figlab-wasm-export-pdf` | `figlab-export-pdf`, `figlab-draw` |
   | export-png | the first time the user exports PNG | `figlab-wasm-export-png` | `figlab-export-png`, `figlab-draw` |
 
-  - The draw data types are in `figlab-draw`, which has no font libraries. So the export modules do not link the shaping libraries.
+  - The [draw data types](draw-data.md) are in `figlab-draw`, which has no font libraries. So the export modules do not link the shaping libraries.
+  - `figlab-render` pins harfrust and skrifa. `mise run check:rust` checks the resolved features on native and wasm. Both libraries and read-fonts must use only `libm` (ADR 0010).
   - Today there is one placeholder package, `figlab-wasm`. The boundary packages replace it when the wasm build is added (roadmap.md M2). Each crate and package is added when it is first needed.
 - The JSON files in `spec/` are read by the parser, completion, help, and the web reference. Changing them updates everything.
 
@@ -157,6 +165,7 @@ depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web
 [tasks."check:rust"]
 run = [
   "cargo fmt --all --check",
+  "bash tools/check-font-features.sh",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo test --workspace --locked",
   "cargo check -p 'figlab-wasm*' --target wasm32-unknown-unknown --locked",   # every boundary package (Section 2)
@@ -489,7 +498,7 @@ Dependencies and bundled files:
 - GPL, LGPL, AGPL, and other copyleft licenses are not allowed. Adding another license to the list needs a reason, written as a comment in `deny.toml`.
 - Rust: `deny.toml` holds the allow list. `cargo deny check licenses bans sources` runs in `mise run check` and in CI (5.2).
 - npm: `tools/check-npm-licenses.mjs` checks `pnpm licenses list --json` in `check:deps`. Packages that ship in the app (`dependencies`) must use a license on the list. Packages used only to build and test (`devDependencies`) never ship, so a few more licenses are allowed for them. The script lists them, each with a reason (for example MPL-2.0, used by a build tool).
-- Bundled fonts (spec.md 9.2) are shipped with their own license files.
+- Bundled fonts (spec.md 9.2) are shipped with their own license files. [Font preparation](fonts.md) gives the source and checksums for Arimo Regular.
 - Code copied from other projects must use an allowed license. A comment at the copied code names the source and the license.
 
 Third-party notices:

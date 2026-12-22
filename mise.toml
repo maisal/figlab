@@ -21,6 +21,7 @@ description = "Rust format check, clippy, tests, and a wasm build check"
 # The pattern 'figlab-wasm*' matches every boundary package of the wasm modules (docs/development.md Section 2).
 run = [
     "cargo fmt --all --check",
+    "bash tools/check-font-features.sh",
     "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "cargo test --workspace --locked",
     "cargo check -p 'figlab-wasm*' --target wasm32-unknown-unknown --locked",

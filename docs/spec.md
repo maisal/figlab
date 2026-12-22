@@ -618,7 +618,7 @@ Graph model → layout (in pt) → draw data (a list of lines, markers, text, an
 - The draw data also contains hit-test information (where each element is on screen), used for tooltips and for selecting elements (12.3).
 - The compute worker copies decimated points out of its wasm memory into an ArrayBuffer and transfers it to the main thread. The render module copies them into its own wasm memory. TypeScript reads the draw data from the render module's memory without copying, because both are on the main thread. The main thread cannot read the compute worker's memory (ADR 0012).
 - Reading without copying is only for the screen. The export modules for PDF and PNG get a copy of the draw data and the font bytes (ADR 0013).
-- The draw data format is versioned and documented as the contract between Rust and TypeScript.
+- The versioned [draw data format](draw-data.md) is the contract between Rust and TypeScript.
 
 The screen has three layers:
 
@@ -634,6 +634,7 @@ The screen has three layers:
   - [Proposal] Bundle freely redistributable fonts with the app, such as Arimo (metric-compatible with Arial/Helvetica, from the Liberation Sans family) and Tinos (metric-compatible with Times). Both use the SIL Open Font License 1.1, and their license files are shipped with them
   - Bundle a fallback font for symbols that the main font does not have (for example, Arimo has no "∝"): Noto Sans Math (SIL Open Font License 1.1, ADR 0010). A glyph missing from the chosen font is taken from the fallback font. It is shipped as a subset of its symbol blocks and loaded the first time a label needs it. The Service Worker precaches it, so it is also there offline (ADR 0013). A label laid out before the font arrives must be laid out again. How this is done is decided in M5 (roadmap.md). [To confirm] The build-time subsetting tool (it must keep the cmap, OS/2, GSUB, GPOS, and GDEF tables) and the list of Unicode blocks in the subset
   - The user loads font files they have. [To confirm] Also consider using installed fonts through Chrome's Local Font Access API
+- M2 ships [Arimo Regular](fonts.md) for plain labels and numeric ticks. Text notation and the fallback font come in M5.
 - Bundled fonts are stored without TrueType hinting. figlab draws glyph outlines and does not use hinting. Without it, Arimo Regular is 36% smaller (ADR 0013).
 - Bundled fonts are static fonts, not variable fonts. So PDF export does not need subsetter's `variable-fonts` feature (ADR 0010).
 - Only the glyphs used are embedded in PDF (subsetting).
