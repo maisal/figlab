@@ -1,5 +1,7 @@
 //! Browser entry point for the compute worker (spec.md Section 4).
 
+mod overrides;
+
 use wasm_bindgen::prelude::*;
 
 use figlab_core::{
@@ -10,7 +12,7 @@ use figlab_core::{
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
 use figlab_io::{
     ImportError, column_names,
-    detect::{ColumnData, NumericStream, Table, detect_table},
+    detect::{ColumnData, NumericStream, Overrides, Table, detect_table_with},
 };
 use figlab_runner::{
     error_summary,
@@ -57,13 +59,30 @@ impl CsvInput {
 
     /// Consume the file, keeping the arrays only in this worker.
     pub fn finish(self, file: &str, modified_ms: i64) -> Result<Samples, JsError> {
-        let table = detect_table(&self.0, file).map_err(|err| match err {
+        self.import(file, modified_ms, Overrides::default())
+    }
+
+    /// Re-read a file with optional text-table settings from the import panel.
+    pub fn finish_with(
+        self,
+        file: &str,
+        modified_ms: i64,
+        options_json: &str,
+    ) -> Result<Samples, JsError> {
+        let options = overrides::parse(options_json).map_err(|reason| file_error(file, reason))?;
+        self.import(file, modified_ms, options)
+    }
+}
+
+impl CsvInput {
+    fn import(self, file: &str, modified_ms: i64, options: Overrides) -> Result<Samples, JsError> {
+        let table = detect_table_with(&self.0, file, &options).map_err(|err| match err {
             ImportError::File { reason, .. } => file_error(file, reason),
             ImportError::Name(e) => name_error(e),
         })?;
         let input_size = self.0.len();
         drop(self);
-        Samples::from_table(table, input_size, file, modified_ms)
+        Samples::from_table(table, input_size, file, modified_ms, options)
     }
 }
 
@@ -94,7 +113,9 @@ impl CsvStream {
     pub fn finish(self, file: &str, modified_ms: i64) -> Result<Option<Samples>, JsError> {
         self.reader
             .finish()
-            .map(|table| Samples::from_table(table, self.size, file, modified_ms))
+            .map(|table| {
+                Samples::from_table(table, self.size, file, modified_ms, Overrides::default())
+            })
             .transpose()
     }
 }
@@ -105,25 +126,34 @@ impl Samples {
         input_size: usize,
         file: &str,
         modified_ms: i64,
+        options: Overrides,
     ) -> Result<Self, JsError> {
-        if !fits_worker(&table, input_size, file.len()) {
+        let repeated = file.len().saturating_add(overrides::note_size(&options));
+        if !fits_worker(&table, input_size, repeated) {
             return Err(file_error(
                 file,
                 "column summaries exceed the memory budget",
             ));
         }
         let preamble: Arc<[String]> = table.metadata.into();
-        let labels = table
-            .columns
-            .iter()
-            .map(|c| c.label.as_deref())
-            .collect::<Vec<_>>();
-        let names = column_names(&labels).map_err(name_error)?;
+        let names = if let Some(names) = options.names {
+            names
+        } else {
+            let labels = table
+                .columns
+                .iter()
+                .map(|c| c.label.as_deref())
+                .collect::<Vec<_>>();
+            column_names(&labels).map_err(name_error)?
+        };
         let s = table.settings;
-        let settings = json!({
+        let mut settings = json!({
             "encoding": s.encoding.as_str(), "bom": s.bom, "sep": s.sep.as_str(),
             "decimal": s.decimal.as_str(), "skip": s.skip, "header": s.header, "comment": s.comment,
         });
+        if let Some(markers) = options.missing {
+            settings["missing"] = json!(markers);
+        }
         let mut store = Store::default();
         let mut text = BTreeMap::new();
         let mut origins = BTreeMap::new();
@@ -198,7 +228,7 @@ impl Samples {
 // Decimal GB, as in spec.md 13. Include typed cells, decoded text and
 // the additional cost of building the browser summary. Allow 4 KiB for
 // each name, store entry, note and JSON objects, plus escaped strings.
-fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, file_len: usize) -> bool {
+fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) -> bool {
     let mut cost = bytes
         .saturating_mul(4)
         .saturating_add(table.metadata.len().saturating_mul(24));
@@ -211,7 +241,7 @@ fn fits_worker(table: &figlab_io::detect::Table, bytes: usize, file_len: usize) 
         cost = cost
             .saturating_add(4096)
             .saturating_add(table.rows.saturating_mul(24))
-            .saturating_add(file_len.saturating_mul(12))
+            .saturating_add(repeated.saturating_mul(12))
             .saturating_add(text.saturating_mul(32));
         if cost > 2_000_000_000 {
             return false;
@@ -392,8 +422,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn apply_panel_choices_and_report_the_result() {
+        let bytes = b"// comment\nmetadata\na;a\n1,5;none\n2,5;5\n";
+        let input = CsvInput(bytes.to_vec());
+        let samples = input
+            .finish_with(
+                "demo",
+                42,
+                r#"{
+            "sep":"semicolon", "encoding":"utf8", "header":1, "skip":1,
+            "decimal":"comma", "comment":"//", "missing":["none"], "names":["x","y"]
+        }"#,
+            )
+            .unwrap();
+        let summary: serde_json::Value = serde_json::from_str(&samples.summary()).unwrap();
+        assert_eq!(
+            summary["settings"],
+            json!({
+                "sep":"semicolon", "encoding":"utf8", "bom":false, "header":1,
+                "skip":1, "decimal":"comma", "comment":"//", "missing":["none"]
+            })
+        );
+        assert_eq!(summary["columns"][0]["name"], "x");
+        assert_eq!(summary["columns"][0]["label"], "a");
+        assert_eq!(summary["columns"][0]["min"], 1.5);
+        assert_eq!(summary["columns"][1]["missing"], 1);
+    }
+
+    #[test]
     fn reject_expansion_before_building_column_summaries() {
-        let mut table = detect_table(b"x,y\n1,2\n", "a").unwrap();
+        let mut table = figlab_io::detect::detect_table(b"x,y\n1,2\n", "a").unwrap();
         table.rows = 10_000_000;
         assert!(fits_worker(&table, 100_000_000, 20));
         assert!(!fits_worker(&table, 1, usize::MAX));

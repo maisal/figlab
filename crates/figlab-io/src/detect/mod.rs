@@ -9,8 +9,9 @@ mod values;
 
 use crate::ImportError;
 use layout::{decode, fields, find_table};
+use std::collections::BTreeSet;
 pub use stream::NumericStream;
-use values::{Kind, Votes};
+use values::{Format, Kind, Votes};
 
 /// Text encoding found by the decoder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +76,29 @@ impl Decimal {
     }
 }
 
-/// Settings detected for one table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Optional import choices. The reader detects every omitted setting.
+#[derive(Debug, Default)]
+pub struct Overrides {
+    /// The source encoding, checked without replacement characters.
+    pub encoding: Option<Encoding>,
+    /// Field separator.
+    pub sep: Option<Separator>,
+    /// Decimal separator.
+    pub decimal: Option<Decimal>,
+    /// Exact number of non-comment lines before the table.
+    pub skip: Option<usize>,
+    /// Zero, one or two rows of column labels and units.
+    pub header: Option<u8>,
+    /// A single prefix. An empty string disables comment removal.
+    pub comment: Option<String>,
+    /// Replaces the default markers. Empty fields are always missing.
+    pub missing: Option<BTreeSet<String>>,
+    /// One local name per column. The original labels stay in the table.
+    pub names: Option<Vec<String>>,
+}
+
+/// Settings detected or supplied for one table.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Source encoding.
     pub encoding: Encoding,
@@ -88,8 +110,8 @@ pub struct Settings {
     pub decimal: Decimal,
     /// Number of metadata lines, excluding comments.
     pub skip: usize,
-    /// First comment prefix seen, if any.
-    pub comment: Option<char>,
+    /// Supplied prefix or the first automatic prefix seen.
+    pub comment: Option<String>,
     /// Number of rows before the data, from zero to two.
     pub header: u8,
 }
@@ -135,10 +157,28 @@ pub struct Table {
 /// UTF-8 input is borrowed while detecting the layout and column types.
 /// Only the final typed columns are kept after the call.
 pub fn detect_table(input: &[u8], file: &str) -> Result<Table, ImportError> {
-    parse(input).map_err(|reason| ImportError::File {
+    detect_table_with(input, file, &Overrides::default())
+}
+
+/// Read the complete table with optional overrides. The caller uses
+/// `options.names` in place of inferred names after successful validation.
+pub fn detect_table_with(
+    input: &[u8],
+    file: &str,
+    options: &Overrides,
+) -> Result<Table, ImportError> {
+    let invalid = |reason| ImportError::File {
         file: file.to_owned(),
         reason,
-    })
+    };
+    let table = parse(input, options).map_err(invalid)?;
+    if let Some(names) = &options.names {
+        if names.len() != table.columns.len() {
+            return Err(invalid("expected one name per column".into()));
+        }
+        crate::names::check_names(names).map_err(ImportError::Name)?;
+    }
+    Ok(table)
 }
 
 const BUDGET: usize = 2_000_000_000;
@@ -170,10 +210,22 @@ fn reserved<T>(count: usize) -> Result<Vec<T>, &'static str> {
     Ok(values)
 }
 
-fn parse(input: &[u8]) -> Result<Table, String> {
-    let (text, encoding, bom) = decode(input)?;
+fn parse(input: &[u8], options: &Overrides) -> Result<Table, String> {
+    if options.header.is_some_and(|n| n > 2) {
+        return Err("header must be 0, 1 or 2".into());
+    }
+    if options.sep == Some(Separator::Comma) && options.decimal == Some(Decimal::Comma) {
+        return Err("a comma cannot separate both fields and decimals".into());
+    }
+    let (text, encoding, bom) = decode(input, options.encoding)?;
     check_size(input.len(), text.len(), 0, 0, 0)?;
-    let layout = find_table(&text)?;
+    let layout = find_table(&text, options)?;
+    if options
+        .header
+        .is_some_and(|n| usize::from(n) >= layout.height)
+    {
+        return Err("expected data after the header".into());
+    }
     check_size(
         input.len(),
         text.len(),
@@ -183,18 +235,20 @@ fn parse(input: &[u8]) -> Result<Table, String> {
     )?;
     let sep = layout.sep;
     let decimal = layout.decimal;
-    let mut lines = layout::lines(&text);
+    let format = Format { decimal, options };
+    let mut lines = layout::lines(&text, options.comment.as_deref());
     let mut metadata = reserved(layout.skip)?;
     metadata.extend(lines.by_ref().take(layout.skip).map(str::to_owned));
     let table = lines.filter(|line| !sep.blank(line));
 
-    // Leave the two possible header rows out of the vote. They only
-    // supply a type if the table has no third row.
+    // With an explicit header all remaining rows vote. Otherwise leave
+    // the first two rows out and use the last row for short tables.
+    let front_rows = usize::from(options.header.unwrap_or(2));
     let mut front = Vec::new();
     let mut votes = reserved(layout.width)?;
     votes.resize_with(layout.width, Votes::default);
     for (row, line) in table.clone().enumerate() {
-        if row < 2 {
+        if row < front_rows {
             let mut header = reserved(layout.width)?;
             for field in fields(line, sep) {
                 header.push(field?);
@@ -202,26 +256,28 @@ fn parse(input: &[u8]) -> Result<Table, String> {
             front.push(header);
         } else {
             for (vote, field) in votes.iter_mut().zip(fields(line, sep)) {
-                vote.add(&field?, decimal);
+                vote.add(&field?, format);
             }
         }
     }
-    if layout.height <= 2 {
+    if options.header.is_none() && layout.height <= 2 {
         for (vote, field) in votes.iter_mut().zip(front.last().unwrap()) {
-            vote.add(field, decimal);
+            vote.add(field, format);
         }
     }
     let mut kinds = reserved(layout.width)?;
     kinds.extend(votes.into_iter().map(Votes::kind));
-    let header = front
-        .iter()
-        .take(layout.height - 1)
-        .take_while(|row| {
-            row.iter()
-                .zip(&kinds)
-                .any(|(field, kind)| !kind.accepts(field, decimal))
-        })
-        .count();
+    let header = options.header.map(usize::from).unwrap_or_else(|| {
+        front
+            .iter()
+            .take(layout.height - 1)
+            .take_while(|row| {
+                row.iter()
+                    .zip(&kinds)
+                    .any(|(field, kind)| !kind.accepts(field, format))
+            })
+            .count()
+    });
     let rows = layout.height - header;
     let mut columns = reserved(layout.width)?;
     for (index, kind) in kinds.into_iter().enumerate() {
@@ -238,7 +294,7 @@ fn parse(input: &[u8]) -> Result<Table, String> {
     }
     for (row, line) in table.skip(header).enumerate() {
         for (index, field) in fields(line, sep).enumerate() {
-            columns[index].push(field?, decimal).map_err(|kind| {
+            columns[index].push(field?, format).map_err(|kind| {
                 format!(
                     "invalid {kind} in data row {}, column {}",
                     row + 1,

@@ -1,3 +1,4 @@
+import { maxFileSize } from "./messages";
 import init, { CsvInput, CsvStream, type Samples } from "../wasm/compute.js";
 import {
   initialSelection,
@@ -6,7 +7,13 @@ import {
   type Column,
 } from "./selection";
 import type { GraphOperation } from "./graph";
-import type { Applied, MainMessage, Request, WorkerMessage } from "./messages";
+import type {
+  Overrides,
+  Applied,
+  MainMessage,
+  Request,
+  WorkerMessage,
+} from "./messages";
 
 // Start the download with the worker. Report a load failure on the first drop.
 const startup = init().catch(
@@ -58,19 +65,19 @@ async function incremental(file: File) {
   return reader;
 }
 
-async function read(file: File, preview = false) {
+const SAMPLE = 256 * 1024;
+
+async function read(file: File, preview = false, overrides?: Overrides) {
   const module = await startup;
   if (module instanceof Error) throw module;
   const { memory } = module;
   let input: CsvInput | undefined;
   try {
-    if (file.size > 500_000_000)
+    if (file.size > maxFileSize)
       throw new Error("table exceeds the import memory budget");
-    if (preview) {
+    if (preview && file.size > SAMPLE) {
       // Never guess at the encoding of a partial line or split character.
-      const first = new Uint8Array(
-        await file.slice(0, 256 * 1024).arrayBuffer(),
-      );
+      const first = new Uint8Array(await file.slice(0, SAMPLE).arrayBuffer());
       checkCancelled();
       const end = first.lastIndexOf(10) + 1;
       if (!end) throw new Error("No complete rows in the preview");
@@ -79,7 +86,7 @@ async function read(file: File, preview = false) {
         first.subarray(0, end),
       );
     } else {
-      if (file.size > CHUNK) {
+      if (!overrides && file.size > CHUNK) {
         const reader = await incremental(file);
         const result = reader?.finish(file.name, BigInt(file.lastModified));
         if (result) return result;
@@ -108,6 +115,12 @@ async function read(file: File, preview = false) {
     });
   }
   // finish consumes the allocation even if the parser rejects the file.
+  if (overrides)
+    return input.finish_with(
+      file.name,
+      BigInt(file.lastModified),
+      JSON.stringify(overrides),
+    );
   return input.finish(file.name, BigInt(file.lastModified));
 }
 
@@ -213,9 +226,32 @@ async function plot(
 
 async function run(request: Request) {
   const { id } = request;
+  if (request.kind === "inspect") {
+    const samples = await read(request.file, true, request.overrides);
+    try {
+      const table = describe(samples, request.file.name);
+      const columns = table.columns.slice(0, 8);
+      const names = columns.map((column) => column.name);
+      const rows = Math.min(columns[0]?.count ?? 0, 5);
+      const { buffer } = samples.cells(JSON.stringify(names), 0, rows);
+      if (!(buffer instanceof ArrayBuffer))
+        throw new Error("Expected a transferable buffer");
+      send({
+        kind: "inspected",
+        id,
+        summary: table.summary,
+        columns,
+        partial: request.file.size > SAMPLE,
+        cells: buffer,
+      });
+    } finally {
+      samples.free();
+    }
+    return;
+  }
   if (request.kind === "open" || request.kind === "preview") {
     const preview = request.kind === "preview";
-    const samples = await read(request.file, preview);
+    const samples = await read(request.file, preview, request.overrides);
     try {
       const next = describe(samples, request.file.name);
       await plot(id, next, initialSelection(next.columns), preview);

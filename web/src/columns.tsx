@@ -5,6 +5,7 @@ import "./columns.css";
 type ColumnPanelProps = {
   columns: readonly Column[];
   summary: string;
+  onEdit?: () => void;
   selection: Selection | null;
   onSelect: (next: Selection) => void;
   disabled?: boolean;
@@ -43,6 +44,7 @@ function ColumnInfo({ column, color }: { column: Column; color?: string }) {
 export function ColumnPanel({
   columns,
   summary,
+  onEdit,
   selection,
   onSelect,
   disabled = false,
@@ -80,6 +82,16 @@ export function ColumnPanel({
         Columns <span>{columns.length}</span>
       </h2>
       <p>{summary}</p>
+      {onEdit && (
+        <button
+          class="edit-settings"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          onClick={onEdit}
+        >
+          Edit import settings
+        </button>
+      )}
       {selection ? (
         <div
           class="column-list"

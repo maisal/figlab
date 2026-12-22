@@ -1,6 +1,26 @@
 import type { GraphOperation, Trace } from "./graph";
 import type { Column, Selection } from "./selection";
 
+export const maxFileSize = 500_000_000;
+
+export type Overrides = {
+  encoding?: "utf8" | "shift_jis";
+  sep?: "comma" | "whitespace" | "semicolon" | "tab";
+  skip?: number;
+  header?: number;
+  decimal?: "point" | "comma";
+  comment?: string;
+  missing?: string[];
+  names?: string[];
+};
+
+export type ImportSample = {
+  summary: string;
+  columns: Column[];
+  partial: boolean;
+  cells: ArrayBuffer;
+};
+
 export type PlotInfo = {
   columns: Column[];
   selection: Selection;
@@ -21,9 +41,10 @@ export type Target =
   { kind: "screen"; columns: number } | { kind: "svg"; widthPt: number };
 
 export type Request =
-  | { kind: "open"; id: number; file: File }
   | { kind: "cells"; id: number; range: TableRange }
-  | { kind: "preview"; id: number; file: File }
+  | { kind: "open"; id: number; file: File; overrides?: Overrides }
+  | { kind: "preview"; id: number; file: File; overrides?: Overrides }
+  | { kind: "inspect"; id: number; file: File; overrides: Overrides }
   | { kind: "select"; id: number; selection: Selection }
   | {
       kind: "points";
@@ -42,6 +63,7 @@ export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
   | { kind: "apply"; id: number; step: number; operation: GraphOperation }
+  | ({ kind: "inspected"; id: number } & ImportSample)
   | { kind: "opened"; id: number; info: PlotInfo }
   | ({ kind: "cells"; id: number } & Cells)
   | ({ kind: "points"; id: number } & Lines)

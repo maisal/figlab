@@ -28,3 +28,5 @@ For files over 1 MiB, the test observes a preview on the canvas before the
 worker starts the full read. It then checks that a malformed last row
 leaves the previous SVG unchanged. Run `node tools/check-worker.mjs` after
 the production build to check cancellation and the general reader fallback.
+
+The import dialog test corrects a missing marker and column names in a rejected file. It checks a failed reimport and a cancelled edit against the previous SVG. It also sets every option on a narrow screen, reopens the dialog and checks the comment and missing value switches.

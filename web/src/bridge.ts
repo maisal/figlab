@@ -2,6 +2,8 @@ import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import type { Graph } from "./graph";
 import type { Selection } from "./selection";
 import type {
+  Overrides,
+  ImportSample,
   Applied,
   Request,
   Target,
@@ -14,13 +16,21 @@ import type {
 
 export type Plot = PlotInfo & { graph: Graph };
 export type TableCells = (string | number | null)[][];
+export type Sample = Omit<ImportSample, "cells"> & { cells: TableCells };
+
 export type ImportOptions = {
   signal: AbortSignal;
   preview: (view: DataView, rows: number) => void;
 };
 export interface PlotBridge {
   /** Replace the current plot only after all graph operations succeed. */
-  open(file: File, options?: ImportOptions): Promise<Plot>;
+  open(
+    file: File,
+    options?: ImportOptions,
+    overrides?: Overrides,
+  ): Promise<Plot>;
+  /** Read the beginning of a file without touching the current graph or samples. */
+  inspect(file: File, overrides: Overrides): Promise<Sample>;
   /** Plot different columns from the same in-memory table. */
   select(selection: Selection): Promise<Plot>;
   /** Read a small window in source column order. */
@@ -89,62 +99,69 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     const cancel = () => {
       worker.postMessage({ kind: "cancel", id: message.id });
     };
-    return new Promise<Plot | Lines | Cells>((resolve, reject) => {
-      options?.signal.throwIfAborted();
-      options?.signal.addEventListener("abort", cancel, { once: true });
-      pending = reject;
-      // A fresh graph model belongs to this drop until the worker commits.
-      let model = "[]";
-      worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
-        if (data.id !== message.id || closed) return;
-        if (data.kind === "apply") {
-          const reply: Applied = {
-            kind: "applied",
-            id: data.id,
-            step: data.step,
-          };
-          try {
-            model = apply_operation(model, JSON.stringify(data.operation));
-          } catch (error) {
-            reply.error =
-              error instanceof Error ? error.message : String(error);
+    return new Promise<Plot | Lines | Cells | ImportSample>(
+      (resolve, reject) => {
+        options?.signal.throwIfAborted();
+        options?.signal.addEventListener("abort", cancel, { once: true });
+        pending = reject;
+        // A fresh graph model belongs to this drop until the worker commits.
+        let model = "[]";
+        worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
+          if (data.id !== message.id || closed) return;
+          if (data.kind === "apply") {
+            const reply: Applied = {
+              kind: "applied",
+              id: data.id,
+              step: data.step,
+            };
+            try {
+              model = apply_operation(model, JSON.stringify(data.operation));
+            } catch (error) {
+              reply.error =
+                error instanceof Error ? error.message : String(error);
+            }
+            worker.postMessage(reply);
+            return;
           }
-          worker.postMessage(reply);
-          return;
-        }
-        pending = undefined;
-        worker.onmessage = null;
-        if (data.kind === "preview") {
-          try {
-            const [draft] = JSON.parse(model) as Graph[];
-            if (!draft) throw new Error("Missing preview graph");
-            const address = renderer.draw_lines(
-              JSON.stringify(draft),
-              new Float64Array(data.points),
-              new Uint32Array(data.counts),
-            );
-            const length = renderer.draw_len();
-            if (!options?.signal.aborted)
-              options?.preview(
-                new DataView(memory.buffer, address, length),
-                data.rows,
+          pending = undefined;
+          worker.onmessage = null;
+          if (data.kind === "preview") {
+            try {
+              const [draft] = JSON.parse(model) as Graph[];
+              if (!draft) throw new Error("Missing preview graph");
+              const address = renderer.draw_lines(
+                JSON.stringify(draft),
+                new Float64Array(data.points),
+                new Uint32Array(data.counts),
               );
+              const length = renderer.draw_len();
+              if (!options?.signal.aborted)
+                options?.preview(
+                  new DataView(memory.buffer, address, length),
+                  data.rows,
+                );
+              resolve(data);
+            } catch (error) {
+              reject(
+                error instanceof Error ? error : new Error("Preview failed"),
+              );
+            }
+          } else if (data.kind === "failed") reject(new Error(data.error));
+          else if (
+            data.kind === "points" ||
+            data.kind === "cells" ||
+            data.kind === "inspected"
+          )
             resolve(data);
-          } catch (error) {
-            reject(
-              error instanceof Error ? error : new Error("Preview failed"),
-            );
+          else {
+            const [next] = JSON.parse(model) as Graph[];
+            if (next) resolve({ graph: next, ...data.info });
+            else reject(new Error("Missing graph"));
           }
-        } else if (data.kind === "failed") reject(new Error(data.error));
-        else if (data.kind === "points" || data.kind === "cells") resolve(data);
-        else {
-          const [next] = JSON.parse(model) as Graph[];
-          if (next) resolve({ graph: next, ...data.info });
-          else reject(new Error("Missing graph"));
-        }
-      };
-      worker.postMessage(message);
-    }).finally(() => options?.signal.removeEventListener("abort", cancel));
+        };
+        worker.postMessage(message);
+      },
+    ).finally(() => options?.signal.removeEventListener("abort", cancel));
   }
 
   async function selectLines(target: Target) {
@@ -174,7 +191,12 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       ) {
         try {
           await request(
-            { kind: "preview", file: message.file, id: ++counter },
+            {
+              kind: "preview",
+              file: message.file,
+              id: ++counter,
+              overrides: message.overrides,
+            },
             options,
           );
         } catch {
@@ -191,8 +213,23 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   return {
-    open(file, options) {
-      return update({ kind: "open", id: ++counter, file }, options);
+    open(file, options, overrides) {
+      return update({ kind: "open", id: ++counter, file, overrides }, options);
+    },
+    inspect(file, overrides) {
+      return schedule(async () => {
+        const data = await request({
+          kind: "inspect",
+          id: ++counter,
+          file,
+          overrides,
+        });
+        if (!("partial" in data)) throw new Error("Missing import sample");
+        return {
+          ...data,
+          cells: JSON.parse(new TextDecoder().decode(data.cells)) as TableCells,
+        };
+      });
     },
     select(selection) {
       return update({ kind: "select", id: ++counter, selection });

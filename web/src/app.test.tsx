@@ -32,8 +32,9 @@ it("reports drops while busy and releases a connection made after unmount", asyn
     render(null, root);
   });
   finish({
-    cells: vi.fn(),
     open,
+    cells: vi.fn(),
+    inspect: vi.fn(),
     select: vi.fn(),
     dispose,
     draw: vi.fn(),
@@ -49,32 +50,39 @@ it("shows a rejected file and allows another selection", async () => {
   const open = vi
     .fn()
     .mockRejectedValueOnce(new Error("Bad header"))
-    .mockRejectedValueOnce(new Error("Missing column"));
+    .mockRejectedValueOnce(new Error("Missing column"))
+    .mockRejectedValueOnce(new Error("Over budget"));
   const dispose = vi.fn();
   const connect = vi.fn().mockResolvedValue({ open, dispose });
   render(<App connect={connect} />, root);
   expect(root.textContent).toContain("Choose file");
   expect(connect).not.toHaveBeenCalled();
 
-  for (const message of ["Bad header", "Missing column"]) {
+  for (const message of ["Bad header", "Missing column", "Over budget"]) {
+    const file = new File(["x"], "bad.csv");
+    const oversized = message === "Over budget";
+    if (oversized) Object.defineProperty(file, "size", { value: 500_000_001 });
     const input = root.querySelector("input");
     if (!input) throw new Error("Missing CSV picker");
     Object.defineProperty(input, "files", {
       configurable: true,
-      value: [new File(["x"], "bad.csv")],
+      value: [file],
     });
     await act(async () => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
       await Promise.resolve();
     });
     expect(root.textContent).toContain(message);
+    expect(root.textContent.includes("Edit settings for bad.csv")).toBe(
+      !oversized,
+    );
     const choose = [...root.querySelectorAll("button")].find(
       (button) => button.textContent === "Choose file",
     );
     expect(choose?.disabled).toBe(false);
   }
   expect(connect).toHaveBeenCalledTimes(1);
-  expect(open).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenCalledTimes(3);
   render(null, root);
   expect(dispose).toHaveBeenCalledOnce();
 });
