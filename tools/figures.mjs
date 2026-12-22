@@ -42,7 +42,7 @@ async function loadWasm() {
     const samples = input.finish(file, 0n);
     try {
       const [horizontal, vertical] = JSON.parse(samples.summary()).columns;
-      const created = render.apply_operation("[]", samples.create_graph(horizontal.name, false));
+      const created = render.apply_operation("[]", samples.create_graph(horizontal.name, false, false));
       const [graph] = JSON.parse(render.apply_operation(created, samples.add_trace(horizontal.name, vertical.name, 0)));
       const json = JSON.stringify(graph);
       const [{ x, y }] = graph.traces;

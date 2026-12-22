@@ -22,7 +22,7 @@ export type Graph = {
   id: string;
   size: { plotWidth: Length; plotHeight: Length; margins: "auto" };
   font: { family: "Arimo"; size: Length; tickSize: Length };
-  axes: { bottom: Axis<"bottom">; left: Axis<"left"> };
+  axes: { bottom: Axis<"bottom">; left: Axis<"left">; xTimeOrigin?: number };
   traces: Trace[];
 };
 

@@ -1,7 +1,7 @@
 use figlab_draw::{Figure, GlyphRun, PlotArea, Stroke, StrokeKind};
 use figlab_graph::Graph;
 
-use crate::{RenderError, TextError, TextShaper, axis::Range};
+use crate::{RenderError, TextError, TextShaper, axis::Range, calendar};
 
 const AXIS_WIDTH: f64 = 0.75;
 // The visible 3.5 pt starts at the inner edge of the axis stroke.
@@ -21,7 +21,8 @@ pub fn layout(
     if graph.traces().len() != lines.len() {
         return Err(RenderError::TraceCount);
     }
-    let [x_range, y_range] = Range::xy(lines);
+    let origin = graph.axes.x_time_origin;
+    let [x_range, y_range] = Range::xy(lines, origin.is_some());
     let width = graph.size.plot_width.pt();
     let height = graph.size.plot_height.pt();
     let tick_size = graph.font.tick_size.pt();
@@ -41,7 +42,7 @@ pub fn layout(
         right: width,
         bottom: height,
     };
-    for (offset, mut run) in ticks(y_range, height, tick_size, shaper, true)? {
+    for (offset, mut run) in ticks(y_range, height, tick_size, shaper, true, None)? {
         let y = height - offset;
         strokes.push(tick([0.0, y], [TICK_LENGTH.min(width), y]));
         run.x_pt = -LABEL_GAP - run.width_pt;
@@ -51,7 +52,7 @@ pub fn layout(
     }
     // Leave room for a tick label centered on the lower left corner.
     let row_top = bounds.bottom + LABEL_GAP;
-    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false)? {
+    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false, origin)? {
         strokes.push(tick([x, height], [x, height - TICK_LENGTH.min(height)]));
         run.x_pt = x - run.width_pt / 2.0;
         run.y_pt = row_top + run.ascent_pt;
@@ -63,8 +64,19 @@ pub fn layout(
     // wider than the plot. Move the left title up only to avoid a clash.
     let tick_left = bounds.left;
     let mut left_title_limit = f64::INFINITY;
-    if !graph.axes.bottom.label.is_empty() {
-        let mut run = shaper.shape(&graph.axes.bottom.label, size)?;
+    let mut title = graph.axes.bottom.label.clone();
+    if let Some(origin) = origin
+        && let Some(first) = calendar::day(origin, x_range.min)
+        && calendar::day(origin, x_range.max).as_ref() == Some(&first)
+    {
+        title = if title.is_empty() {
+            first
+        } else {
+            format!("{title} ({first})")
+        };
+    }
+    if !title.is_empty() {
+        let mut run = shaper.shape(&title, size)?;
         run.x_pt = (width - run.width_pt) / 2.0;
         run.y_pt = bounds.bottom + TITLE_GAP + run.ascent_pt;
         if run.x_pt < tick_left {
@@ -151,11 +163,16 @@ fn ticks(
     size: f64,
     shaper: &TextShaper,
     vertical: bool,
+    origin: Option<i64>,
 ) -> Result<Vec<(f64, GlyphRun)>, TextError> {
     let mut candidates = Vec::new();
     let mut anchor = 0;
-    for (fraction, text) in range.ticks() {
-        if fraction == range.fraction(0.0) {
+    let values = match origin {
+        Some(origin) => calendar::ticks(origin, range.min, range.max),
+        None => range.ticks(),
+    };
+    for (fraction, text) in values {
+        if origin.is_none() && fraction == range.fraction(0.0) {
             anchor = candidates.len();
         }
         let run = shaper.shape(&text, size)?;

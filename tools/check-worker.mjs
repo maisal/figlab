@@ -300,7 +300,15 @@ if (!isMainThread) {
     const dated = await bridge.open(new File([await fixture("import/datetime.csv")], "datetime.csv"));
     assert.equal(dated.selection.x, "timestamp");
     assert.equal(dated.columns[0].min, "2026-03-01 00:00:00");
+    assert.equal(dated.graph.axes.xTimeOrigin, Date.UTC(2026, 2, 1) / 1000);
+    const calendar = await bridge.svg();
+    assert.match(calendar, /timestamp \(2026-03-01\)/);
+    assert.match(calendar, /00:00:00/);
+    const elapsed = await bridge.select({ ...dated.selection, elapsed: true });
+    assert.equal(elapsed.graph.axes.xTimeOrigin, undefined);
     assert.match(await bridge.svg(), /elapsed s/);
+    await bridge.select(dated.selection);
+    assert.equal(await bridge.svg(), calendar);
     const [timestamps] = await bridge.cells({row: 1, rows: 1, column: 0, columns: 1});
     assert.deepEqual(timestamps,[Date.UTC(2026,2,1,1)/1000]);
     const spaced = await bridge.open(new File([
@@ -313,7 +321,13 @@ if (!isMainThread) {
     assert.deepEqual(await bridge.cells({ row: 0, rows: 2, column: 0, columns: 1 }), [
       [midnight - 1, midnight],
     ]);
-    assert.match(await bridge.svg(), /elapsed s/);
+    const across = await bridge.svg();
+    assert.match(across, /2024-02-29 23:59:59/);
+    assert.match(across, /2024-03-01 00:00:00/);
+    await bridge.open(new File([
+      "time,signal\n1969-12-31 23:59:59,1\n1970-01-01T00:00:00,2\n"
+    ], "midnight.csv"));
+    assert.equal(await bridge.svg(), (await fixture("figures/m3/midnight.svg")).toString());
     const exact = new File(["step,signal,mode\n0,-0,a\n1,1.2345678901234567,b\n2,inf,c\n3,-inf,\n"], "exact.csv");
     await bridge.open(exact);
     assert.deepEqual(await bridge.cells({row:0, rows:4, column:1, columns:2}), [

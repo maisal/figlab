@@ -90,7 +90,18 @@ try {
     return dark;
   });
   assert.ok(ink > 300, "expected visible axes, labels and a trace");
+  let readBlob = false;
   async function save() {
+    if (readBlob) {
+      await page.getByRole("button", { name: "Save SVG" }).click();
+      const file = await page.waitForFunction(() => window.savedSvg);
+      const { name, text } = await file.jsonValue();
+      await page.evaluate(() => {
+        window.savedSvg = null;
+      });
+      assert.equal(name, "fig1.svg");
+      return Buffer.from(text);
+    }
     const next = page.waitForEvent("download");
     await page.getByRole("button", { name: "Save SVG" }).click();
     const file = await next;
@@ -108,6 +119,21 @@ try {
     first,
   );
   const resized = await save();
+  // Exercise two real downloads. Read subsequent SVGs at the link so a
+  // browser's automatic download limit cannot discard a fast series of saves.
+  await page.evaluate(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return click.call(this);
+      const name = this.download;
+      void fetch(this.href)
+        .then((r) => r.text())
+        .then((text) => {
+          window.savedSvg = { name, text };
+        });
+    };
+  });
+  readBlob = true;
   if (process.env.FIGLAB_RESIZED_OUTPUT)
     await writeFile(process.env.FIGLAB_RESIZED_OUTPUT, resized);
   assert.equal(await page.evaluate(() => window.outlines), first.cached);
@@ -196,7 +222,7 @@ try {
     390,
   );
   assert.equal((await save()).toString().match(/class="trace"/g)?.length, 2);
-  // The table keeps the original values even when the plot uses elapsed seconds.
+  // The time axis and the table use the same calendar, independent of local time.
   await page.setViewportSize({ width: 1200, height: 820 });
   const tableFile = [
     "timestamp,voltage,state,mode,channel,sample",
@@ -217,7 +243,37 @@ try {
   ];
   await drop("table.csv", Buffer.from(tableFile.join("\n")));
   await page.getByRole("heading", { level: 1, name: "table.csv" }).waitFor();
+  const timeMode = page.getByRole("combobox", { name: "X-axis labels" });
+  assert.equal(await timeMode.inputValue(), "calendar");
   const beforeTable = await save();
+  assert.match(beforeTable.toString(), /timestamp \(2026-03-01\)/);
+  assert.match(beforeTable.toString(), /00:00:00/);
+  await page.setViewportSize({ width: 980, height: 790 });
+  assert.deepEqual(await save(), beforeTable);
+  await page.setViewportSize({ width: 1200, height: 820 });
+  if (process.env.FIGLAB_TIME_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FIGLAB_TIME_SCREENSHOT,
+      fullPage: true,
+    });
+  await timeMode.selectOption("elapsed");
+  await page
+    .getByRole("img", { name: "value vs timestamp (elapsed s)" })
+    .waitFor();
+  await series("sample").click();
+  await page
+    .getByRole("img", { name: "voltage vs timestamp (elapsed s)" })
+    .waitFor();
+  assert.equal(await timeMode.inputValue(), "elapsed");
+  assert.match((await save()).toString(), /timestamp \(elapsed s\)/);
+  await axis("sample").click();
+  await timeMode.waitFor({ state: "hidden" });
+  assert.doesNotMatch((await save()).toString(), /2026-03-01|elapsed s/);
+  await axis("timestamp").click();
+  await timeMode.waitFor();
+  assert.equal(await timeMode.inputValue(), "calendar");
+  await series("sample").click();
+  assert.deepEqual(await save(), beforeTable);
   await page.getByRole("button", { name: "Table", exact: true }).click();
   const table = page.getByRole("table", { name: "Imported data" });
   const scroll = page.getByRole("region", { name: "Scroll data" });
@@ -246,6 +302,14 @@ try {
   await page.keyboard.press("Escape");
   await table.waitFor({ state: "hidden" });
   assert.deepEqual(await save(), beforeTable);
+  await drop(
+    "midnight.csv",
+    Buffer.from("stamp,y\n1969-12-31 23:59:59,1\n1970-01-01T00:00:00,2\n"),
+  );
+  await page.getByRole("heading", { name: "midnight.csv" }).waitFor();
+  const midnight = (await save()).toString();
+  assert.match(midnight, /1969-12-31 23:59:59/);
+  assert.match(midnight, /1970-01-01 00:00:00/);
   // Observe the real worker boundary. The prefix must be painted before
   // the full read starts. Keep the bytes inside the test page.
   await page.evaluate(() => {

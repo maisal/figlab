@@ -73,7 +73,7 @@ export function ColumnPanel({
     const y = [...choices.y].filter((series) =>
       series === name ? !plotted.has(series) : plotted.has(series),
     );
-    if (y.length) onSelect({ x: selection.x, y });
+    if (y.length) onSelect({ ...selection, y });
   }
 
   return (
@@ -92,6 +92,27 @@ export function ColumnPanel({
           Edit import settings
         </button>
       )}
+      {selection &&
+        columns.some(
+          (column) => column.name === selection.x && column.type === "datetime",
+        ) && (
+          <label class="time-axis">
+            X-axis labels
+            <select
+              disabled={disabled}
+              value={selection.elapsed ? "elapsed" : "calendar"}
+              onChange={(event) => {
+                onSelect({
+                  ...selection,
+                  elapsed: event.currentTarget.value === "elapsed",
+                });
+              }}
+            >
+              <option value="calendar">Date and time</option>
+              <option value="elapsed">Elapsed seconds</option>
+            </select>
+          </label>
+        )}
       {selection ? (
         <div
           class="column-list"

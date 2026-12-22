@@ -92,6 +92,25 @@ pub struct Axes {
     pub bottom: Axis<Bottom>,
     /// Vertical y axis.
     pub left: Axis<Left>,
+    /// Unix second at x = 0 for calendar labels on the bottom axis.
+    #[serde(
+        default,
+        rename = "xTimeOrigin",
+        deserialize_with = "time_origin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub x_time_origin: Option<i64>,
+}
+
+// JSON Schema also accepts integer-valued JSON numbers written as 1.0.
+fn time_origin<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    let seconds = f64::deserialize(d)?;
+    if !(-62_135_596_800.0..=253_402_300_799.0).contains(&seconds) || seconds.trunc() != seconds {
+        return Err(D::Error::custom(
+            "expected a whole second in years 1 to 9999",
+        ));
+    }
+    Ok(Some(seconds as i64))
 }
 
 impl Axes {

@@ -360,3 +360,36 @@ fn invalid_inputs_fail_without_serializing_partial_output() {
     bad.text.runs[0].text.push('\0');
     assert_eq!(svg(&bad), Err(RenderError::InvalidLabel));
 }
+
+#[test]
+fn calendar_labels_share_the_numeric_mapping_and_svg() {
+    let mut plot = graph();
+    let points = [[0., 0.], [1., 1.], [f64::NAN, 0.], [4., 2.]];
+    let plain = draw(&points);
+    plot.axes.x_time_origin = Some(0);
+    let timed = layout(&plot, &[&points], &shaper()).unwrap();
+    check_page(&timed);
+    let xml = svg(&timed).unwrap();
+    for label in ["00:00:00", "time (1970-01-01)"] {
+        assert!(timed.text.runs.iter().any(|run| run.text == label));
+        assert!(xml.contains(label));
+    }
+    for (a, b) in traces(&plain).iter().zip(traces(&timed)) {
+        for (p, q) in a.points.iter().zip(&b.points) {
+            close(p[0] - plain.plot.x_pt, q[0] - timed.plot.x_pt);
+            close(p[1] - plain.plot.y_pt, q[1] - timed.plot.y_pt);
+        }
+    }
+    plot.axes.x_time_origin = Some(-1);
+    let midnight = layout(&plot, &[&[[0., 1.], [1., 2.]]], &shaper()).unwrap();
+    check_page(&midnight);
+    let xml = svg(&midnight).unwrap();
+    assert!(xml.contains("1969-12-31 23:59:59"));
+    assert!(xml.contains("1970-01-01 00:00:00"));
+    assert_eq!(xml, include_str!("../../../tests/figures/m3/midnight.svg"));
+
+    plot.axes.x_time_origin = Some(0);
+    plot.axes.bottom.label.clear();
+    let no_title = layout(&plot, &[&points], &shaper()).unwrap();
+    assert!(no_title.text.runs.iter().any(|r| r.text == "1970-01-01"));
+}

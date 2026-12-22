@@ -112,3 +112,23 @@
   outline: 2px solid #006957;
   outline-offset: 3px;
 }
+
+.time-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 16px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.time-axis select {
+  font: inherit;
+  font-weight: 400;
+  background: white;
+  color: #005f50;
+  border: 1px solid #a6beb7;
+  border-radius: 6px;
+  padding: 7px;
+}
