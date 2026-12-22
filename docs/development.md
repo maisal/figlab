@@ -37,7 +37,7 @@ figlab/
 ├── spec/                  machine-readable definitions (part of the formal language definition)
 │   ├── commands.json      definitions of commands, functions, and fit models
 │   ├── errors.json        list of error codes
-│   └── schema/            JSON Schemas for the two files above
+│   └── schema/            JSON Schemas for the two files above, graphs and graph operations
 ├── crates/                Rust
 │   ├── figlab-core/       arrays, coordinates, arithmetic, fitting (no I/O)
 │   ├── figlab-lang/       lexing, parsing, checking, canonical formatting (reads spec/commands.json at build time)
@@ -56,6 +56,7 @@ figlab/
 ├── tests/
 │   ├── lang/              language conformance tests (.figc and expected results)
 │   ├── numeric/           numerical verification (NIST StRD, etc.)
+│   ├── graph/             shared examples for Rust and TypeScript graph tests
 │   ├── import/            test files for import detection (sources and licenses listed in README)
 │   └── figures/           acceptance figures (data, specs, reference PDFs, scripts, expected SVG/PNG)
 ├── fuzz/                  fuzzing of the parser and CSV detection

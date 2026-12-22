@@ -1,0 +1,32 @@
+{
+  "graph": [
+    { "id": "1fig" },
+    { "size": ["60mm", "45mm", "auto"] },
+    { "id": "fig1\n" },
+    { "zoom": [1, 2] },
+    { "hidden": ["signal"] },
+    { "size": { "plotWidth": "1px", "plotHeight": "1in", "margins": "auto" } },
+    { "size": { "plotWidth": "0.0mm", "plotHeight": "1in", "margins": "auto" } },
+    { "font": { "family": "Arimo", "size": "9pt" } },
+    { "axes": {
+      "bottom": { "position": "left", "scale": "linear", "range": "auto", "label": "time" },
+      "left": { "position": "left", "scale": "linear", "range": "auto", "label": "signal" }
+    } }
+  ],
+  "trace": [
+    { "x": "time" },
+    { "x": "root." },
+    { "x": "root..time" },
+    { "y": [1, 2, 3] },
+    { "xAxis": "left" },
+    { "style": { "mode": "markers", "color": "#000000", "width": "1pt", "dash": "solid" } },
+    { "samples": [1, 2, 3] }
+  ],
+  "operation": [
+    { "kind": "rename" },
+    { "replace": "false" },
+    { "graph": null },
+    { "trace": "signal" },
+    { "view": {} }
+  ]
+}
