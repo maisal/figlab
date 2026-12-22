@@ -1,6 +1,7 @@
 //! The native `figlab` command (language.md 10.2 and spec.md 6.7.1).
 
 mod files;
+mod formatter;
 
 use figlab_core::{
     line::{LineError, LogAxes},
@@ -20,7 +21,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-const USAGE: &str = "usage: figlab --version\n       figlab run <script.figc> --project <dir>";
+const USAGE: &str = "usage: figlab --version\n       figlab run <script.figc> --project <dir>\n       figlab fmt <file> [--check]";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -28,6 +29,10 @@ fn main() -> ExitCode {
         [arg] if arg == "--version" => {
             println!("figlab {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
+        }
+        [cmd, path] if cmd == "fmt" => formatter::run(Path::new(path), false),
+        [cmd, path, check] if cmd == "fmt" && check == "--check" => {
+            formatter::run(Path::new(path), true)
         }
         [cmd, script, flag, dir] if cmd == "run" && flag == "--project" => {
             let script = Path::new(script);
