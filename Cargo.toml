@@ -20,6 +20,17 @@ figlab-render = { path = "crates/figlab-render" }
 # Pure Rust math functions. They give the same bits on native builds and wasm
 # (docs/language.md 10.2). See clippy.toml.
 libm = "0.2.16"
+# Keep this version in sync with the CLI in mise.toml.
+wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
+
+# The native CLI keeps Cargo's release settings. Compare "z" with 3 for
+# compute in the M2 benchmark before choosing its final level (ADR 0013).
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
 
 [workspace.lints.rust]
 missing_docs = "warn"

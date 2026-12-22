@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Build the compute and render modules for the browser"
+set -euo pipefail
+
+# Let Cargo track the inputs, including build scripts and embedded files.
+target_dir="${CARGO_TARGET_DIR:-target}"
+cargo build --locked --profile wasm --target wasm32-unknown-unknown \
+    --target-dir "$target_dir" -p figlab-wasm-compute -p figlab-wasm-render
+
+for module in compute render; do
+    wasm-bindgen --target web --out-dir web/wasm --out-name "$module" \
+        "$target_dir/wasm32-unknown-unknown/wasm/figlab_wasm_${module}.wasm"
+    # Enable the wasm features used by the pinned Rust compiler (experiments/s4-size/README.md).
+    file="web/wasm/${module}_bg.wasm"
+    wasm-opt -Oz --strip-debug --strip-producers \
+        --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int \
+        --enable-sign-ext --enable-mutable-globals --enable-reference-types \
+        --enable-multivalue --enable-call-indirect-overlong "$file" -o "$file"
+done

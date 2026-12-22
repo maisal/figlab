@@ -55,6 +55,7 @@ figlab/
 ├── web/                   TypeScript + Vite (UI, screen drawing, file I/O)
 │   ├── src/
 │   ├── public/fonts/      Arimo Regular and its license
+│   ├── wasm/              generated loaders, type declarations, and optimized wasm files
 │   └── e2e/               Playwright tests
 ├── tests/
 │   ├── lang/              language conformance tests (.figc and expected results)
@@ -95,7 +96,7 @@ figlab/
 
   - The [draw data types](draw-data.md) are in `figlab-draw`, which has no font libraries. So the export modules do not link the shaping libraries.
   - `figlab-render` pins harfrust and skrifa. `mise run check:rust` checks the resolved features on native and wasm. Both libraries and read-fonts must use only `libm` (ADR 0010).
-  - Today there is one placeholder package, `figlab-wasm`. The boundary packages replace it when the wasm build is added (roadmap.md M2). Each crate and package is added when it is first needed.
+  - M2 builds the compute and render packages. Each package links the crates in its row as their features land.
 - The JSON files in `spec/` are read by the parser, completion, help, and the web reference. Changing them updates everything.
 
 ### 2.1 Web UI
@@ -136,8 +137,8 @@ pnpm = "10.25.0"
 ripgrep = "15.1.0"     # used by check:english (6.4)
 cargo-deny = "0.20.2"  # used by check:deps (6.6)
 "github:EmbarkStudios/cargo-about" = "0.9.2"   # third-party notices (6.6)
-# Added with the wasm build (roadmap.md M2): wasm-bindgen-cli with the same version as the
-# wasm-bindgen crate (0.2.129 in ADR 0013), and binaryen for wasm-opt (133 in ADR 0013)
+"github:wasm-bindgen/wasm-bindgen" = "0.2.129"   # same version as the crate in Cargo.toml
+"aqua:WebAssembly/binaryen" = "133"              # wasm-opt
 ```
 
 ### 3.2 Tasks (mise run)
@@ -146,10 +147,11 @@ Run with `mise run <task>`. A task always uses the tool versions pinned in 3.1. 
 
 | Task | Description |
 |---|---|
-| `mise run check` | Must pass before opening a PR. Rust format check, clippy, tests; language conformance tests; English-only check (6.4); license check of dependencies (6.6); web type check, lint, unit tests |
+| `mise run check` | Must pass before opening a PR. Rust format check, clippy, tests; language conformance tests; English-only check (6.4); license check of dependencies (6.6); production web build, wasm smoke test, web type check, lint, unit tests |
 | `mise run fix` | Runs `jj fix` with `tools/jj-repo-config.toml` to format every change in the stack (4.1) |
-| `mise run wasm` | Builds the wasm modules |
-| `mise run dev` | Starts the web app locally |
+| `mise run wasm` | Builds the compute and render modules in `web/wasm/` |
+| `mise run check:web` | Builds the production app, loads both wasm modules, checks types and formatting, runs lint and tests |
+| `mise run dev` | Builds both wasm modules and starts the web app locally |
 | `mise run install:web` | Installs the npm packages from `pnpm-lock.yaml`. `check:lang`, `check:web`, `check:deps`, and `dev` run it first |
 | `mise run e2e` | End-to-end tests in browsers (Playwright) |
 | `mise run figures` | Exports the acceptance figures and compares them with the expected ones |
@@ -178,12 +180,21 @@ run = "rg -n --hidden --glob '!.git/' --glob '!.jj/' '[\\p{Han}\\p{Hiragana}\\p{
 [tasks."check:deps"]
 description = "Check the licenses and sources of dependencies (6.6)"
 run = "cargo deny --locked check licenses bans sources"
-
-[tasks.wasm]
-run = ["cargo build --profile wasm …", "wasm-bindgen --target web …", "wasm-opt -Oz …"]   # build settings in ADR 0013
-sources = ["crates/**/*.rs", "Cargo.toml", "Cargo.lock"]   # skipped if nothing changed
-outputs = ["web/src/wasm/**"]
 ```
+
+**Building the browser modules.** After `mise install`, run `mise run check:web` from a clean checkout.
+This installs the locked npm packages and runs `pnpm run build` to build the wasm modules and the Vite site in `web/dist/`.
+The production check uses Vite's manifest to find both loaders.
+Node runs their default initializers and checks the asset URLs, package names and separate memories.
+Until the worker and UI import the loaders, Vite keeps them as separate entries.
+
+`mise-tasks/wasm` builds the two `cdylib` packages for `wasm32-unknown-unknown`.
+The `wasm` profile uses opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
+The M2 benchmark will decide the final compute setting. The native CLI keeps release opt-level 3.
+Keep the wasm-bindgen crate and CLI at the same version. When Dependabot updates the crate, update the CLI pin in `mise.toml` in the same PR.
+The script runs `wasm-bindgen --target web` and then `wasm-opt -Oz` for each module.
+It writes `compute.js` and `render.js` next to their TypeScript declarations and wasm files.
+While the dev server is running, repeat `mise run wasm` after Rust edits. Cargo tracks which inputs changed.
 
 - Short tasks go in `[tasks]` in `mise.toml`; longer ones (such as `push`) go in `mise-tasks/` as scripts. A description and arguments written in the comments at the top of a script appear in the `mise tasks` list and in completion.
 - `mise-tasks/push`:
@@ -340,13 +351,13 @@ CI jobs (`ci.yml`):
 
 | Job | Content |
 |---|---|
-| rust | Format check, clippy (warnings are errors), unit tests |
+| rust | Format check, clippy (warnings are errors), unit tests and a wasm target check of all boundary packages |
 | lang | Language conformance tests (`tests/lang`); runs the code examples in the documents (docs/) through `figlab check`; schema validation of `spec/*.json` and of the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). Until `figlab` exists, only these checks run |
 | english | Fails if CJK text appears outside test fixtures (6.4) |
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
 | determinism | Runs the same conformance tests and acceptance figures on Linux (x86_64), macOS (arm64), and wasm (on Node). Checks that the result hashes match (spec.md Section 13, "Reproducibility") |
 | numeric | Comparison with the certified values of NIST StRD |
-| web | Type check, lint, unit tests, and the check of the download size. The check sums the gzip -9 sizes of the files in the Pages build and compares them with the budgets in ADR 0013: each startup module, the startup JS, the startup fonts, the whole startup download, and each export module. It needs a stable way to find these files among Vite's hashed file names, for example the Vite manifest (`build.manifest`), which lists the entry, its static imports, and its dynamic imports |
+| web | Production build and wasm smoke test, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
 | e2e | Playwright. All features in Chromium; Quick Plot and export in Firefox and WebKit. Includes graph interactions (zoom, tooltips, showing/hiding series from the legend, the view-state export dialog) |
 | figures | Exports the acceptance figures and compares them with the expected SVG/PNG. On differences, diff images are kept as artifacts |
 
