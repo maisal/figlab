@@ -192,6 +192,48 @@ fn calendar_seconds_are_exact_and_missing_samples_keep_their_position() {
     assert_eq!(table.columns[0].missing, 1);
 }
 
+#[test]
+fn a_single_space_and_t_give_the_same_calendar_seconds_in_one_field() {
+    for (delimiter, sep) in [
+        (",", Separator::Comma),
+        ("\t", Separator::Tab),
+        (";", Separator::Semicolon),
+        (" ", Separator::Whitespace),
+    ] {
+        let quote = if sep == Separator::Whitespace {
+            "\""
+        } else {
+            ""
+        };
+        let table = read(&format!(
+            "time{delimiter}value\n\
+             {quote}1969-12-31 23:59:59{quote}{delimiter}1\n\
+             1970-01-01T00:00:00{delimiter}2\n\
+             \"2000-02-29 12:00:00\"{delimiter}3"
+        ));
+        assert_eq!(table.settings.sep, sep);
+        assert_eq!(table.settings.header, 1);
+        let ColumnData::DateTime(seconds) = &table.columns[0].data else {
+            panic!("expected date-time for {sep:?}")
+        };
+        assert_eq!(seconds, &[-1., 0., 951_825_600.]);
+    }
+}
+
+#[test]
+fn unquoted_whitespace_keeps_date_and_time_in_separate_columns() {
+    let table = read("date time value\n1970-01-01 00:00:00 1\n1970-01-01 00:00:01 2");
+    assert_eq!(table.settings.sep, Separator::Whitespace);
+    assert_eq!(table.columns.len(), 3);
+    for (column, expected) in table.columns.iter().zip(["1970-01-01", "00:00:00"]) {
+        let ColumnData::Text(text) = &column.data else {
+            panic!("expected text")
+        };
+        assert_eq!(text[0].as_deref(), Some(expected));
+    }
+    assert_eq!(numbers(&table, 2), &[1., 2.]);
+}
+
 fn rejects(bytes: &[u8]) {
     let error = detect_table(bytes, "broken").unwrap_err();
     assert_eq!(error.code(), "E5007");
@@ -232,8 +274,50 @@ fn malformed_input_is_not_silently_truncated_or_repaired() {
         "2000-02-29T24:00:00",
         "2000-01-01T10:60:00",
         "2000-01-01T10:59:60",
+        "1900-02-29 00:00:00",
+        "2000-02-29 24:00:00",
+        "2000-02-29  12:00:00",
+        "2000-02-29\t12:00:00",
+        "2000-02-29 12:00:00Z",
     ] {
         let text = "2026-01-01T00:00:00,1\n".repeat(4) + invalid + ",2";
         rejects(text.as_bytes());
     }
+}
+
+#[test]
+fn a_two_word_preamble_does_not_split_a_csv_timestamp() {
+    for header in ["", "date time,state,value\n"] {
+        let table = read(&format!(
+            "Device: X1\n{header}2024-02-29 23:59:59,on,1\n2024-03-01 00:00:00,off,2\n"
+        ));
+        assert_eq!(table.settings.sep, Separator::Comma);
+        assert_eq!(table.metadata, ["Device: X1"]);
+        assert_eq!(table.rows, 2);
+        assert!(matches!(table.columns[0].data, ColumnData::DateTime(_)));
+    }
+    let table = read("time,value\n1969-12-31 23:59:59,1\nNA,2\n1970-01-01 00:00:00,3");
+    let ColumnData::DateTime(values) = &table.columns[0].data else {
+        panic!("expected date-time")
+    };
+    assert_eq!(table.columns[0].missing, 1);
+    assert_eq!(values[0], -1.);
+    assert!(values[1].is_nan());
+    assert_eq!(values[2], 0.);
+}
+
+#[test]
+fn prefer_intact_timestamps_but_do_not_promote_a_footer() {
+    for (device, sep, token) in [
+        ("Device X1", Separator::Semicolon, ";"),
+        ("Device type X1", Separator::Tab, "\t"),
+    ] {
+        let table = read(&format!(
+            "{device}\n2024-02-29 23:59:59{token}1\n2024-03-01 00:00:00{token}2"
+        ));
+        assert_eq!(table.settings.sep, sep);
+        assert_eq!(table.rows, 2);
+        assert!(matches!(table.columns[0].data, ColumnData::DateTime(_)));
+    }
+    rejects(b"0 1\n1 2\n2 3\n3 4\n4 5\nSaved,2024-03-01 00:00:00");
 }

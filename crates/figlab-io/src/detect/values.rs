@@ -105,14 +105,14 @@ impl Column {
     }
 }
 
-// Read YYYY-MM-DDTHH:MM:SS as a Gregorian calendar value. Use no host
-// time zone or locale, so the same file produces the same seconds in wasm.
-fn datetime(text: &str) -> Option<f64> {
+// Use the Gregorian calendar without a host time zone or locale so the
+// same file produces the same seconds on native and wasm builds.
+pub(super) fn datetime(text: &str) -> Option<f64> {
     let b = text.as_bytes();
     if b.len() != 19
         || b[4] != b'-'
         || b[7] != b'-'
-        || b[10] != b'T'
+        || !matches!(b[10], b'T' | b' ')
         || b[13] != b':'
         || b[16] != b':'
     {

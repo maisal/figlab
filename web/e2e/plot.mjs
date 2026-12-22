@@ -203,7 +203,10 @@ try {
     "s,mV,code,code,id,index",
     ...Array.from({ length: 120 }, (_, i) =>
       [
-        new Date(Date.UTC(2026, 2, 1, 0, i)).toISOString().slice(0, 19),
+        new Date(Date.UTC(2026, 2, 1, 0, i))
+          .toISOString()
+          .slice(0, 19)
+          .replace("T", i % 2 ? "T" : " "),
         i === 1 ? "" : i === 0 ? "1.2345678901234567" : String(i / 10),
         "on",
         "run",

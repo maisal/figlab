@@ -303,6 +303,17 @@ if (!isMainThread) {
     assert.match(await bridge.svg(), /elapsed s/);
     const [timestamps] = await bridge.cells({row: 1, rows: 1, column: 0, columns: 1});
     assert.deepEqual(timestamps,[Date.UTC(2026,2,1,1)/1000]);
+    const spaced = await bridge.open(new File([
+      "Device: X1\n2024-02-29 23:59:59,on,1\n2024-03-01 00:00:00,off,2\n",
+    ], "space.csv"));
+    assert.deepEqual(spaced.selection, { x: "col1", y: ["col3"] });
+    assert.equal(spaced.columns[0].type, "datetime");
+    assert.equal(spaced.columns[0].min, "2024-02-29 23:59:59");
+    const midnight = Date.UTC(2024, 2, 1) / 1000;
+    assert.deepEqual(await bridge.cells({ row: 0, rows: 2, column: 0, columns: 1 }), [
+      [midnight - 1, midnight],
+    ]);
+    assert.match(await bridge.svg(), /elapsed s/);
     const exact = new File(["step,signal,mode\n0,-0,a\n1,1.2345678901234567,b\n2,inf,c\n3,-inf,\n"], "exact.csv");
     await bridge.open(exact);
     assert.deepEqual(await bridge.cells({row:0, rows:4, column:1, columns:2}), [

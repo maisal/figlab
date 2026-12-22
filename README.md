@@ -13,7 +13,9 @@ A command line tool, `figlab`, gives the same results as the browser app.
 Quick Plot detects the separator, header, units and column types in a text table.
 Use UTF-8 or Shift_JIS. The initial X column must be in ascending order.
 Choose an X column and check one or more numeric Y columns to overlay lines.
-Date-time X values in `YYYY-MM-DDTHH:MM:SS` format are plotted as elapsed seconds.
+Date-time fields accept `YYYY-MM-DD HH:MM:SS` and `YYYY-MM-DDTHH:MM:SS`.
+In a whitespace-delimited table, quote a timestamp that contains a space.
+Quick Plot shows elapsed seconds on the X axis.
 
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.

@@ -769,6 +769,7 @@ The M3 reader in `figlab-io` detects one table in this order. The fixtures in `t
 1. Check the **encoding**. A UTF-8 byte order mark requires UTF-8. Skip the mark. Otherwise try UTF-8 first, then Shift_JIS. Do not replace invalid input with replacement characters.
 2. Ignore **comment lines** wherever they occur. The first non-space character of a comment is `#`, `%` or `;`. Report the first prefix seen.
 3. Find the **delimiter and table start**. Try tab, semicolon, comma and whitespace in that order. For each candidate, find the longest run of rows at the end of the file with the same field count of two or more. Ignore blank lines between rows. Prefer runs with at least one non-whitespace character over runs of tabs and spaces alone. Then take the longest run. Break ties in the order above.
+   - If whitespace wins but a tab, semicolon or comma run of at least two rows keeps a valid `YYYY-MM-DD HH:MM:SS` field intact, take the best of those runs. This avoids splitting a timestamp after a two-word metadata line. An explicit delimiter always wins.
    - In whitespace mode, split on runs of spaces and tabs. Ignore leading and trailing spaces and tabs.
    - In tab mode, keep a line of tabs as a row of missing samples. Ignore a line of whitespace only if it contains no delimiter.
    - A quoted field may contain delimiters. A pair of double quotes inside it stands for one double quote. Each record fits on one line.
@@ -780,7 +781,9 @@ The M3 reader in `figlab-io` detects one table in this order. The fixtures in `t
 7. Check the **header and unit rows**. The first row is a header if any field does not fit its column type. Only then check the second row for units by the same rule. Always keep at least one data row.
 8. Treat empty fields, `NaN`, `nan`, `NA`, `N/A` and `-` as **missing values**. They fit every type.
 
-Date-times use `YYYY-MM-DDTHH:MM:SS` with a valid calendar date and a 24-hour clock.
+Date-times use `YYYY-MM-DDTHH:MM:SS` or `YYYY-MM-DD HH:MM:SS` with a valid calendar date and a 24-hour clock.
+The date and time must share one field. In whitespace mode, quote a date-time that contains a space.
+An unquoted space in that mode separates two fields.
 Store seconds since `1970-01-01T00:00:00` without applying a local time zone.
 Keep each missing sample in place. Use NaN for numbers and date-times and an absent value for text.
 Keep the original label, unit and text fields. Trim surrounding whitespace when checking numbers, date-times and missing markers.

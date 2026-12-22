@@ -72,6 +72,7 @@ Done when: drop the [example CSV](../tests/import/utf8_bom.csv) on the published
 ### M3 Quick Plot → v0.1
 
 - Full automatic detection (spec.md 10.1) and streaming import of large files
+- Date-time X columns with a space or `T` separator. Show clock and calendar labels on screen and in SVG. Allow switching to elapsed seconds.
 - The Quick Plot panel, zoom and pan, the log toggle, view state, tooltips, showing and hiding series from the legend, and the export dialog
 - Table view (read only)
 - Category axes and `count()`, histograms, and bar charts
