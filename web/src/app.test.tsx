@@ -61,10 +61,42 @@ it("shows a rejected file and allows another selection", async () => {
       await Promise.resolve();
     });
     expect(root.textContent).toContain(message);
-    expect(root.querySelector("button")?.disabled).toBe(false);
+    const choose = [...root.querySelectorAll("button")].find(
+      (button) => button.textContent === "Choose CSV",
+    );
+    expect(choose?.disabled).toBe(false);
   }
   expect(connect).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledTimes(2);
   render(null, root);
   expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("opens a labelled About dialog with a project-relative notices link", () => {
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    render(<App />, root);
+    const dialog = root.querySelector("dialog");
+    const button = root.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup="dialog"]',
+    );
+    expect(button?.textContent).toBe("About");
+    expect(dialog?.open).toBe(false);
+    button?.click();
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.getAttribute("aria-labelledby")).toBe("about-title");
+    expect(dialog?.querySelector("#about-title")?.textContent).toBe(
+      "About figlab",
+    );
+    const link = dialog?.querySelector("a");
+    expect(link?.textContent).toBe("Third-party notices");
+    expect(link?.getAttribute("href")).toBe("./THIRD-PARTY-NOTICES.html");
+    expect(link?.target).toBe("_blank");
+    dialog?.close();
+    expect(dialog?.open).toBe(false);
+  } finally {
+    render(null, root);
+    root.remove();
+  }
 });

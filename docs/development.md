@@ -374,7 +374,7 @@ Standard runners are free for public repositories. Every workflow sets up the to
 | Workflow | Trigger | Content |
 |---|---|---|
 | `ci.yml` | PRs, pushes to main | "CI jobs" below |
-| `pages.yml` | Pushes to main | Builds the web app and the reference generated from `spec/commands.json`, and publishes them to Pages |
+| `pages.yml` | Pushes to main | Tests and publishes the web app and notices. Verifies the deployed files and SVG downloads. M4 adds the command reference |
 | `release.yml` | Publishing a Release (tag `v*`) | Builds the `figlab` command for macOS (arm64, x86_64), Linux, and Windows. Attaches the binaries to the Release with artifact attestations (build provenance) |
 | `bench.yml` | Pushes to main | Measures the performance targets (spec.md Section 13) and records their trends |
 | `fuzz.yml` | Weekly | Fuzzes the parser and CSV detection |
@@ -400,8 +400,8 @@ CI jobs (`ci.yml`):
 
 ### 5.3 Pages
 
-- The web app is published on every merge to main, at `https://<owner>.github.io/figlab/` (the Service Worker and paths are configured for this).
-- The same site hosts the reference of commands, functions, and fit models generated from `spec/commands.json`. It has the same content as `help` in the app.
+- After [Pages setup](pages.md), each merge to main publishes the web app at `https://<owner>.github.io/figlab/`. The app uses relative paths. The Service Worker comes in M5.
+- In M4, the same site will host the reference of commands, functions and fit models generated from `spec/commands.json`. It will match `help` in the app.
 - The site has a page with the third-party license notices (6.6). The About dialog in the app links to it.
 - Pages cannot host per-PR previews. If needed, keep the build output as an artifact or consider another host [To confirm].
 
@@ -548,7 +548,7 @@ Dependencies and bundled files:
 
 Third-party notices:
 
-- `cargo about generate` makes `THIRD-PARTY-NOTICES.html` from the Rust dependencies (settings in `about.toml`). The notices of npm dependencies and fonts are added to the same file at build time [To confirm: tool].
+- To build the notices alone, run `mise run install:web` and then `mise run notices`. [The generator](../tools/notices.mjs) writes `THIRD-PARTY-NOTICES.html` for the web app. It combines the Rust license report from `cargo about generate` (settings in `about.toml`) with the license files of production npm packages and the bundled font. See [Pages](pages.md#third-party-notices).
 - The file is included in each Release archive (5.4) and published on Pages (5.3).
 
 ## 7. Test layout
