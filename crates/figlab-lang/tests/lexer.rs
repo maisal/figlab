@@ -1,8 +1,6 @@
-//! Byte-exact syntax fixtures and lexer boundaries.
+//! Lexer boundaries.
 
 use figlab_lang::lexer::{Position, TokenKind, lex};
-use serde_json::{Value, json};
-use std::{fs, path::Path};
 
 fn pos(line: usize, column: usize) -> Position {
     Position { line, column }
@@ -10,39 +8,6 @@ fn pos(line: usize, column: usize) -> Position {
 
 fn errors(bytes: &[u8]) -> Vec<(&'static str, Position)> {
     lex(bytes).errors().iter().map(|e| (e.code, e.at)).collect()
-}
-
-#[test]
-fn syntax_fixtures() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/lang/syntax");
-    for dir in ["accept", "reject"] {
-        for entry in fs::read_dir(root.join(dir)).unwrap() {
-            let path = entry.unwrap().path();
-            if !matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("figc" | "figf")
-            ) {
-                continue;
-            }
-            let raw = fs::read(&path).unwrap();
-            let expected: Value =
-                serde_json::from_slice(&fs::read(path.with_extension("expected.json")).unwrap())
-                    .unwrap();
-            let lexical: Vec<_> = expected["errors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|e| e["code"].as_str().unwrap().starts_with("E1"))
-                .cloned()
-                .collect();
-            let actual: Vec<_> = lex(&raw)
-                .errors()
-                .into_iter()
-                .map(|e| json!({"code":e.code,"line":e.at.line,"column":e.at.column}))
-                .collect();
-            assert_eq!(actual, lexical, "{}", path.display());
-        }
-    }
 }
 
 #[test]

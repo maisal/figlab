@@ -173,7 +173,7 @@ ref             = "root" { "." name } | name { "." name } ;
 - **`list` vs `array_lit`**: when an option value starts with `[`, it is always a `list`. The type of the option in `commands.json` decides how the elements are read (names, strings, numbers, or an array).
 - **Coordinate index vs expression**: inside an index, `x`, `y`, `z`, or `t` directly followed by `=` selects by coordinate. Otherwise these are ordinary names.
 - **Ranges in `for`**: the range of a `for` must have both ends (`0..4`, not `0..`).
-- **`..` as a positional argument**: exists only for `cd ..` (move to the parent folder).
+- **`..` as a positional argument**: the parser accepts it in any command. Only `cd ..` (move to the parent folder) allows it. The command checker reports E4008 for other commands.
 - **Computed positional arguments**: a positional argument whose value must be computed is written as an expression in parentheses, for example `export fig1 ("fig_" + nameof(d) + ".svg")`. Without parentheses, a positional argument is a single name, string, or number.
 - **`if`**: cannot be an operand of a binary operator without parentheses (`1 + (if a then b else c)`).
 - **`fn`**: can be written only in `.figf` files, not on the command line or in `.figc` files.

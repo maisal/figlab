@@ -4,10 +4,21 @@ These tests define how an implementation of the figlab command language must beh
 `figlab test tests/lang` runs them once the `figlab` command exists.
 Until then, `mise run check:lang` checks that the files are well formed: the format, the folder rules below, known error codes, and lines that exist.
 
-The Rust tests in `figlab-lang` also run the lexer on every file in `syntax/`.
-They read the source as bytes and compare the E1xxx codes and physical positions with the expected results.
-A file with only an E2xxx error must pass the lexer.
-Run `cargo test -p figlab-lang --test lexer` for these tests alone.
+The Rust tests in `figlab-lang` run the lexer and parser on every file in `syntax/`.
+They read the original bytes and compare the error codes and physical positions in order.
+The lexer checks E1xxx. The parser combines lexical and syntax errors and checks the full list.
+The tests also parse the examples and model formulas from `spec/commands.json`.
+Run `cargo test -p figlab-lang --test syntax` for these tests alone.
+
+The parser reads the command names from `spec/commands.json` at build time.
+A later check resolves names and detects reserved names (E3004).
+The parser also accepts `..` as a positional argument. The command checker reports E4008 outside `cd`.
+The tests in `crates/figlab-lang/tests/parser.rs` check tree shape and recovery after errors.
+To bound stack use, this implementation allows 128 active levels of expressions, option lists and records.
+The outer expression counts as one level. A deeper level gives E2001 at its start.
+Operator chains and flat `else if` chains use explicit stacks. Their length does not count toward this limit.
+A separate limit of 128 open `for` blocks bounds the stack used to format or drop the statement tree.
+Each deeper header gives E2001 at `for`. The parser still checks the body and matches the closing `end`.
 
 ## Files
 
