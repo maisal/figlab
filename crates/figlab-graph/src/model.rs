@@ -78,7 +78,15 @@ fn limits<'de, D: Deserializer<'de>>(d: D) -> Result<[f64; 2], D::Error> {
 }
 
 fixed!(Xy, "xy");
-fixed!(Line, "line");
+/// How xy samples are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Join successive points.
+    Line,
+    /// Draw vertical bars.
+    Bars,
+}
 fixed!(Solid, "solid");
 
 /// The physical plot rectangle, excluding labels and ticks.
@@ -119,6 +127,47 @@ pub struct Axis<P> {
     pub label: String,
 }
 
+/// Quick Plot bar settings. Labels are in tick order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Bars {
+    /// Place values side by side in trace order.
+    Group {
+        /// Category names.
+        labels: Vec<String>,
+    },
+    /// Accumulate positive and negative values separately.
+    Stack {
+        /// Category names.
+        labels: Vec<String>,
+    },
+    /// Plot the number of occurrences of each label.
+    Count {
+        /// Category names.
+        labels: Vec<String>,
+    },
+    /// Adjacent numeric bins.
+    Histogram {
+        /// Number of bins.
+        #[serde(deserialize_with = "bin_count")]
+        bins: u32,
+        /// Bin width in the original units.
+        width: f64,
+    },
+}
+
+impl Bars {
+    /// Names in drawing order. Numeric histograms have no categories.
+    pub fn labels(&self) -> Option<&[String]> {
+        match self {
+            Self::Group { labels } | Self::Stack { labels } | Self::Count { labels } => {
+                Some(labels)
+            }
+            Self::Histogram { .. } => None,
+        }
+    }
+}
+
 /// Axis IDs match the references in the trace.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
@@ -135,6 +184,36 @@ pub struct Axes {
         skip_serializing_if = "Option::is_none"
     )]
     pub x_time_origin: Option<i64>,
+    /// Present for a category chart or a numeric histogram.
+    #[serde(
+        default,
+        deserialize_with = "bar_settings",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bars: Option<Bars>,
+}
+
+fn bin_count<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let count = f64::deserialize(d)?;
+    if (1.0..=f64::from(u32::MAX)).contains(&count) && count.trunc() == count {
+        Ok(count as u32)
+    } else {
+        Err(D::Error::custom("expected a positive integer bin count"))
+    }
+}
+
+fn bar_settings<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Bars>, D::Error> {
+    let bars = Bars::deserialize(d)?;
+    if let Bars::Histogram { width, bins } = &bars {
+        if !width.is_finite() || *width <= 0. || *bins == 0 {
+            return Err(D::Error::custom("invalid histogram bins"));
+        }
+    } else if let Some(labels) = bars.labels()
+        && (labels.is_empty() || labels.iter().collect::<BTreeSet<_>>().len() != labels.len())
+    {
+        return Err(D::Error::custom("expected one tick per distinct category"));
+    }
+    Ok(Some(bars))
 }
 
 // JSON Schema also accepts integer-valued JSON numbers written as 1.0.
@@ -166,6 +245,19 @@ impl Axes {
     }
 
     pub(crate) fn validate(self) -> Result<Self, &'static str> {
+        if let Some(bars) = &self.bars {
+            if self.x_time_origin.is_some() {
+                return Err("a bar chart cannot have a calendar axis");
+            }
+            if bars.labels().is_some() {
+                if self.bottom.scale == Scale::Log {
+                    return Err("E5010: log scale is not possible on a category axis");
+                }
+                if matches!(self.bottom.range, AxisRange::Fixed(_)) {
+                    return Err("E5010: a coordinate range is not possible on a category axis");
+                }
+            }
+        }
         if self.x_time_origin.is_some() && self.bottom.scale == Scale::Log {
             return Err("a calendar axis must be linear");
         }
@@ -187,12 +279,12 @@ impl Axes {
     }
 }
 
-/// Appearance of an xy line.
+/// Appearance of an xy trace.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct Style {
     /// Line or marker mode.
-    pub mode: Line,
+    pub mode: Mode,
     /// Stroke color.
     pub color: Color,
     /// Physical stroke width.
@@ -245,7 +337,7 @@ impl Trace {
             y_axis: Left,
             visible: true,
             style: Style {
-                mode: Line,
+                mode: Mode::Line,
                 color: Color::BLACK,
                 width: "1pt".to_owned().try_into()?,
                 dash: Solid,
@@ -289,6 +381,29 @@ impl Graph {
             axes: Axes::default(),
             traces: Vec::new(),
         })
+    }
+
+    pub(crate) fn check_traces(&self) -> Result<(), GraphError> {
+        if self
+            .traces
+            .iter()
+            .any(|trace| (trace.style.mode == Mode::Bars) != self.axes.bars.is_some())
+        {
+            return Err(GraphError::InvalidStyle(
+                "the trace mode must match the bar settings",
+            ));
+        }
+        if matches!(self.axes.bars, Some(Bars::Histogram { .. })) && self.traces.len() > 1 {
+            return Err(GraphError::InvalidStyle(
+                "a histogram accepts only one trace",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate(self) -> Result<Self, GraphError> {
+        self.check_traces()?;
+        Ok(self)
     }
 
     /// Keep only traces included in the stored figure.

@@ -16,7 +16,7 @@ pub(super) enum Action<'a> {
         replace: bool,
     },
     Graph {
-        graph: Graph,
+        graph: Box<Graph>,
         at: Position,
         replace: bool,
     },
@@ -102,7 +102,7 @@ pub(super) fn prepare<'a>(
             )
             .map_err(|e| RunError::graph(name.start, e))?;
             Action::Graph {
-                graph,
+                graph: Box::new(graph),
                 at: name.start,
                 replace: opts.replace,
             }

@@ -12,7 +12,7 @@ import { createPlotBridge, type PlotBridge } from "./bridge";
 import { TableButton } from "./table";
 import { ImportDialog, type Source } from "./import";
 import { ColumnPanel } from "./columns";
-import type { Selection } from "./selection";
+import { categoryAxis, type Selection } from "./selection";
 import type { Plot } from "./bridge";
 import { statusMessage } from "./status";
 
@@ -56,7 +56,7 @@ export function App({
     null,
   );
   const editing = useSignal<Source | null>(null);
-  const rejected = useSignal<Source | null>(null);
+  const rejected = useSignal<(Source & { histogram: boolean }) | null>(null);
   const busy = useSignal("");
   const error = useSignal("");
   const dragging = useSignal(false);
@@ -70,6 +70,8 @@ export function App({
     [],
   );
   const plot = current.value;
+  const bars = plot?.graph.axes.bars;
+  const categorical = plot ? categoryAxis(plot.selection) : false;
   const xScale = logX.value;
   const yScale = logY.value;
   const toggle = useCallback(
@@ -82,6 +84,10 @@ export function App({
         return;
       error.value = "";
       if (axis === "x") {
+        if (categoryAxis(plot.selection)) {
+          error.value = "E5010: log scale is not possible on a category axis";
+          return;
+        }
         if (plot.graph.axes.xTimeOrigin !== undefined) {
           error.value = "Choose elapsed seconds before using a log X axis.";
           return;
@@ -152,6 +158,12 @@ export function App({
       brush,
       initial,
       toggle,
+      categorical
+        ? (operation) => {
+            error.value =
+              "E5010: " + operation + " is not possible on a category axis";
+          }
+        : undefined,
     );
     navigation.current = nav;
     redraw.current = () => {
@@ -163,11 +175,23 @@ export function App({
       queue.dispose();
       nav.dispose();
     };
-  }, [plot, xScale, yScale, error, hidden, logX, logY, toggle, hoverFrame]);
+  }, [
+    plot,
+    categorical,
+    xScale,
+    yScale,
+    error,
+    hidden,
+    logX,
+    logY,
+    toggle,
+    hoverFrame,
+  ]);
 
   async function openFile(
     file: File | undefined,
     overrides?: Source["overrides"],
+    histogram = false,
   ) {
     if (!file) return;
     if (busy.value) {
@@ -202,6 +226,7 @@ export function App({
             }
           : undefined,
         overrides,
+        histogram,
       );
       resetPlot();
       current.value = { file: file.name, source: { file, overrides }, ...next };
@@ -209,7 +234,11 @@ export function App({
       if (!controller?.signal.aborted) {
         error.value = statusMessage(reason);
         if (bridge.current && file.size <= maxFileSize)
-          rejected.value = { file, overrides };
+          rejected.value = {
+            file,
+            overrides,
+            histogram: error.value.endsWith("not in ascending order"),
+          };
       }
     } finally {
       importing.value = null;
@@ -337,7 +366,9 @@ export function App({
       </header>
       <dialog ref={about} aria-labelledby="about-title">
         <h2 id="about-title">About figlab</h2>
-        <p>Quick Plot turns a data table into a line graph in your browser.</p>
+        <p>
+          Quick Plot draws lines, bar charts and histograms in your browser.
+        </p>
         <a href="./THIRD-PARTY-NOTICES.html" target="_blank" rel="noopener">
           Third-party notices
         </a>
@@ -503,7 +534,8 @@ export function App({
                         !!busy.value ||
                         hidden.value.length === plot.graph.traces.length ||
                         (axis === "x" &&
-                          plot.graph.axes.xTimeOrigin !== undefined)
+                          (categorical ||
+                            plot.graph.axes.xTimeOrigin !== undefined))
                       }
                       onClick={() => {
                         toggle(axis);
@@ -536,8 +568,9 @@ export function App({
                     Apply view to figure
                   </button>
                   <span>
-                    Drag or scroll to zoom · Space + drag to pan · L over an
-                    axis for log
+                    {categorical
+                      ? "Categories have a fixed X axis · Log Y needs positive data"
+                      : "Drag or scroll to zoom · Space + drag to pan · L over an axis for log"}
                   </span>
                 </div>
                 <div class="caption">
@@ -553,9 +586,13 @@ export function App({
                           (xScale && yScale ? "X and Y" : xScale ? "X" : "Y")
                         : plot.graph.axes.xTimeOrigin !== undefined
                           ? "Date and time"
-                          : plot.selection.elapsed
-                            ? "Elapsed seconds"
-                            : "Linear axes"}
+                          : categorical
+                            ? "Category axis"
+                            : bars?.kind === "histogram"
+                              ? "Histogram"
+                              : plot.selection.elapsed
+                                ? "Elapsed seconds"
+                                : "Linear axes"}
                   </span>
                 </div>
               </div>
@@ -565,6 +602,9 @@ export function App({
                 onEdit={() => {
                   editing.value = plot.source;
                 }}
+                labels={
+                  bars && bars.kind !== "histogram" ? bars.labels : undefined
+                }
                 selection={plot.selection}
                 colors={
                   new Map(
@@ -614,7 +654,7 @@ export function App({
             <p>
               Open a CSV, TSV or text table with at least two columns.
               <br />
-              Use an ascending X column and choose one or more Y series.
+              Use an ascending X for lines or a text column for categories.
             </p>
             <button
               disabled={!!busy.value}
@@ -641,6 +681,18 @@ export function App({
               >
                 Edit settings for {rejected.value.file.name}
               </button>
+              {rejected.value.histogram && (
+                <button
+                  class="edit-settings"
+                  onClick={() => {
+                    const attempt = rejected.peek();
+                    if (attempt)
+                      void openFile(attempt.file, attempt.overrides, true);
+                  }}
+                >
+                  Plot histogram
+                </button>
+              )}
             </div>
           )}
           {skipped.value && <div>{skipped.value}</div>}

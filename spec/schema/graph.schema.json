@@ -32,6 +32,15 @@
       "additionalProperties": false,
       "required": ["bottom", "left"],
       "dependentSchemas": {
+        "bars": {
+          "properties": { "xTimeOrigin": false },
+          "if": {
+            "properties": { "bars": { "type": "object", "properties": { "kind": { "enum": ["group", "stack", "count"] } } } }
+          },
+          "then": {
+            "properties": { "bottom": { "type": "object", "properties": { "scale": { "const": "linear" }, "range": { "const": "auto" } } } }
+          }
+        },
         "xTimeOrigin": {
           "properties": { "bottom": { "type": "object", "properties": { "scale": { "const": "linear" } } } }
         }
@@ -41,6 +50,34 @@
         { "properties": { "bottom": { "$ref": "#/$defs/fixed" }, "left": { "$ref": "#/$defs/fixed" } } }
       ],
       "properties": {
+        "bars": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "labels"],
+              "properties": {
+                "kind": { "enum": ["group", "stack", "count"] },
+                "labels": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "type": "string" }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "bins", "width"],
+              "properties": {
+                "kind": { "const": "histogram" },
+                "bins": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                "width": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          ]
+        },
         "xTimeOrigin": {
           "description": "Unix second at x = 0. Show calendar labels on the bottom axis when present.",
           "type": "integer",
@@ -64,6 +101,40 @@
       "type": "array",
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/trace" }
+    }
+  },
+  "if": {
+    "properties": { "axes": { "type": "object", "properties": { "bars": true }, "required": ["bars"] } }
+  },
+  "then": {
+    "properties": {
+      "traces": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": { "style": { "type": "object", "properties": { "mode": { "const": "bars" } } } }
+        }
+      }
+    },
+    "if": {
+      "properties": {
+        "axes": {
+          "type": "object",
+          "properties": { "bars": { "type": "object", "properties": { "kind": { "const": "histogram" } } } }
+        }
+      }
+    },
+    "then": { "properties": { "traces": { "type": "array", "maxItems": 1 } } }
+  },
+  "else": {
+    "properties": {
+      "traces": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": { "style": { "type": "object", "properties": { "mode": { "const": "line" } } } }
+        }
+      }
     }
   },
   "$defs": {
@@ -116,7 +187,7 @@
           "additionalProperties": false,
           "required": ["mode", "color", "width", "dash"],
           "properties": {
-            "mode": { "const": "line" },
+            "mode": { "enum": ["line", "bars"] },
             "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
             "width": { "$ref": "#/$defs/length" },
             "dash": { "const": "solid" }

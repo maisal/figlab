@@ -1,5 +1,7 @@
 //! Counts for numeric histograms and category axes (spec.md 8.3.1).
 
+pub mod bars;
+
 use crate::array::{Coordinates, NumericArray};
 use std::collections::HashMap;
 

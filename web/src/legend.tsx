@@ -64,7 +64,11 @@ export function Legend({ traces, hidden, onChange }: Props) {
             }}
           >
             <span
-              class="legend-line"
+              class={
+                style.mode === "bars"
+                  ? "legend-line legend-square"
+                  : "legend-line"
+              }
               aria-hidden="true"
               style={{ backgroundColor: style.color }}
             />

@@ -48,8 +48,20 @@ export type HoverPaths = [Trace["x"], Trace["y"]][];
 export type Request =
   | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
   | { kind: "cells"; id: number; range: TableRange }
-  | { kind: "open"; id: number; file: File; overrides?: Overrides }
-  | { kind: "preview"; id: number; file: File; overrides?: Overrides }
+  | {
+      kind: "open";
+      id: number;
+      file: File;
+      overrides?: Overrides;
+      histogram?: boolean;
+    }
+  | {
+      kind: "preview";
+      id: number;
+      file: File;
+      overrides?: Overrides;
+      histogram?: boolean;
+    }
   | { kind: "inspect"; id: number; file: File; overrides: Overrides }
   | { kind: "select"; id: number; selection: Selection }
   | {

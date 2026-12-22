@@ -85,13 +85,18 @@ function describe(plot: Plot, hidden: readonly string[]) {
   const off = new Set(hidden);
   const traces = plot.graph.traces.filter((trace) => !off.has(trace.id));
   const paths: [Trace["x"], Trace["y"]][] = traces.map((t) => [t.x, t.y]);
+  const bars = plot.graph.axes.bars;
+  const counts = bars?.kind === "histogram" || bars?.kind === "count";
   const units = new Set(traces.map((t) => columns.get(t.y)?.unit));
   return {
     traces,
     paths,
     columns,
     x: columns.get("root." + plot.selection.x),
-    unit: units.size === 1 ? units.values().next().value : null,
+    bars,
+    counts,
+    categories: bars && bars.kind !== "histogram" ? bars.labels : undefined,
+    unit: !counts && units.size === 1 ? units.values().next().value : null,
     origin: plot.graph.axes.xTimeOrigin,
     elapsed: plot.selection.elapsed,
   };
@@ -107,7 +112,8 @@ function Tooltip({
   pinned: boolean;
 }) {
   const { left, top, hits, options } = reading;
-  const { traces, columns, x, unit, origin, elapsed } = info;
+  const { traces, columns, x, unit, origin, elapsed, categories, counts } =
+    info;
   const card = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = card.current;
@@ -141,7 +147,12 @@ function Tooltip({
     const vy = coordinate(y0, y1, 1 - options.y / options.height, options.logY);
     return (
       <div class="plot-cursor" style={{ left: left + 4, top: top + 4 }}>
-        x = {origin !== undefined ? date(origin + vx) : number(vx)}
+        x ={" "}
+        {categories
+          ? categories[Math.round(vx)]
+          : origin !== undefined
+            ? date(origin + vx)
+            : number(vx)}
         {elapsed ? " s" : x?.unit && " " + x.unit} · y = {number(vy)}
         {unit && " " + unit}
       </div>
@@ -177,7 +188,7 @@ function Tooltip({
         {hits.map((hit) => {
           const trace = traces[hit.series];
           if (!trace) return null;
-          const y = columns.get(trace.y);
+          const y = counts ? undefined : columns.get(trace.y);
           const label =
             y?.label && y.label !== trace.id
               ? y.label + " (" + trace.id + ")"
@@ -188,14 +199,17 @@ function Tooltip({
               class="plot-value"
               style={{ borderColor: trace.style.color }}
             >
-              <strong>{label}</strong> <small>point {hit.index}</small>
+              <strong>{label}</strong>{" "}
+              {!info.bars && <small>point {hit.index}</small>}
               <div>
                 {x?.label || "x"} ={" "}
-                {x?.type === "datetime"
-                  ? elapsed && x.origin !== undefined
-                    ? number(hit.x - x.origin) + " s (" + date(hit.x) + ")"
-                    : date(hit.x)
-                  : number(hit.x) + (x?.unit ? " " + x.unit : "")}
+                {categories
+                  ? categories[hit.x]
+                  : x?.type === "datetime"
+                    ? elapsed && x.origin !== undefined
+                      ? number(hit.x - x.origin) + " s (" + date(hit.x) + ")"
+                      : date(hit.x)
+                    : number(hit.x) + (x?.unit ? " " + x.unit : "")}
               </div>
               <div>
                 y = {number(hit.y)}
@@ -408,7 +422,8 @@ export function Hover(props: Props) {
             .map((hit) =>
               [
                 traces[hit.series]?.id,
-                datetime ? date(hit.x) : raw(hit.x),
+                info.categories?.[hit.x] ??
+                  (datetime ? date(hit.x) : raw(hit.x)),
                 raw(hit.y),
                 hit.index,
               ].join("\t"),

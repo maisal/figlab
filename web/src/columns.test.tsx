@@ -43,10 +43,24 @@ it("keeps the first usable X and overlays up to six remaining numeric columns", 
   });
 });
 
-it("needs a distinct numeric Y with data", () => {
+it("falls back to a category when no numeric pair can be plotted", () => {
   expect(initialSelection([])).toBeNull();
-  expect(initialSelection([text, date, missing])).toBeNull();
-  expect(initialSelection([text, numeric("a"), missing])).toBeNull();
+  expect(initialSelection([missing, numeric("a")])).toEqual({
+    x: "a",
+    y: [],
+    bars: "histogram",
+    bins: 50,
+  });
+  expect(initialSelection([text, date, missing])).toEqual({
+    x: "group",
+    y: [],
+    bars: "count",
+  });
+  expect(initialSelection([text, numeric("a"), missing])).toEqual({
+    x: "group",
+    y: ["a"],
+    bars: "group",
+  });
   expect(initialSelection([numeric("a"), date])).toEqual({
     x: "date",
     y: ["a"],
@@ -110,12 +124,12 @@ it("shows file metadata, the source label, units, range, and counts", () => {
   );
   expect(input("X", "date").checked).toBe(true);
   expect(input("Y", "a").checked).toBe(true);
-  expect(input("X", "a").disabled).toBe(true);
+  expect(input("X", "a").disabled).toBe(false);
   expect(input("Y", "date").disabled).toBe(true);
-  for (const name of ["empty", "group"]) {
-    expect(input("X", name).disabled).toBe(true);
-    expect(input("Y", name).disabled).toBe(true);
-  }
+  expect(input("X", "group").disabled).toBe(false);
+  expect(input("Y", "group").disabled).toBe(true);
+  expect(input("X", "empty").disabled).toBe(true);
+  expect(input("Y", "empty").disabled).toBe(true);
 });
 
 it("toggles Y in file order and keeps one series selected", () => {
@@ -160,7 +174,7 @@ it("restores the previous controls after a rejected selection and blocks changes
 });
 
 it("explains why there is no line to plot", () => {
-  show([date, text]);
+  show([date, missing]);
   expect(root.textContent).toContain("at least one numeric Y");
   expect(root.querySelector("input")).toBeNull();
 });
@@ -181,5 +195,36 @@ it("keeps elapsed labels for Y changes and resets them on another X", () => {
   input("X", "b").click();
   expect(select).toHaveBeenLastCalledWith({ x: "b", y: ["a"] });
   show(columns, { x: "b", y: ["a"] });
-  expect(root.querySelector("select")).toBeNull();
+  expect(root.textContent).not.toContain("X-axis labels");
+});
+
+it("selects bars for a text X and a histogram for a lone numeric column", () => {
+  const columns = [text, numeric("a"), numeric("b")];
+  const select = show(columns);
+  input("X", "group").click();
+  expect(select).toHaveBeenCalledWith({ x: "group", y: ["b"], bars: "group" });
+  const remove = show(columns, {
+    x: "group",
+    y: ["a", "b"],
+    bars: "stack",
+    order: "name",
+  });
+  input("Y", "b").click();
+  expect(remove).toHaveBeenCalledWith({
+    x: "group",
+    y: ["a"],
+    bars: "stack",
+    order: "name",
+  });
+  const histogram = show([text, numeric("a")]);
+  input("X", "a").click();
+  expect(histogram).toHaveBeenCalledWith({
+    x: "a",
+    y: [],
+    bars: "histogram",
+    bins: 50,
+  });
+  show(columns, { x: "group", y: [], bars: "count" });
+  expect(input("Y", "a").disabled).toBe(true);
+  expect(input("Y", "b").disabled).toBe(true);
 });

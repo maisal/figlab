@@ -1,5 +1,11 @@
 import { useId } from "preact/hooks";
-import { lineColumns, type Column, type Selection } from "./selection";
+import { PlotControls } from "./bars";
+import {
+  categorySelection,
+  lineColumns,
+  type Column,
+  type Selection,
+} from "./selection";
 import "./columns.css";
 
 type ColumnPanelProps = {
@@ -9,6 +15,7 @@ type ColumnPanelProps = {
   selection: Selection | null;
   onSelect: (next: Selection) => void;
   disabled?: boolean;
+  labels?: readonly string[];
   colors?: ReadonlyMap<string, string>;
 };
 
@@ -48,14 +55,44 @@ export function ColumnPanel({
   selection,
   onSelect,
   disabled = false,
+  labels,
   colors,
 }: ColumnPanelProps) {
   const group = useId();
   const choices = lineColumns(columns);
   const plotted = new Set(selection?.y);
 
+  const counts = selection?.bars === "count" || selection?.bars === "histogram";
+
   function selectX(name: string) {
     if (!selection || name === selection.x) return;
+    if (choices.categories.has(name)) {
+      const next = categorySelection(columns, name);
+      if (next) {
+        if (selection.bars === "count")
+          onSelect({ x: name, y: [], bars: "count" });
+        else if (next.bars === "group" && selection.y.length)
+          onSelect({
+            x: name,
+            y: selection.y,
+            bars: selection.bars === "stack" ? "stack" : "group",
+          });
+        else onSelect(next);
+      }
+      return;
+    }
+    if (
+      choices.y.has(name) &&
+      (selection.bars !== undefined || !choices.x.has(name))
+    ) {
+      onSelect({
+        x: name,
+        y: [],
+        bars: "histogram",
+        bins: selection.bins ?? 50,
+      });
+      return;
+    }
     const y = selection.y.filter((series) => series !== name);
     // Moving the only Y to X swaps the axes if the old X can be a series.
     if (!y.length) {
@@ -91,6 +128,15 @@ export function ColumnPanel({
         >
           Edit import settings
         </button>
+      )}
+      {selection && (
+        <PlotControls
+          selection={selection}
+          choices={choices}
+          labels={labels}
+          onSelect={onSelect}
+          disabled={disabled}
+        />
       )}
       {selection &&
         columns.some(
@@ -152,7 +198,14 @@ export function ColumnPanel({
                           aria-label={"X axis " + title}
                           value={name}
                           checked={isX}
-                          disabled={disabled || !choices.x.has(name)}
+                          disabled={
+                            disabled ||
+                            !(
+                              choices.x.has(name) ||
+                              choices.categories.has(name) ||
+                              choices.y.has(name)
+                            )
+                          }
                           onChange={() => {
                             selectX(name);
                           }}
@@ -173,7 +226,11 @@ export function ColumnPanel({
                           value={name}
                           checked={isY}
                           disabled={
-                            disabled || isX || lastY || !choices.y.has(name)
+                            disabled ||
+                            counts ||
+                            isX ||
+                            lastY ||
+                            !choices.y.has(name)
                           }
                           onChange={() => {
                             toggleY(name);
@@ -188,10 +245,7 @@ export function ColumnPanel({
           </table>
         </div>
       ) : (
-        <p>
-          Choose a file with a numeric or date-time X and at least one numeric
-          Y.
-        </p>
+        <p>Choose a file with a text category or at least one numeric Y.</p>
       )}
     </section>
   );

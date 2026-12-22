@@ -1,5 +1,6 @@
 //! Browser entry point for the compute worker (spec.md Section 4).
 
+mod bars;
 mod overrides;
 
 use wasm_bindgen::prelude::*;
@@ -219,6 +220,7 @@ impl Samples {
             file: file.to_owned(),
             store,
             lines: RefCell::default(),
+            bars: None,
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
             text,
@@ -276,6 +278,7 @@ pub struct Samples {
     file: String,
     store: Store,
     lines: RefCell<LineCache>,
+    bars: Option<bars::Data>,
     origins: BTreeMap<String, f64>,
     summary: String,
     // Keep the original text for the table. Do not copy it into graph messages.
@@ -324,11 +327,16 @@ impl Samples {
         let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
         let query =
             hover_query(query_json).ok_or_else(|| file_error(&self.file, "invalid hover query"))?;
-        let hits = self
-            .lines
-            .borrow_mut()
-            .hover(&self.store, &paths, &query, |x| self.origin(x))
-            .map_err(|error| self.selection_error(error))?;
+        let hits = if let Some(bars) = &self.bars {
+            query
+                .bars(bars.arrangement, &bars.visible(&paths)?)
+                .ok_or_else(|| file_error(&self.file, "invalid bar geometry"))?
+        } else {
+            self.lines
+                .borrow_mut()
+                .hover(&self.store, &paths, &query, |x| self.origin(x))
+                .map_err(|error| self.selection_error(error))?
+        };
         let points: Vec<_> = hits
             .into_iter()
             .map(|(series, point)| {
@@ -415,6 +423,16 @@ impl Samples {
             graph,
             replace: false,
         })?)
+    }
+
+    /// Check a prospective default line without changing the graph.
+    pub fn ascending(&self, x: &str) -> Result<bool, JsError> {
+        Ok(self
+            .store
+            .array(x)
+            .map_err(name_error)?
+            .array
+            .is_ascending())
     }
 
     /// Prepare one checked trace in the chosen order.
@@ -511,6 +529,45 @@ impl Samples {
         let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
         if paths.len() != counts.len() {
             return Err(JsError::new("Expected one count per line"));
+        }
+        if let Some(bars) = &self.bars {
+            let mut packed = Vec::new();
+            let series = bars.visible(&paths)?;
+            if !matches!(
+                bars.arrangement,
+                figlab_core::aggregate::bars::Arrangement::Histogram { .. }
+            ) {
+                if axes.x {
+                    return Err(JsError::new(
+                        "E5010: log scale is not possible on a category axis",
+                    ));
+                }
+                if range.is_some() {
+                    return Err(JsError::new(
+                        "E5010: a coordinate range is not possible on a category axis",
+                    ));
+                }
+            }
+            if range.is_none()
+                && (axes.x || axes.y)
+                && !series
+                    .iter()
+                    .flat_map(|points| points.iter())
+                    .any(|&[x, y]| axes.visible_x(x, y).is_some())
+            {
+                if bars.partially_hidden(paths.len()) {
+                    counts.fill(0);
+                    return Ok(packed.into_flattened());
+                }
+                return Err(JsError::new(
+                    "log scale needs positive data on each log axis",
+                ));
+            }
+            for (count, points) in counts.iter_mut().zip(series) {
+                *count = u32::try_from(points.len())?;
+                packed.extend_from_slice(points);
+            }
+            return Ok(packed.into_flattened());
         }
         let lines = self
             .lines

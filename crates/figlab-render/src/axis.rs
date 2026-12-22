@@ -43,7 +43,7 @@ impl Range {
         Ok([x, y.expand(true, logs[1])])
     }
 
-    fn expand(self, pad_y: bool, log: bool) -> Self {
+    pub(crate) fn expand(self, pad_y: bool, log: bool) -> Self {
         if self.min > self.max {
             return Self { min: 0.0, max: 1.0 };
         }

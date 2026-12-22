@@ -45,6 +45,18 @@ Version 2 adds the three color bytes to every stroke. Axes and ticks are
 black. Each segment of a trace uses the RGB color in the graph. SVG uses
 the same color, with black inherited from the enclosing group.
 
+## Bars
+
+Bar charts use the same packed xy pairs, one series per visible trace.
+Category x values are zero-based tick indices in display order. Keep repeated
+indices adjacent, with the same order in every series. A missing y keeps
+its slot. Histogram x values are numeric bin centers.
+
+The layout uses a vertical trace stroke for each clipped rectangle. The
+stroke is centered in the rectangle and its width is the rectangle width.
+Butt caps keep its ends at the requested heights on Canvas and in SVG.
+The worker uses the same rectangles when finding the nearest bar.
+
 ## Line inputs and layout
 
 On the main thread, `Renderer.draw_lines` and `Renderer.export_svg_lines`

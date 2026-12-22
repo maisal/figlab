@@ -638,6 +638,30 @@ Report an error for no finite values or when the width, boundaries or distinct c
 Each center must be finite when computed as `start + index * step`.
 Both functions check the memory budget in Section 13 before allocating their results.
 
+In Quick Plot, store the bar type in `axes.bars.kind` and use `style.mode="bars"` on each trace.
+A graph with bar settings accepts only bar traces. A graph without them accepts only lines.
+Either graph can be empty. A histogram accepts at most one trace.
+Check this when reading a graph and when adding or replacing a trace. A mismatched style gives E4005.
+For `group`, `stack` and `count`, keep the ordered tick labels in `axes.bars.labels`.
+Space the categories evenly, with half a step at each end. Wrap a label at a space if it fits on two lines.
+Rotate longer labels and thin crowded ticks at regular intervals. Hover shows the full label.
+Leave 15% of the category spacing on each side of the bars.
+Skip rows with a missing X. For repeated categories, put each row's bars side by side in file order.
+A missing or infinite Y leaves its slot empty. Stack positive and negative values separately from zero.
+For value order, sort by the count or by the first selected Y, largest first. Use the largest finite Y for repeated categories.
+Put categories with no finite Y last. Keep the order of first appearance on ties.
+For a custom order, list each distinct name exactly once on its own line. A final newline is optional.
+Write `\n` for a line break, `\r` for a carriage return and `\\` for a backslash. Keep spaces intact.
+A category X has no log scale, coordinate range or fit (E5010).
+
+For `histogram`, keep the bin count in `axes.bars.bins` and the numeric width in `axes.bars.width`.
+Draw the bars from zero with touching edges. A histogram keeps numeric zoom and pan.
+On a log axis, skip nonpositive centers or heights and clip a zero baseline to the plot.
+For category counts and histograms both trace paths refer to the input column.
+The worker computes the plotted coordinates and counts, and keeps the original rows available for the table.
+Quick Plot transfers at most 100,000 bars and 256 KiB of distinct category names.
+Larger charts give E5007 and leave the previous graph available.
+
 ### 8.4 Text formatting
 
 Text in labels, legends, and annotations is written in a simple LaTeX-like notation. figlab converts it into glyph runs itself, so text stays text in exported SVG/PDF and can be edited in Illustrator.
@@ -959,7 +983,12 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
   - The panel shows source labels and units. Use local array names on the axes and `value` for a shared y axis. Match each selected column to its line color (8.1).
   - Check the memory estimate for column names, notes and summaries before building them. Report E5007 if the table and its summaries exceed the budget in Section 13.
   - On a new file or column change, prepare all graph operations before replacing the displayed plot. If any step fails, keep the previous plot, selection and SVG available.
-  - Selecting a string column as x gives a bar chart on a category axis (8.3.1)
+  - Selecting a text X gives a category axis (8.3.1). Choose **Grouped bars**, **Stacked bars** or **Category counts**.
+    When a line cannot be drawn on drop, try the first text column. Use counts if there is no numeric Y or if the default bars would exceed 100,000.
+    If there is only one usable numeric column and no other X, draw its histogram.
+  - For a numeric X, choose **Histogram** under **Chart type**. Enter a bin count from 1 to 100,000 and choose **Update**.
+    The default is 50. Changing from a bar chart to a numeric X selects a histogram. Choose **Lines** to plot the other columns against it.
+    After a rejected drop with unsorted X, **Plot histogram** reopens the file using the first numeric column.
 - Show the range, total rows and missing count. Include infinities in the range and display them as `inf` or `-inf`. Count only missing samples as missing.
 - The Quick Fit section (6.5.1) shows the series to fit, the model selection, and the parameter table.
 - The **Prepare figure** button names the graph, applies a template (8.7) and size, and turns it into a regular graph.
@@ -1031,6 +1060,8 @@ point 238
 - Hidden series (12.3.3) are excluded.
 - In Quick Plot, search the visible part of the original ascending X array. Use CSS pixels for distances. The closest point must be within 8 pixels. Unified mode needs a visible sample within 8 horizontal pixels. Then find the nearest visible X in each series. Skip missing samples and nonpositive values on log axes.
 - Number samples from zero. For date-time columns, keep the original timestamp when copying a point. In elapsed mode, show seconds and the original timestamp together. Changing the plot or its view clears pinned points. Invalid hover geometry gives E5007.
+- For a bar, measure the distance to its visible rectangle. Unified mode shows the same row across visible series.
+  Report the component value on a stack and the bin center on a histogram. Copy category names in place of numeric X.
 - In unified mode, search within the trigger radius until one series has a hit. Then also find the nearest visible sample in each other series, including those checked earlier. Only a full search can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
 
 #### 12.3.3 Showing and hiding series
@@ -1057,6 +1088,9 @@ When exporting while the view state differs from the graph settings (zoomed in, 
 In M3, apply the ranges, scales and visibility together with one reversible graph replacement.
 Store both ranges as `auto` or both as finite increasing pairs in plot coordinates.
 Log ranges use base-ten exponents. Calendar ranges use seconds from the time origin.
+Category charts keep automatic ranges and a linear X mapping. The figure can keep log Y and hidden series.
+When no visible positive value remains, keep the category labels and leave the plot empty.
+A histogram can keep numeric ranges and log settings on both axes.
 Keep hidden traces in the graph with `visible=false`. A missing flag means visible.
 An export selects visible traces again at SVG resolution. It leaves out tooltips and selection handles.
 Cancel leaves the figure unchanged. Skip the dialog when the view matches the settings.

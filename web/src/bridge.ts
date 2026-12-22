@@ -38,6 +38,7 @@ export interface PlotBridge {
     file: File,
     options?: ImportOptions,
     overrides?: Overrides,
+    histogram?: boolean,
   ): Promise<Plot>;
   /** Read the beginning of a file without touching the current graph or samples. */
   inspect(file: File, overrides: Overrides): Promise<Sample>;
@@ -215,6 +216,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
               file: message.file,
               id: ++counter,
               overrides: message.overrides,
+              histogram: message.histogram,
             },
             options,
           );
@@ -232,8 +234,11 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   return {
-    open(file, options, overrides) {
-      return update({ kind: "open", id: ++counter, file, overrides }, options);
+    open(file, options, overrides, histogram) {
+      return update(
+        { kind: "open", id: ++counter, file, overrides, histogram },
+        options,
+      );
     },
     inspect(file, overrides) {
       return schedule(async () => {
@@ -299,7 +304,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         // A single click can hide the last positive series before the next
         // click isolates it. Keep the selected scales on an empty screen.
         const blankLog =
-          current.hidden.length && (logX || logY) && points.length === 0;
+          current.hidden.length &&
+          (logX || logY) &&
+          points.length === 0 &&
+          !visible.axes.bars;
         const address = renderer.draw_scaled(
           JSON.stringify(visible),
           points,
