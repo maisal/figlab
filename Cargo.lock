@@ -157,7 +157,8 @@ dependencies = [
  "figlab-core",
  "figlab-graph",
  "figlab-io",
- "figlab-lang",
+ "figlab-runner",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -168,6 +169,7 @@ dependencies = [
  "figlab-draw",
  "figlab-graph",
  "figlab-render",
+ "serde_json",
  "wasm-bindgen",
 ]
 

@@ -17,6 +17,11 @@ use figlab_lang::{
 use prepare::Action;
 use std::collections::BTreeSet;
 
+/// Return the same short diagnostic for a CLI command and a dropped CSV.
+pub fn error_summary(code: &str) -> &'static str {
+    rules::summary(code)
+}
+
 /// A file read by the host. The command supplies its original name.
 pub struct Input {
     /// Unmodified file bytes.

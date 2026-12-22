@@ -4,16 +4,20 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [preact()],
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     emptyOutDir: true,
     manifest: true,
     assetsInlineLimit: (path) => (path.endsWith(".wasm") ? false : undefined),
-    // Keep both loaders as entries until the worker and UI import them.
+    // Keep entry signatures for the production loader and worker tests.
     rolldownOptions: {
-      input: ["index.html", "wasm/compute.js", "wasm/render.js"].map((file) =>
-        fileURLToPath(new URL(file, import.meta.url)),
-      ),
+      input: [
+        "index.html",
+        "src/bridge.ts",
+        "wasm/compute.js",
+        "wasm/render.js",
+      ].map((file) => fileURLToPath(new URL(file, import.meta.url))),
       preserveEntrySignatures: "strict",
     },
   },

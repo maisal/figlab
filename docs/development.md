@@ -89,7 +89,7 @@ figlab/
 
   | wasm module | Loaded | Boundary package | Links |
   |---|---|---|---|
-  | compute | at startup, in the compute worker | `figlab-wasm-compute` | `figlab-runner`, `figlab-core`, `figlab-io`, `figlab-lang`, `figlab-graph` (the operation types it sends) |
+  | compute | at startup, in the compute worker | `figlab-wasm-compute` | `figlab-core`, `figlab-io`, `figlab-runner` (including `figlab-lang`), `figlab-graph` (the operation types it sends) |
   | render | at startup, on the main thread | `figlab-wasm-render` | `figlab-render`, `figlab-graph`, `figlab-draw` |
   | language service | at startup, in the language service worker | `figlab-wasm-lang` | `figlab-lang` |
   | export-pdf | the first time the user exports PDF | `figlab-wasm-export-pdf` | `figlab-export-pdf`, `figlab-draw` |
@@ -115,6 +115,36 @@ Run `mise run check:web` to type check, lint, format check and test the web app.
 The type and hook rules cover both `.ts` and `.tsx` files.
 Use the Vitest `happy-dom` environment for component tests that need a DOM.
 Use Playwright for tests that need browser layout.
+
+### 2.2 Browser plots in M2
+
+Call [`createPlotBridge()`](../web/src/bridge.ts) once. Call `dispose()` when the page no longer needs it.
+The bridge starts [the compute worker](../web/src/compute.worker.ts) and loads the render module and Arimo.
+[The messages](../web/src/messages.ts) carry a request ID. Graph replies also identify the step within a drop.
+
+- `open(file)` sends the dropped `File` directly to the worker.
+  The worker reads 1 MiB slices into one allocation in compute memory.
+  Once the file is complete, `figlab-io` imports the columns into a new store.
+  The worker sends `createGraph` and waits for a reply before sending `addTrace`.
+  The render module applies each operation to a fresh model on the main thread ([ADR 0016](adr/0016-graph-operations-in-rust.md)).
+  Only after both succeed do the store and graph replace the previous plot. The caller gets a snapshot.
+  A failed drop rejects any draws and exports queued behind it up to the next drop.
+  After the queue drains, the caller can draw or export the previous plot.
+  A single draw or export failure leaves later requests in the queue, even if the paint callback throws.
+  A worker crash closes the bridge. If the browser supplies no reason, the bridge reports "Compute worker failed".
+- `draw(widthPx, paint)` requests the plot width in device pixels, excluding margins.
+  `svg()` makes a separate request for the physical width at 1200 dpi.
+  Both send array paths to the worker. It selects points with the same code as the CLI.
+  The compute binding copies the selected xy pairs into a `Float64Array`.
+  The worker transfers its buffer. The render binding copies those pairs into render memory ([ADR 0012](adr/0012-data-transfer-between-workers.md)).
+  For screen drawing, use the [draw data](draw-data.md) view only inside the synchronous `paint` callback.
+  The bridge makes a new view for every draw because a wasm allocation can detach earlier views.
+
+CSV errors use the CLI codes and messages without a script position.
+For example, duplicate column names give E3008.
+The browser reports E5007 with the dropped file name and the reason for a read or format failure.
+This also covers files with fewer than two columns, descending x values and invalid plot resolutions.
+A missing array gives E3001. A mismatch between the x and y lengths gives E5003.
 
 ## 3. Development environment
 
@@ -187,7 +217,9 @@ run = "cargo deny --locked check licenses bans sources"
 This installs the locked npm packages and runs `pnpm run build` to build the wasm modules and the Vite site in `web/dist/`.
 The production check uses Vite's manifest to find both loaders.
 Node runs their default initializers and checks the asset URLs, package names and separate memories.
-Until the worker and UI import the loaders, Vite keeps them as separate entries.
+Vite keeps the loaders and [plot bridge](../web/src/bridge.ts) as separate entries.
+[The worker test](../tools/check-worker.mjs) loads the production bridge and starts the built compute worker on another Node thread.
+It checks graph replies, recovery after an error, point transfers and direct reads of draw data without shared memory.
 
 `mise-tasks/wasm` builds the two `cdylib` packages for `wasm32-unknown-unknown`.
 Render uses the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).

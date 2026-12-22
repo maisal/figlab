@@ -46,11 +46,12 @@ run = [
 ]
 
 [tasks."check:web"]
-description = "Web build, wasm smoke test, type check, lint, format check, and unit tests"
+description = "Web build, wasm and worker tests, type check, lint, format check, and unit tests"
 depends = ["install:web"]
 run = [
     "pnpm run -s build",
     "node tools/check-wasm.mjs",
+    "node tools/check-worker.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",
     "pnpm run -s format:check",
