@@ -1,2 +1,5 @@
-//! Rendering for figlab: layout, text measurement, draw data, and SVG, PDF,
-//! and PNG export (docs/spec.md 9.1).
+//! Layout, text measurement, draw data and SVG export (spec.md 9.1).
+
+mod text;
+
+pub use text::{TextError, TextShaper};
