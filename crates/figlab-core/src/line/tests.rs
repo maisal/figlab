@@ -133,6 +133,64 @@ fn narrow_elapsed_views_select_neighbors_and_keep_the_pyramid() {
 }
 
 #[test]
+fn log_columns_split_at_decades_and_return_original_coordinates() {
+    let x = NumericArray::new(vec![-2., 0., 1., 2., 3., 5., 10., 20., 50., 100., 1000.]);
+    let mut trace = LineTrace::new(&x, &x).unwrap();
+    let axes = LogAxes { x: true, y: false };
+    let points = trace.select_scaled(0., 3., screen(3), 0., axes).unwrap();
+    assert_eq!(
+        points,
+        [
+            [1., 1.],
+            [5., 5.],
+            [10., 10.],
+            [50., 50.],
+            [100., 100.],
+            [1000., 1000.]
+        ]
+    );
+    let crossing = trace.select_scaled(1.1, 1.2, screen(10), 0., axes).unwrap();
+    assert_eq!(crossing, [[10., 10.], [20., 20.]]);
+}
+
+#[test]
+fn toggling_logs_reuses_the_linear_pyramid_and_matches_a_scan() {
+    let epoch = 1_800_000_000.;
+    let mut xs: Vec<_> = (0..2048).map(|i| epoch + f64::from(i) - 5.).collect();
+    xs[119] = f64::NAN;
+    let x = NumericArray::new(xs);
+    let mut ys: Vec<_> = (0..2048).map(|i| f64::from(i % 19 + 1)).collect();
+    ys[145] = -1.;
+    ys[164] = f64::INFINITY;
+    ys[480..928].fill(0.);
+    ys[1600] = f64::NAN;
+    let y = NumericArray::new(ys);
+    let mut trace = LineTrace::new(&x, &y).unwrap();
+    let mut scan = LineTrace::new(&x, &y).unwrap();
+    scan.pyramid = Some(Vec::new());
+    let linear = bits(trace.select_relative(0., 2048., screen(5), epoch).unwrap());
+    let first = trace.pyramid.as_ref().unwrap()[0].as_ptr();
+    for (log_x, log_y) in [(true, true), (false, true), (true, false)] {
+        let axes = LogAxes { x: log_x, y: log_y };
+        let max = if log_x { 4. } else { 2048. };
+        for width in [1, 3, 37, 2048] {
+            let points = trace
+                .select_scaled(0., max, screen(width), epoch, axes)
+                .unwrap();
+            let direct = scan
+                .select_scaled(0., max, screen(width), epoch, axes)
+                .unwrap();
+            assert_eq!(bits(points), bits(direct));
+        }
+        assert_eq!(trace.pyramid.as_ref().unwrap()[0].as_ptr(), first);
+    }
+    assert_eq!(
+        bits(trace.select_relative(0., 2048., screen(5), epoch).unwrap()),
+        linear
+    );
+}
+
+#[test]
 fn gaps_in_both_arrays_bound_the_middle_extent_of_one_column() {
     let mut xs = (0..12).map(f64::from).collect::<Vec<_>>();
     xs[2] = f64::NAN;

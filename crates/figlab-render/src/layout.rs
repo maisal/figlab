@@ -1,3 +1,4 @@
+use figlab_core::math::log10;
 use figlab_draw::{Figure, GlyphRun, PlotArea, Stroke, StrokeKind};
 use figlab_graph::Graph;
 
@@ -18,11 +19,60 @@ pub fn layout(
     lines: &[&[[f64; 2]]],
     shaper: &TextShaper,
 ) -> Result<Figure, RenderError> {
+    layout_view(graph, lines, shaper, &[]).map(|(figure, _)| figure)
+}
+
+/// Lay out a temporary view and return its effective data bounds.
+/// An empty slice uses automatic ranges. Otherwise pass
+/// `[x_min, x_max, y_min, y_max]` with two finite, increasing ranges.
+pub fn layout_view(
+    graph: &Graph,
+    lines: &[&[[f64; 2]]],
+    shaper: &TextShaper,
+    view: &[f64],
+) -> Result<(Figure, [f64; 4]), RenderError> {
+    layout_scaled(graph, lines, shaper, view, [false; 2])
+}
+
+/// Lay out a temporary view with optional log scales for x and y.
+/// Pass original samples. View bounds on each log axis are in log10 units.
+pub fn layout_scaled(
+    graph: &Graph,
+    lines: &[&[[f64; 2]]],
+    shaper: &TextShaper,
+    view: &[f64],
+    logs: [bool; 2],
+) -> Result<(Figure, [f64; 4]), RenderError> {
     if graph.traces().len() != lines.len() {
         return Err(RenderError::TraceCount);
     }
-    let origin = graph.axes.x_time_origin;
-    let [x_range, y_range] = Range::xy(lines, origin.is_some());
+    let origin = graph.axes.x_time_origin.filter(|_| !logs[0]);
+    // Apply the scale before range selection and clipping. A nonpositive
+    // coordinate becomes a break, just like a missing sample.
+    let (scaled, slices);
+    let lines = if logs == [false; 2] {
+        lines
+    } else {
+        let scale = |v, log| if log { log10(v) } else { v };
+        scaled = lines
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|&[x, y]| [scale(x, logs[0]), scale(y, logs[1])])
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        slices = scaled.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        &slices
+    };
+    let [x_range, y_range] = match *view {
+        [] => Range::xy(lines, logs, origin.is_some())?,
+        [x0, x1, y0, y1] if x0 < x1 && y0 < y1 && view.iter().all(|n| n.is_finite()) => {
+            [Range { min: x0, max: x1 }, Range { min: y0, max: y1 }]
+        }
+        _ => return Err(RenderError::InvalidView),
+    };
+    let effective = [x_range.min, x_range.max, y_range.min, y_range.max];
     let width = graph.size.plot_width.pt();
     let height = graph.size.plot_height.pt();
     let tick_size = graph.font.tick_size.pt();
@@ -42,7 +92,7 @@ pub fn layout(
         right: width,
         bottom: height,
     };
-    for (offset, mut run) in ticks(y_range, height, tick_size, shaper, true, None)? {
+    for (offset, mut run) in ticks(y_range, height, tick_size, shaper, true, logs[1], None)? {
         let y = height - offset;
         strokes.push(tick([0.0, y], [TICK_LENGTH.min(width), y]));
         run.x_pt = -LABEL_GAP - run.width_pt;
@@ -52,7 +102,7 @@ pub fn layout(
     }
     // Leave room for a tick label centered on the lower left corner.
     let row_top = bounds.bottom + LABEL_GAP;
-    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false, origin)? {
+    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false, logs[0], origin)? {
         strokes.push(tick([x, height], [x, height - TICK_LENGTH.min(height)]));
         run.x_pt = x - run.width_pt / 2.0;
         run.y_pt = row_top + run.ascent_pt;
@@ -116,24 +166,26 @@ pub fn layout(
             if segment.is_empty() {
                 continue;
             }
-            let points = segment
-                .iter()
-                .map(|&[x, y]| {
-                    [
-                        x_pt + x_range.fraction(x) * width,
-                        y_pt + (1.0 - y_range.fraction(y)) * height,
-                    ]
-                })
-                .collect();
-            strokes.push(Stroke {
-                kind: StrokeKind::Trace,
-                rgb: trace.style.color.0,
-                width_pt: trace.style.width.pt(),
-                points,
-            });
+            let mut emit = |mut points: Vec<[f64; 2]>| {
+                for [x, y] in &mut points {
+                    *x = x_pt + x_range.fraction(*x) * width;
+                    *y = y_pt + (1.0 - y_range.fraction(*y)) * height;
+                }
+                strokes.push(Stroke {
+                    kind: StrokeKind::Trace,
+                    rgb: trace.style.color.0,
+                    width_pt: trace.style.width.pt(),
+                    points,
+                });
+            };
+            if view.is_empty() {
+                emit(segment.to_vec());
+            } else {
+                crate::clip::line(segment, [x_range, y_range], emit);
+            }
         }
     }
-    Ok(Figure {
+    let figure = Figure {
         width_pt: page_width,
         height_pt: page_height,
         plot: PlotArea {
@@ -144,7 +196,8 @@ pub fn layout(
         },
         strokes,
         text: shaper.draw_data(runs)?,
-    })
+    };
+    Ok((figure, effective))
 }
 
 fn tick(start: [f64; 2], end: [f64; 2]) -> Stroke {
@@ -163,12 +216,14 @@ fn ticks(
     size: f64,
     shaper: &TextShaper,
     vertical: bool,
+    log: bool,
     origin: Option<i64>,
 ) -> Result<Vec<(f64, GlyphRun)>, TextError> {
     let mut candidates = Vec::new();
     let mut anchor = 0;
     let values = match origin {
         Some(origin) => calendar::ticks(origin, range.min, range.max),
+        None if log => range.log_ticks(),
         None => range.ticks(),
     };
     for (fraction, text) in values {

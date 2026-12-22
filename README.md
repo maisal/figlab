@@ -18,6 +18,10 @@ In a whitespace-delimited table, quote a timestamp that contains a space.
 Quick Plot labels the X axis with dates and times without changing time zones.
 Use **X-axis labels** to switch to elapsed seconds. SVG uses the same labels.
 
+Drag a box or use the wheel to zoom. Hold Space and drag to pan. Double-click to reset.
+Use the legend to hide a line or double-click to isolate it. Press L over an axis to switch to a log scale.
+These screen controls leave the saved SVG unchanged.
+
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.
 For several traces, try [simple.csv](tests/import/simple.csv) and toggle **error** in the Y column.

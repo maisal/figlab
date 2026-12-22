@@ -1,4 +1,5 @@
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
+import type { Bounds } from "./navigation";
 import type { Graph } from "./graph";
 import type { Selection } from "./selection";
 import type {
@@ -22,6 +23,12 @@ export type ImportOptions = {
   signal: AbortSignal;
   preview: (view: DataView, rows: number) => void;
 };
+export type View = {
+  bounds: Bounds | null;
+  hidden: readonly string[];
+  logX: boolean;
+  logY: boolean;
+};
 export interface PlotBridge {
   /** Replace the current plot only after all graph operations succeed. */
   open(
@@ -36,7 +43,11 @@ export interface PlotBridge {
   /** Read a small window in source column order. */
   cells(range: TableRange): Promise<TableCells>;
   /** Supply the plot width in device pixels. Read the view only during paint. */
-  draw(widthPx: number, paint: (view: DataView) => void): Promise<void>;
+  draw(
+    widthPx: number,
+    paint: (view: DataView, effective: Bounds) => void,
+    view?: View,
+  ): Promise<void>;
   /** Request a fresh selection at export resolution. */
   svg(): Promise<string>;
   dispose(): void;
@@ -164,12 +175,12 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     ).finally(() => options?.signal.removeEventListener("abort", cancel));
   }
 
-  async function selectLines(target: Target) {
-    if (!graph?.traces.length) throw new Error("No file is open");
+  async function selectLines(target: Target, source = graph) {
+    if (!source) throw new Error("No file is open");
     const lines = await request({
       kind: "points",
       id: ++counter,
-      paths: graph.traces.map(({ x, y }) => [x, y]),
+      paths: source.traces.map(({ x, y }) => [x, y]),
       target,
     });
     if (!("points" in lines)) throw new Error("Missing points");
@@ -241,23 +252,43 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         return JSON.parse(new TextDecoder().decode(data.cells)) as TableCells;
       });
     },
-    draw(widthPx, paint) {
+    draw(widthPx, paint, view) {
       return schedule(async () => {
         const columns = Math.ceil(widthPx);
         if (!(columns >= 1 && columns <= 0xffffffff))
           throw new Error("Invalid plot width");
-        const { points, counts } = await selectLines({
-          kind: "screen",
-          columns,
-        });
-        const address = renderer.draw_lines(
-          JSON.stringify(graph),
+        if (!graph) throw new Error("No file is open");
+        const traces = graph.traces.filter((t) => !view?.hidden.includes(t.id));
+        const visible = { ...graph, traces };
+        const bounds = view?.bounds;
+        const logX = !!view?.logX;
+        const logY = !!view?.logY;
+        const { points, counts } = await selectLines(
+          {
+            kind: "screen",
+            columns,
+            logX,
+            logY,
+            xRange: bounds ? [bounds[0], bounds[1]] : undefined,
+          },
+          visible,
+        );
+        // A single click can hide the last positive series before the next
+        // click isolates it. Keep the selected scales on an empty screen.
+        const blankLog =
+          view?.hidden.length && (logX || logY) && points.length === 0;
+        const address = renderer.draw_scaled(
+          JSON.stringify(visible),
           points,
           counts,
+          new Float64Array(bounds ?? (blankLog ? [0, 1, 0, 1] : [])),
+          logX,
+          logY,
         );
+        const effective = Array.from(renderer.view_bounds()) as Bounds;
         const length = renderer.draw_len();
         // A wasm allocation can detach the old buffer. Read it only now.
-        paint(new DataView(memory.buffer, address, length));
+        paint(new DataView(memory.buffer, address, length), effective);
       });
     },
     svg() {

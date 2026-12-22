@@ -2,7 +2,7 @@
 
 use figlab_draw::{Figure, Stroke, StrokeKind};
 use figlab_graph::{Color, Graph, Model, Name, Operation, Trace, apply};
-use figlab_render::{RenderError, TextShaper, layout, svg};
+use figlab_render::{RenderError, TextShaper, layout, layout_scaled, layout_view, svg};
 
 fn graph() -> Graph {
     let graph = Graph::new("fig1", "60mm", "45mm").unwrap();
@@ -392,4 +392,167 @@ fn calendar_labels_share_the_numeric_mapping_and_svg() {
     plot.axes.bottom.label.clear();
     let no_title = layout(&plot, &[&points], &shaper()).unwrap();
     assert!(no_title.text.runs.iter().any(|r| r.text == "1970-01-01"));
+}
+
+#[test]
+fn a_view_uses_its_own_ticks_and_does_not_change_the_graph() {
+    let graph = graph();
+    let original = graph.clone();
+    let shaper = shaper();
+    let data = [[0., 0.], [10., 20.]];
+    let lines = [data.as_slice()];
+    let auto = layout(&graph, &lines, &shaper).unwrap();
+    let view = [2., 4., 3., 9.];
+    let (zoom, actual) = layout_view(&graph, &lines, &shaper, &view).unwrap();
+    assert_eq!(actual, view);
+    assert_ne!(zoom.text.runs, auto.text.runs);
+    check_page(&zoom);
+    let plot = zoom.plot;
+    let strokes = traces(&zoom);
+    assert_eq!(strokes.len(), 1);
+    let points = &strokes[0].points;
+    assert_eq!(points.len(), 2);
+    close(points[0][0], plot.x_pt);
+    close(points[0][1], plot.y_pt + plot.height_pt * 5. / 6.);
+    close(points[1][0], plot.x_pt + plot.width_pt);
+    close(points[1][1], plot.y_pt + plot.height_pt / 6.);
+
+    let (empty, actual) = layout_view(&graph, &[&[]], &shaper, &view).unwrap();
+    assert_eq!(actual, view);
+    assert!(traces(&empty).is_empty());
+    assert_eq!(empty.text, zoom.text);
+    assert_eq!(graph, original);
+    let (reset, bounds) = layout_view(&graph, &lines, &shaper, &[]).unwrap();
+    assert_eq!(bounds, [0., 10., -1., 21.]);
+    assert_eq!(reset, auto);
+}
+
+#[test]
+fn outside_excursions_and_missing_samples_break_clipped_strokes() {
+    let data = [
+        [0., 1.],
+        [2., 3.],
+        [4., 1.],
+        [5., f64::NAN],
+        [6., -1.],
+        [6., 3.],
+        [f64::INFINITY, 0.],
+        [7., 3.],
+        [8., 4.],
+    ];
+    let (figure, _) = layout_view(&graph(), &[&data], &shaper(), &[0., 8., 0., 2.]).unwrap();
+    check_page(&figure);
+    let paths = traces(&figure);
+    assert_eq!(paths.len(), 3);
+    let p = figure.plot;
+    for (path, expected) in paths.into_iter().zip([
+        [[0., 1.], [1., 2.]],
+        [[3., 2.], [4., 1.]],
+        [[6., 0.], [6., 2.]],
+    ]) {
+        assert_eq!(path.points.len(), 2);
+        for (point, [x, y]) in path.points.iter().zip(expected) {
+            close(point[0], p.x_pt + x / 8. * p.width_pt);
+            close(point[1], p.y_pt + (1. - y / 2.) * p.height_pt);
+        }
+    }
+}
+
+#[test]
+fn clipping_between_extreme_neighbors_keeps_a_finite_diagonal() {
+    let data = [[f64::MIN; 2], [f64::MAX; 2]];
+    let (figure, _) = layout_view(&graph(), &[&data], &shaper(), &[-2., 2., -1., 1.]).unwrap();
+    check_page(&figure);
+    let p = figure.plot;
+    let points = &traces(&figure)[0].points;
+    assert_eq!(points.len(), 2);
+    close(points[0][0], p.x_pt + p.width_pt / 4.);
+    close(points[0][1], p.y_pt + p.height_pt);
+    close(points[1][0], p.x_pt + 0.75 * p.width_pt);
+    close(points[1][1], p.y_pt);
+}
+
+#[test]
+fn malformed_view_ranges_are_rejected() {
+    let shaper = shaper();
+    for view in [
+        &[1., 2.][..],
+        &[1., 2., 3., 4., 5.],
+        &[0., 0., 1., 2.],
+        &[0., 1., 2., 1.],
+        &[0., 1., 0., f64::INFINITY],
+        &[f64::NAN, 1., 0., 1.],
+    ] {
+        assert_eq!(
+            layout_view(&graph(), &[&[]], &shaper, view),
+            Err(RenderError::InvalidView)
+        );
+    }
+}
+
+#[test]
+fn log_x_uses_positive_pairs_and_keeps_linear_y() {
+    let data = [[-1., 1e9], [0., -1e9], [1., -10.], [10., 0.], [100., 10.]];
+    let (figure, bounds) =
+        layout_scaled(&graph(), &[&data], &shaper(), &[], [true, false]).unwrap();
+    check_page(&figure);
+    assert_eq!(bounds, [0., 2., -11., 11.]);
+    let plot = figure.plot;
+    let line = traces(&figure)[0];
+    assert_eq!(line.points.len(), 3);
+    close(line.points[1][0], plot.x_pt + plot.width_pt / 2.);
+    close(line.points[1][1], plot.y_pt + plot.height_pt / 2.);
+    let labels: Vec<_> = figure
+        .text
+        .runs
+        .iter()
+        .filter(|run| run.size_pt == 8. && run.y_pt > plot.y_pt + plot.height_pt)
+        .map(|run| run.text.as_str())
+        .collect();
+    assert_eq!(labels, ["1", "10", "100"]);
+}
+
+#[test]
+fn log_y_breaks_at_nonpositive_samples_and_clips_after_scaling() {
+    let data = [
+        [-3., 1.],
+        [-2., 100.],
+        [-1., 0.],
+        [0., 10.],
+        [1., 100.],
+        [2., -1.],
+        [3., 1.],
+        [4., 10.],
+    ];
+    let view = [-2.5, 4., 0., 2.];
+    let (figure, bounds) =
+        layout_scaled(&graph(), &[&data], &shaper(), &view, [false, true]).unwrap();
+    check_page(&figure);
+    assert_eq!(bounds, view);
+    let paths = traces(&figure);
+    assert_eq!(paths.len(), 3);
+    assert!(paths.iter().all(|path| path.points.len() == 2));
+    close(
+        paths[0].points[0][1],
+        figure.plot.y_pt + figure.plot.height_pt / 2.,
+    );
+}
+
+#[test]
+fn log_auto_needs_a_usable_pair_but_a_fixed_view_can_be_empty() {
+    let data = [[-1., 1.], [1., 0.], [1., f64::INFINITY]];
+    let graph = graph();
+    let shaper = shaper();
+    assert_eq!(
+        layout_scaled(&graph, &[&data], &shaper, &[], [true; 2]),
+        Err(RenderError::NoLogData)
+    );
+    let view = [-2., 3., -4., 5.];
+    let (empty, bounds) = layout_scaled(&graph, &[&data], &shaper, &view, [true; 2]).unwrap();
+    assert_eq!(bounds, view);
+    assert!(traces(&empty).is_empty());
+    let extremes = [[f64::from_bits(1), 1.], [f64::MAX, 100.]];
+    let (figure, bounds) = layout_scaled(&graph, &[&extremes], &shaper, &[], [true; 2]).unwrap();
+    check_page(&figure);
+    assert_eq!(&bounds[2..], &[-0.1, 2.1]);
 }

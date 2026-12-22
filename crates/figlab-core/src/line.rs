@@ -1,10 +1,43 @@
-//! Select points of a linear xy line for the screen or export (spec.md 9.3).
+//! Select points of an xy line for the screen or export (spec.md 9.3).
 //!
 //! The same M4 rules apply to a scan and to a query of the min/max pyramid
 //! (ADR 0011). All indices refer to the original samples.
 
 use crate::array::NumericArray;
 use std::ops::{Deref, Range};
+
+/// Screen axes drawn on a base-10 log scale. Both are linear by default.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LogAxes {
+    /// Measure horizontal positions in decades.
+    pub x: bool,
+    /// Break the line where y is not positive.
+    pub y: bool,
+}
+
+impl LogAxes {
+    /// The horizontal position of a drawable pair for automatic bounds.
+    /// Pass elapsed seconds for date-time data.
+    pub fn visible_x(self, x: f64, y: f64) -> Option<f64> {
+        self.visible(x, y).then(|| self.position(x))
+    }
+
+    fn visible(self, x: f64, y: f64) -> bool {
+        x.is_finite() && y.is_finite() && (!self.x || x > 0.) && (!self.y || y > 0.)
+    }
+
+    // Assign the nonpositive prefix a common key below any valid window
+    // so the binary search still works on the original sorted column.
+    fn position(self, x: f64) -> f64 {
+        if !self.x {
+            x
+        } else if x > 0. {
+            crate::math::log10(x)
+        } else {
+            f64::NEG_INFINITY
+        }
+    }
+}
 
 /// The horizontal resolution of the plot area, excluding margins.
 #[derive(Debug, Clone, Copy)]
@@ -100,17 +133,31 @@ impl<A: Deref<Target = NumericArray>> LineTrace<A> {
         resolution: Resolution,
         origin: f64,
     ) -> Result<Vec<[f64; 2]>, LineError> {
+        self.select_scaled(min, max, resolution, origin, LogAxes::default())
+    }
+
+    /// Select by screen position, using log10(x - origin) for log x.
+    /// Return unscaled pairs [x - origin, y] and keep the original pyramid.
+    pub fn select_scaled(
+        &mut self,
+        min: f64,
+        max: f64,
+        resolution: Resolution,
+        origin: f64,
+        axes: LogAxes,
+    ) -> Result<Vec<[f64; 2]>, LineError> {
         if !origin.is_finite() || !min.is_finite() || !max.is_finite() || min >= max {
             return Err(LineError::InvalidRange);
         }
         let columns = resolution.columns()?;
         let (x, y) = (self.x.values(), self.y.values());
-        let start = partition(x, |x| x - origin < min).saturating_sub(1);
-        let end = (partition(x, |x| x - origin <= max) + 1).min(x.len());
+        let start = partition(x, |x| axes.position(x - origin) < min).saturating_sub(1);
+        let end = (partition(x, |x| axes.position(x - origin) <= max) + 1).min(x.len());
         let mut selection = Selection {
             x,
             y,
             origin,
+            axes,
             min,
             max,
             columns,
@@ -235,6 +282,7 @@ struct Selection<'a> {
     x: &'a [f64],
     y: &'a [f64],
     origin: f64,
+    axes: LogAxes,
     min: f64,
     max: f64,
     columns: u32,
@@ -248,7 +296,7 @@ struct Selection<'a> {
 impl Selection<'_> {
     // Each outside neighbor has a column of its own.
     fn column_of(&self, x: f64) -> i64 {
-        let x = x - self.origin;
+        let x = self.axes.position(x - self.origin);
         if x < self.min {
             return -1;
         }
@@ -269,8 +317,18 @@ impl Selection<'_> {
         (position as i64).min(i64::from(self.columns - 1))
     }
 
+    // Log scales preserve order. A block without NaNs is drawable in full
+    // if its two x endpoints and both y extrema are drawable.
+    fn drawable(&self, x: usize, y: usize) -> bool {
+        if self.axes == LogAxes::default() {
+            !self.x[x].is_nan() && !self.y[y].is_nan()
+        } else {
+            self.axes.visible(self.x[x] - self.origin, self.y[y])
+        }
+    }
+
     // Visit blocks from left to right. A complete block in one column can
-    // contribute its four samples at once, unless a NaN marks a break.
+    // contribute its four samples at once unless it contains a break.
     fn visit(&mut self, levels: &[Vec<Option<Extrema>>], index: usize, visible: Range<usize>) {
         let span = BLOCK << (levels.len() - 1);
         let start = index * span;
@@ -282,11 +340,25 @@ impl Selection<'_> {
         if visible.start <= start
             && end <= visible.end
             && let Some(extrema) = blocks[index]
-            && self.column_of(self.x[start]) == self.column_of(self.x[end - 1])
         {
-            self.move_to(self.x[start]);
-            self.include(start, end - 1, extrema);
-        } else if children.is_empty() {
+            if self.axes.y && self.y[extrema.high] <= 0. {
+                // A run of gaps only changes the first and last columns.
+                self.move_to(self.x[start]);
+                self.gap();
+                self.move_to(self.x[end - 1]);
+                self.gap();
+                return;
+            }
+            if self.drawable(start, extrema.low)
+                && self.drawable(end - 1, extrema.high)
+                && self.column_of(self.x[start]) == self.column_of(self.x[end - 1])
+            {
+                self.move_to(self.x[start]);
+                self.include(start, end - 1, extrema);
+                return;
+            }
+        }
+        if children.is_empty() {
             self.scan(start.max(visible.start)..end.min(visible.end));
         } else {
             self.visit(children, index * 2, visible.clone());
@@ -299,7 +371,7 @@ impl Selection<'_> {
             if !self.x[i].is_nan() {
                 self.move_to(self.x[i]);
             }
-            if self.x[i].is_nan() || self.y[i].is_nan() {
+            if !self.drawable(i, i) {
                 self.gap();
             } else {
                 self.include(i, i, Extrema::sample(i));

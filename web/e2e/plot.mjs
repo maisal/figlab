@@ -29,6 +29,13 @@ try {
       failures.push(request.method() + " " + request.url());
   });
   await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    window.screens = [];
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message.kind === "points" && message.target.kind === "screen")
+        window.screens.push({ ...message.target, paths: message.paths });
+      return post.call(this, message, ...args);
+    };
     const NativePath = globalThis.Path2D;
     window.outlines = 0;
     window.paints = 0;
@@ -198,6 +205,67 @@ try {
       path: process.env.FIGLAB_MULTI_SCREENSHOT,
       fullPage: true,
     });
+  // Temporary operations affect screen requests, never the graph or its export.
+  const legend = page.getByRole("group", { name: "Legend" });
+  const labels = legend.locator(".legend-label");
+  assert.equal(await labels.count(), 2);
+  assert.ok(
+    await labels.evaluateAll((nodes) =>
+      nodes.every((n) => n.scrollWidth <= n.clientWidth + 1),
+    ),
+    "short legend names must fit in WebKit too",
+  );
+  const entry = (name) => legend.getByRole("button", { name, exact: true });
+  const box = await page
+    .getByRole("img", { name: "value vs step" })
+    .boundingBox();
+  const cx = box.x + box.width * 0.55;
+  const cy = box.y + box.height * 0.45;
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -160);
+  await page.waitForFunction(() => window.screens.at(-1)?.xRange?.[0] > 0);
+  const zoom = await page.evaluate(() => window.screens.at(-1).xRange);
+  assert.ok(zoom[1] < 3);
+  async function drag(dx, dy) {
+    await page.mouse.move(cx - 40, cy - 35);
+    await page.mouse.down();
+    await page.mouse.move(cx + dx, cy + dy, { steps: 4 });
+    await page.mouse.up();
+  }
+  await drag(60, 45);
+  await page.waitForFunction(([lo, hi]) => {
+    const bounds = window.screens.at(-1)?.xRange;
+    return bounds && bounds[1] - bounds[0] < (hi - lo) * 0.7;
+  }, zoom);
+  const start = await page.evaluate(() => window.screens.at(-1).xRange[0]);
+  // A toolbar click leaves focus on its button. Space must pan the plot.
+  await page.getByRole("button", { name: "Reset view" }).focus();
+  await page.mouse.move(cx, cy);
+  await page.keyboard.down("Space");
+  await drag(10, 5);
+  await page.keyboard.up("Space");
+  await page.waitForFunction(
+    (x) => window.screens.at(-1)?.xRange?.[0] < x,
+    start,
+  );
+  await entry("signal").click();
+  await page.waitForFunction(() => window.screens.at(-1).paths.length === 1);
+  assert.equal(await entry("signal").getAttribute("aria-pressed"), "false");
+  assert.ok(await series("signal").isChecked());
+  assert.deepEqual(await save(), multi);
+  await page.mouse.dblclick(cx, cy);
+  await page.waitForFunction(() => !window.screens.at(-1).xRange);
+  await entry("signal").dblclick();
+  assert.equal(await entry("energy").getAttribute("aria-pressed"), "false");
+  assert.equal(await entry("signal").getAttribute("aria-pressed"), "true");
+  await entry("signal").dblclick();
+  await page.waitForFunction(() => window.screens.at(-1).paths.length === 2);
+  const logY = page.getByRole("button", { name: "Log Y", exact: true });
+  await logY.click();
+  await page.waitForFunction(() => window.screens.at(-1).logY);
+  assert.deepEqual(await save(), multi);
+  await logY.click();
+  await page.waitForFunction(() => !window.screens.at(-1).logY);
   await series("energy").click();
   await page.getByRole("img", { name: "signal vs step" }).waitFor();
   const one = await save();
@@ -245,6 +313,9 @@ try {
   await page.getByRole("heading", { level: 1, name: "table.csv" }).waitFor();
   const timeMode = page.getByRole("combobox", { name: "X-axis labels" });
   assert.equal(await timeMode.inputValue(), "calendar");
+  assert.ok(
+    await page.getByRole("button", { name: "Log X", exact: true }).isDisabled(),
+  );
   const beforeTable = await save();
   assert.match(beforeTable.toString(), /timestamp \(2026-03-01\)/);
   assert.match(beforeTable.toString(), /00:00:00/);

@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 
 use figlab_core::{
     array::NumericArray,
-    line::{LineError, LineTrace, Resolution},
+    line::{LineError, LineTrace, LogAxes, Resolution},
     store::{OnConflict, Store},
 };
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
@@ -403,7 +403,7 @@ impl Samples {
         export_width_pt: Option<f64>,
     ) -> Result<Vec<f64>, JsError> {
         let resolution = export_width_pt.map_or(Resolution::Screen { columns }, export_resolution);
-        self.select(paths_json, counts, resolution, None)
+        self.select(paths_json, counts, resolution, None, LogAxes::default())
     }
 
     /// Select an inclusive x window in plot coordinates. Date-time axes use
@@ -421,6 +421,34 @@ impl Samples {
             counts,
             Resolution::Screen { columns },
             Some([min, max]),
+            LogAxes::default(),
+        )
+    }
+
+    /// Select unscaled screen pairs for the requested axes. For a log x
+    /// axis the limits are base-10 logarithms. Omit both for automatic bounds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn scaled_points(
+        &self,
+        paths_json: &str,
+        counts: &mut [u32],
+        columns: u32,
+        x_min: Option<f64>,
+        x_max: Option<f64>,
+        log_x: bool,
+        log_y: bool,
+    ) -> Result<Vec<f64>, JsError> {
+        let range = match (x_min, x_max) {
+            (Some(min), Some(max)) => Some([min, max]),
+            (None, None) => None,
+            _ => return Err(file_error(&self.file, "invalid x range")),
+        };
+        self.select(
+            paths_json,
+            counts,
+            Resolution::Screen { columns },
+            range,
+            LogAxes { x: log_x, y: log_y },
         )
     }
 }
@@ -432,6 +460,7 @@ impl Samples {
         counts: &mut [u32],
         resolution: Resolution,
         range: Option<[f64; 2]>,
+        axes: LogAxes,
     ) -> Result<Vec<f64>, JsError> {
         let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
         if paths.len() != counts.len() {
@@ -440,7 +469,7 @@ impl Samples {
         let lines = self
             .lines
             .borrow_mut()
-            .select(&self.store, &paths, resolution, range, |x| {
+            .select_scaled(&self.store, &paths, resolution, range, axes, |x| {
                 self.origins
                     .get(x.strip_prefix("root.").unwrap_or(x))
                     .copied()

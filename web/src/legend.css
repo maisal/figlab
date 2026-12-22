@@ -1,0 +1,47 @@
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px 6px;
+  max-height: 9rem;
+  overflow: auto;
+  padding: 4px;
+}
+.plot-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 2rem;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: transparent;
+  color: #142b29;
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+.plot-legend button:hover {
+  background: #edf4f1;
+}
+.plot-legend button:focus-visible {
+  outline: 2px solid #006957;
+  outline-offset: 1px;
+}
+.legend-line {
+  flex: none;
+  width: 1.35rem;
+  height: 3px;
+  border-radius: 2px;
+}
+.legend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plot-legend [aria-pressed="false"] .legend-line {
+  opacity: 0.35;
+}
+.plot-legend [aria-pressed="false"] .legend-label {
+  color: #5d716b;
+  text-decoration: line-through;
+}

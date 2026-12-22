@@ -1,6 +1,9 @@
 import { maxFileSize } from "./messages";
 import { useSignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useLayoutEffect } from "preact/hooks";
+import { Navigation, type Bounds } from "./navigation";
+import { Legend } from "./legend";
+import { frames } from "./frames";
 import { Painter } from "./canvas";
 import { createPlotBridge, type PlotBridge } from "./bridge";
 import { TableButton } from "./table";
@@ -31,6 +34,11 @@ export function App({
   const input = useRef<HTMLInputElement>(null);
   const about = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const navigation = useRef<Navigation | null>(null);
+  const redraw = useRef<(() => void) | null>(null);
+  const hidden = useSignal<string[]>([]);
+  const logX = useSignal(false);
+  const logY = useSignal(false);
   const draftCanvas = useRef<HTMLCanvasElement>(null);
   const importing = useSignal<AbortController | null>(null);
   const previewRows = useSignal(0);
@@ -55,38 +63,79 @@ export function App({
     [],
   );
   const plot = current.value;
-  useEffect(() => {
+  const xScale = logX.value;
+  const yScale = logY.value;
+  const toggle = useCallback(
+    (axis: "x" | "y") => {
+      if (
+        !plot ||
+        busy.peek() ||
+        hidden.peek().length === plot.graph.traces.length
+      )
+        return;
+      error.value = "";
+      if (axis === "x") {
+        if (plot.graph.axes.xTimeOrigin !== undefined) {
+          error.value = "Choose elapsed seconds before using a log X axis.";
+          return;
+        }
+        logX.value = !logX.peek();
+      } else logY.value = !logY.peek();
+    },
+    [plot, busy, hidden, error, logX, logY],
+  );
+
+  function resetPlot() {
+    hidden.value = [];
+    logX.value = false;
+    logY.value = false;
+  }
+
+  useLayoutEffect(() => {
     const node = canvas.current;
     const session = bridge.current;
     if (!plot || !node || !session) return;
     const brush = (painter.current ??= new Painter());
-    let frame = 0;
-    let active = true;
-    const resize = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (!node.clientWidth) return;
-        const width = Math.max(
-          1,
-          Math.round(node.clientWidth * devicePixelRatio),
-        );
-        void session
-          .draw(width, (view) => {
-            if (active) brush.paint(node, view);
-          })
-          .catch((reason: unknown) => {
-            if (active) error.value = statusMessage(reason);
-          });
+    const queue = frames(
+      (frame, paint) => session.draw(frame.width, paint, frame),
+      (data, effective, requested) => {
+        nav.paint(data, effective, requested);
+      },
+      (reason) => {
+        error.value = statusMessage(reason);
+        // A log axis may lose its last positive pair on a legend change.
+        if (xScale || yScale) {
+          logX.value = false;
+          logY.value = false;
+        }
+      },
+    );
+    function request(bounds: Bounds | null) {
+      if (!node?.clientWidth) return;
+      const width = Math.max(
+        1,
+        Math.round(node.clientWidth * devicePixelRatio),
+      );
+      queue.request({
+        width,
+        bounds,
+        hidden: hidden.peek(),
+        logX: xScale,
+        logY: yScale,
       });
+    }
+    const nav: Navigation = new Navigation(node, request, brush, null, toggle);
+    navigation.current = nav;
+    redraw.current = () => {
+      request(nav.ranges);
     };
-    const observer = new ResizeObserver(resize);
-    observer.observe(node);
     return () => {
-      active = false;
-      cancelAnimationFrame(frame);
-      observer.disconnect();
+      navigation.current = null;
+      redraw.current = null;
+      queue.dispose();
+      nav.dispose();
     };
-  }, [plot, error]);
+  }, [plot, xScale, yScale, error, hidden, logX, logY, toggle]);
 
   async function openFile(
     file: File | undefined,
@@ -126,6 +175,7 @@ export function App({
           : undefined,
         overrides,
       );
+      resetPlot();
       current.value = { file: file.name, source: { file, overrides }, ...next };
     } catch (reason) {
       if (!controller?.signal.aborted) {
@@ -147,6 +197,7 @@ export function App({
     error.value = "";
     try {
       const next = await session.select(selection);
+      resetPlot();
       current.value = { file: plot.file, source: plot.source, ...next };
     } catch (reason) {
       error.value = statusMessage(reason);
@@ -311,6 +362,7 @@ export function App({
                 <div class="page">
                   <canvas
                     ref={canvas}
+                    tabIndex={-1}
                     role="img"
                     aria-label={
                       plot.graph.axes.left.label +
@@ -319,17 +371,61 @@ export function App({
                     }
                   />
                 </div>
+                <Legend
+                  traces={plot.graph.traces}
+                  hidden={hidden.value}
+                  onChange={(ids) => {
+                    hidden.value = ids;
+                    redraw.current?.();
+                  }}
+                />
+                <div class="view-tools">
+                  <button
+                    class="secondary"
+                    type="button"
+                    onClick={() => navigation.current?.reset()}
+                  >
+                    Reset view
+                  </button>
+                  {(["x", "y"] as const).map((axis) => (
+                    <button
+                      type="button"
+                      class="secondary"
+                      aria-pressed={axis === "x" ? xScale : yScale}
+                      disabled={
+                        !!busy.value ||
+                        hidden.value.length === plot.graph.traces.length ||
+                        (axis === "x" &&
+                          plot.graph.axes.xTimeOrigin !== undefined)
+                      }
+                      onClick={() => {
+                        toggle(axis);
+                      }}
+                    >
+                      Log {axis.toUpperCase()}
+                    </button>
+                  ))}
+                  <span>
+                    Drag or scroll to zoom · Space + drag to pan · L over an
+                    axis for log
+                  </span>
+                </div>
                 <div class="caption">
                   <span>
                     {plot.graph.size.plotWidth} × {plot.graph.size.plotHeight}{" "}
                     plot area
                   </span>
                   <span>
-                    {plot.graph.axes.xTimeOrigin !== undefined
-                      ? "Date and time"
-                      : plot.selection.elapsed
-                        ? "Elapsed seconds"
-                        : "Linear axes"}
+                    {hidden.value.length === plot.graph.traces.length
+                      ? "All series hidden"
+                      : xScale || yScale
+                        ? "Log " +
+                          (xScale && yScale ? "X and Y" : xScale ? "X" : "Y")
+                        : plot.graph.axes.xTimeOrigin !== undefined
+                          ? "Date and time"
+                          : plot.selection.elapsed
+                            ? "Elapsed seconds"
+                            : "Linear axes"}
                   </span>
                 </div>
               </div>

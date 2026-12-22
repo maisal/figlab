@@ -63,13 +63,41 @@ The x range spans the data. The y range adds
 absolute value on each side, or 1 if that step rounds to zero.
 Clamp the ends to finite values. With no finite pair use 0 to 1 on both axes.
 
+For a temporary screen view, `Renderer.draw_view` takes the same inputs
+as `draw_lines` and a fourth argument, a `Float64Array`. An empty array
+selects automatic ranges. Otherwise pass `[xMin, xMax, yMin, yMax]` in data
+units. Each pair must be finite and strictly increasing. Use the given
+ranges without padding, even if the selection is empty. Recompute the ticks.
+Clip each line segment to the plot, including the segments to neighbors
+beyond the visible x range. Start a new stroke when a line reenters the plot.
+
+`Renderer.view_bounds()` returns the four effective bounds of the last
+successful draw, including automatic bounds. It returns an empty array
+before the first draw. The bounds are separate from the FLDG bytes.
+A temporary view leaves the graph and SVG export unchanged.
+Export does not replace the screen bounds.
+
+`Renderer.draw_scaled` takes the same inputs as `draw_view` followed by
+two booleans, `log_x` and `log_y`. Pass the original sample values.
+On a log axis the renderer takes log10 before finding ranges and clipping.
+The supplied bounds and the result of `view_bounds()` use log10 units on
+that axis. For example, bounds of 0 to 2 display values from 1 to 100.
+A zero or negative value on a log axis breaks the stroke and excludes
+the pair from both ranges. If no usable pair remains, automatic log ranges
+fail and the previous draw stays available. Explicit ranges can show an
+empty plot. A constant log coordinate gets half a decade on each side.
+
+Log tick labels show the original values. Use powers of ten when at least
+two are visible. For narrower views, choose ticks in the original units
+and space them by their logarithms.
+
 Draw the left and bottom axes as one 0.75 pt stroke with three vertices.
 The round join connects the axes at the lower left. Ticks point inward.
 The visible length is 3.5 pt from the inner edge of the axis line, as in the
 [common style](../tests/figures/README.md#common-style).
 The path runs 3.875 pt from the centerline, capped at the opposite plot edge.
 
-Major steps use 1, 2 or 5 times a power of ten. Allow for rounding at
+Linear major steps use 1, 2 or 5 times a power of ten. Allow for rounding at
 both ends of the range and keep ticks within the plot. Use one number
 format and one decimal precision per axis, including zero. If shaped labels
 would overlap, keep every second, third or later tick until they fit.

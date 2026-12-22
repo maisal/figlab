@@ -14,7 +14,9 @@ the matching Playwright browser installed.
 The test starts Vite preview on the local machine. It drops an invalid file
 and then the shared CSV. It checks the canvas, reuse of Arimo glyph paths
 and both downloads across a resize. It then opens a mixed TSV, checks two line colors,
-changes both axes and tests recovery from a rejected column selection.
+zooms with the wheel and a box, pans with Space and resets the range.
+It hides and isolates lines, changes the Y scale and checks the unchanged SVG.
+It changes both axes and tests recovery from a rejected column selection.
 It also checks the read-only table, index navigation and SVG output after closing it.
 Set `FIGLAB_MULTI_SCREENSHOT` to a PNG path to capture the multi-line plot.
 Use `FIGLAB_TABLE_SCREENSHOT` to capture the table. Set `FIGLAB_REFERENCE` to the

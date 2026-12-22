@@ -1,5 +1,5 @@
 // The Rust encoder and this reader share docs/draw-data.md. The view is
-// borrowed for one synchronous draw. Only the glyph paths survive it.
+// borrowed for one synchronous draw. Keep glyph paths and painted images only.
 class Reader {
   offset = 0;
   constructor(readonly data: DataView) {}
@@ -120,34 +120,55 @@ function labels(
   }
 }
 
+export type PlotRect = { x: number; y: number; width: number; height: number };
+type Layers = { axes: HTMLCanvasElement; series: HTMLCanvasElement };
+
 /** One painter per active Arimo face. Scale the whole page, including its margins. */
 export class Painter {
   private readonly paths = new Map<number, Path2D>();
 
-  paint(canvas: HTMLCanvasElement, data: DataView) {
+  paint(canvas: HTMLCanvasElement, data: DataView, layers?: Layers): PlotRect {
     const reader = new Reader(data);
     reader.header("FLDG", 2);
     const w = reader.pt();
     const h = reader.pt();
-    reader.offset += 32; // Plot bounds are already applied to the strokes.
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas is unavailable.");
+    const x = reader.pt();
+    const y = reader.pt();
+    const width = reader.pt();
+    const height = reader.pt();
     const rect = canvas.getBoundingClientRect();
     canvas.width = Math.max(1, Math.round(rect.width * devicePixelRatio));
     canvas.height = Math.max(1, Math.round(rect.height * devicePixelRatio));
     const scale = Math.min(canvas.width / w, canvas.height / h);
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.translate(
-      (canvas.width - w * scale) / 2,
-      (canvas.height - h * scale) / 2,
-    );
-    ctx.scale(scale, scale);
-    ctx.lineJoin = "round";
-    ctx.fillStyle = "black";
+    const left = (canvas.width - w * scale) / 2;
+    const top = (canvas.height - h * scale) / 2;
+    const prepare = (target: HTMLCanvasElement, background: boolean) => {
+      if (target !== canvas) {
+        target.width = canvas.width;
+        target.height = canvas.height;
+      }
+      const ctx = target.getContext("2d");
+      if (!ctx) throw new Error("Canvas is unavailable.");
+      if (background) {
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.translate(left, top);
+      ctx.scale(scale, scale);
+      ctx.lineJoin = "round";
+      ctx.fillStyle = "black";
+      return ctx;
+    };
+    const axes = prepare(layers?.axes ?? canvas, true);
+    const series = layers ? prepare(layers.series, false) : axes;
+    if (layers) {
+      series.beginPath();
+      series.rect(x, y, width, height);
+      series.clip();
+    }
     const strokes = reader.u32();
     for (let i = 0; i < strokes; ++i) {
-      reader.byte(); // Stroke kind. Each stroke carries its own color and width.
+      const ctx = reader.byte() === 2 ? series : axes;
       const rgb = [reader.byte(), reader.byte(), reader.byte()].join(",");
       ctx.strokeStyle = `rgb(${rgb})`;
       ctx.lineWidth = reader.pt();
@@ -159,8 +180,14 @@ export class Painter {
       }
       ctx.stroke();
     }
-    labels(reader, ctx, this.paths);
+    labels(reader, axes, this.paths);
     if (reader.offset !== data.byteLength)
       throw new Error("Unexpected figure data.");
+    return {
+      x: left + x * scale,
+      y: top + y * scale,
+      width: width * scale,
+      height: height * scale,
+    };
   }
 }
