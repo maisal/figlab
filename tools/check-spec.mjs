@@ -11,7 +11,7 @@
 //   schema.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 
 const problems = [];
@@ -297,7 +297,9 @@ for (const path of [...filesUnder("docs", ".md"), "AGENTS.md", "README.md"]) {
 const testSchema = "tests/lang/expected.schema.json";
 if (existsSync(testSchema)) {
   const check = ajv.compile(readJson(testSchema));
-  for (const path of filesUnder("tests/lang", ".expected.json")) {
+  // Files in inputs/ are script data even if their names look like cases.
+  const cases = (suffix) => filesUnder("tests/lang", suffix).filter((path) => !path.split(sep).includes("inputs"));
+  for (const path of cases(".expected.json")) {
     const data = readJson(path);
     if (!check(data)) {
       for (const e of check.errors ?? []) problem(path, `${e.instancePath || "/"} ${e.message ?? ""}`);
@@ -326,7 +328,7 @@ if (existsSync(testSchema)) {
       }
     }
   }
-  for (const path of [...filesUnder("tests/lang", ".figc"), ...filesUnder("tests/lang", ".figf")]) {
+  for (const path of [...cases(".figc"), ...cases(".figf")]) {
     if (!existsSync(path.replace(/\.fig[cf]$/, ".expected.json"))) {
       problem(path, "there is no matching .expected.json file");
     }

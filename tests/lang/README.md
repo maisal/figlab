@@ -1,10 +1,10 @@
 # Language conformance tests
 
 These tests define how an implementation of the figlab command language must behave (docs/language.md 10.4).
-Run the syntax cases from the repository root with a native build.
+Run the syntax and execution cases from the repository root with a native build.
 
 ```sh
-mise exec -- cargo run --locked -p figlab-cli -- test tests/lang/syntax
+mise exec -- cargo run --locked -p figlab-cli -- test tests/lang
 ```
 
 `figlab test <dir>` searches the directory and its subdirectories for pairs.
@@ -15,10 +15,21 @@ Exit status is 0 on success, 1 on failure and 2 for incorrect usage.
 An empty suite, an incomplete or ambiguous pair, a malformed expectation or a link inside the tree fails the run.
 An empty source file is a valid case.
 
-The CLI currently supports only `parse`. It reports each unsupported mode as a failure.
-For example, `figlab test tests/lang` also finds the `run` cases under [m2/](m2/README.md) and fails.
-Those cases still run in the Rust tests for `figlab-runner`.
-The Rust CI job runs the CLI on `tests/lang/syntax` through its integration tests.
+The CLI supports `parse` and the [M2 commands](m2/README.md) in `run`.
+A `check` case or a `.figf` file in `run` mode fails as unsupported.
+The Rust CI job runs the CLI on `tests/lang` through its integration tests.
+
+Each `run` case starts with an empty session and graph model.
+A case can have an `inputs/` directory next to the script.
+Each directory under `inputs/` names a source and holds its input files.
+All files under `inputs/` are fixture data, even names ending in `.figc`, `.figf` or `.expected.json`.
+The CLI reads their bytes on demand. Their modification time in the test is zero.
+For example, `m2/inputs/raw/utf8_bom.csv` makes the CSV available under the source `raw`.
+Scripts can only read from this fixture map.
+The host renders SVGs in memory and records the set of paths written before the first error.
+It compares those paths to `outputs` in any order. It never saves the SVGs to disk.
+The `help` command resolves its topic as usual. Only the test report goes to standard output.
+The runner tests also exercise the same M2 cases with a separate host.
 `mise run check:lang` separately checks the schema, folder rules, known error codes and line numbers.
 
 The Rust tests in `figlab-lang` run the lexer and parser on every file in `syntax/`.

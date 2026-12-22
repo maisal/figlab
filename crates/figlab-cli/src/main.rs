@@ -82,13 +82,17 @@ fn run(script: &Path, dir: &Path) -> Result<(), String> {
         shaper: TextShaper::bundled()
             .map_err(|e| startup_error(Path::new("Arimo-Regular.ttf"), e))?,
     };
+    run_sync(&mut project, &bytes).map_err(|error| error.to_string())
+}
+
+fn run_sync(host: &mut impl Host, bytes: &[u8]) -> Result<(), figlab_runner::RunError> {
     let mut session = Session::default();
-    let mut task = pin!(session.run(&mut project, &bytes));
+    let mut task = pin!(session.run(host, bytes));
     // The CLI host completes every operation synchronously.
     let Poll::Ready(result) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
         unreachable!("the native host never suspends")
     };
-    result.map_err(|error| error.to_string())
+    result
 }
 
 struct Project {
@@ -122,12 +126,18 @@ impl Host for Project {
         file: &str,
         store: &Store,
     ) -> Result<(), ExportError> {
+        let text = self.graph_svg(graph, store)?;
+        files::write_svg(file, text.as_bytes()).map_err(|e| ExportError::File(e.kind().to_string()))
+    }
+}
+
+impl Project {
+    fn graph_svg(&self, graph: &str, store: &Store) -> Result<String, ExportError> {
         let Some(graph) = self.model.get(graph) else {
             let name = Name::new(graph).map_err(ExportError::Graph)?;
             return Err(ExportError::Graph(GraphError::Undefined(name)));
         };
-        let text = render(graph, store, &self.shaper)?;
-        files::write_svg(file, text.as_bytes()).map_err(|e| ExportError::File(e.kind().to_string()))
+        render(graph, store, &self.shaper)
     }
 }
 

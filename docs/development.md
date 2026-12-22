@@ -421,7 +421,7 @@ CI jobs (`ci.yml`):
 
 | Job | Content |
 |---|---|
-| rust | Format check, clippy (warnings are errors), Rust tests including `figlab test tests/lang/syntax`, and a wasm target check of all boundary packages |
+| rust | Format check, clippy (warnings are errors), Rust tests including `figlab test tests/lang`, and a wasm target check of all boundary packages |
 | lang | Schema and consistency checks of `spec/*.json` and the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). Checking the code examples in docs/ will follow when `figlab check` is available |
 | english | Fails if CJK text appears outside test fixtures (6.4) |
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
@@ -593,7 +593,7 @@ Third-party notices:
 | Kind | Location | What it checks | How to run |
 |---|---|---|---|
 | Unit tests | Each crate, web/src | Single functions and components | `mise run check`, CI |
-| Language conformance tests | tests/lang | Grammar, semantics, error codes (language.md 10.4) | `figlab test tests/lang/syntax` for parsing, CI for [all current cases](../tests/lang/README.md) |
+| Language conformance tests | tests/lang | Grammar, semantics, error codes (language.md 10.4) | `figlab test tests/lang` for [parsing and M2 execution](../tests/lang/README.md) |
 | Numerical verification | tests/numeric | Correctness of built-in functions and fitting | CI |
 | Import tests | tests/import | Automatic CSV detection (spec.md 10.1) | CI |
 | Figure comparison | tests/figures | The acceptance figures have not changed | `mise run figures`, CI |
