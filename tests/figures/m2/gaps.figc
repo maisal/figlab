@@ -1,0 +1,5 @@
+source raw
+load "missing_values.csv" from=raw format=csv header=1
+graph fig1 width=60mm height=45mm
+plot fig1 value vs channel
+export fig1 "fig1.svg"

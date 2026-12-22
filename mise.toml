@@ -15,7 +15,16 @@ cargo-deny = "0.20.2"
 
 [tasks.check]
 description = "Checks to pass before opening a PR"
-depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web"]
+depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web", "figures"]
+
+[tasks.figures]
+description = "Compare the M2 CLI output with the reviewed SVG and check missing samples"
+run = [
+    "cargo build --release --locked -p figlab-cli",
+    "cargo build --release --locked -p figlab-runner --example figure_points",
+    "node --test tools/figures.test.mjs",
+    "node tools/figures.mjs native",
+]
 
 [tasks."check:rust"]
 description = "Rust format check, clippy, tests, and a wasm build check"

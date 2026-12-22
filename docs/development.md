@@ -185,7 +185,7 @@ Run with `mise run <task>`. A task always uses the tool versions pinned in 3.1. 
 | `mise run dev` | Builds both wasm modules and starts the web app locally |
 | `mise run install:web` | Installs the npm packages from `pnpm-lock.yaml`. `check:lang`, `check:web`, `check:deps`, and `dev` run it first |
 | `mise run e2e` | End-to-end tests in browsers (Playwright) |
-| `mise run figures` | Exports the acceptance figures and compares them with the expected ones |
+| `mise run figures` | Runs the [M2 comparison](../tests/figures/m2/README.md) with the release CLI. Included in `mise run check` |
 | `mise run push <BOOKMARK>` | Passes `check`, then pushes the bookmark with `jj git push -b BOOKMARK`. Replaces a pre-push hook. Name bookmarks as in 6.1 |
 
 Example definitions:
@@ -193,7 +193,7 @@ Example definitions:
 ```toml
 [tasks.check]
 description = "Checks to pass before opening a PR"
-depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web"]   # dependencies run in parallel
+depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web", "figures"]   # dependencies run in parallel
 
 [tasks."check:rust"]
 run = [
@@ -389,11 +389,11 @@ CI jobs (`ci.yml`):
 | lang | Language conformance tests (`tests/lang`); runs the code examples in the documents (docs/) through `figlab check`; schema validation of `spec/*.json` and of the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). Until `figlab` exists, only these checks run |
 | english | Fails if CJK text appears outside test fixtures (6.4) |
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
-| determinism | Runs the same conformance tests and acceptance figures on Linux (x86_64), macOS (arm64), and wasm (on Node). Checks that the result hashes match (spec.md Section 13, "Reproducibility") |
+| determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, macOS arm64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
 | numeric | Comparison with the certified values of NIST StRD |
 | web | Production build and wasm smoke test, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
 | e2e | Playwright. All features in Chromium; Quick Plot and export in Firefox and WebKit. Includes graph interactions (zoom, tooltips, showing/hiding series from the legend, the view-state export dialog) |
-| figures | Exports the acceptance figures and compares them with the expected SVG/PNG. On differences, diff images are kept as artifacts |
+| figures | Runs the [M2 figure comparison](../tests/figures/m2/README.md) on macOS arm64. The web job runs it on Linux and wasm and compares Chrome and Firefox downloads to the Linux CLI. Both jobs keep actual files and any SVG diffs for seven days. M5 adds the five publication figures and image diffs |
 
 - Actions are pinned by commit hash, not by version tag. A tag can be moved to other code, but a hash cannot.
 - Each job installs only the tools it needs (`install_args` of `jdx/mise-action`) and runs its task with `mise run --skip-tools`, so it does not install the other tools.

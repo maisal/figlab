@@ -6,6 +6,7 @@
 /web/dist/
 /web/wasm/
 !/web/public/plot.svg
+!/tests/figures/m2/expected.svg
 
 # Build output and downloads of the experiments (experiments/README.md)
 /experiments/*/target/

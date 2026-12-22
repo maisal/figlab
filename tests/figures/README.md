@@ -1,5 +1,11 @@
 # Acceptance figures
 
+The [M2 CSV comparison](m2/README.md) checks a small line plot against
+its reviewed SVG and checks gaps in a second plot. Run `mise run figures`.
+The five publication figures below remain the targets for M5.
+
+## M5 publication figures
+
 These figures define what figlab must be able to draw.
 The MVP is complete when figlab reproduces all of them (docs/spec.md Section 14).
 

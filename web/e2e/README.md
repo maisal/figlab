@@ -15,6 +15,7 @@ The test starts Vite preview on the local machine. It drops an invalid file
 and then the shared CSV. It checks the canvas, reuse of Arimo glyph paths
 and both downloads across a resize. Set `FIGLAB_REFERENCE` to the
 [CLI output](../../tests/lang/m2/README.md) to compare both paths byte for byte.
-Set `FIGLAB_OUTPUT` to keep the first download. To check a running site, set
+Set `FIGLAB_OUTPUT` and `FIGLAB_RESIZED_OUTPUT` to two different file paths
+to keep both downloads even if the comparison fails. To check a running site, set
 `FIGLAB_URL` to its root URL with a trailing slash and run
 `node web/e2e/plot.mjs` from the repository root.
