@@ -4,6 +4,7 @@
 # Build output
 /target/
 /web/dist/
+/web/public/THIRD-PARTY-NOTICES.html
 /web/wasm/
 !/web/public/plot.svg
 !/tests/figures/m2/expected.svg

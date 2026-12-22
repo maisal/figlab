@@ -45,6 +45,42 @@ button:disabled {
 .secondary:hover {
   background: #edfaf4;
 }
+.about {
+  color: #005f50;
+  background: transparent;
+  padding: 8px;
+  margin-left: auto;
+}
+.about:hover {
+  background: #edfaf4;
+}
+.secondary + .about {
+  margin-left: 0;
+}
+dialog {
+  width: min(90%, 25rem);
+  padding: 24px;
+  border: 1px solid #d8e1de;
+  border-radius: 12px;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #142b2959;
+}
+dialog h2 {
+  margin: 0 0 12px;
+}
+dialog p {
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+dialog a {
+  color: #006957;
+}
+dialog form {
+  margin-top: 20px;
+  text-align: right;
+}
 .workspace {
   min-height: 100vh;
   min-height: 100dvh;
@@ -59,6 +95,7 @@ header,
   align-items: center;
 }
 header {
+  flex-wrap: wrap;
   gap: 18px;
   padding: 15px clamp(16px, 4vw, 64px);
   background: #fff;
@@ -171,8 +208,7 @@ canvas {
     gap: 10px;
   }
   .section {
-    padding-left: 10px;
-    font-size: 0.8rem;
+    display: none;
   }
   button {
     padding: 10px 12px;

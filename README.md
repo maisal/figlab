@@ -10,12 +10,13 @@ A command line tool, `figlab`, gives the same results as the browser app.
 
 ## Status
 
-figlab is at the start of implementation. The foundation is done (roadmap.md M0):
+Quick Plot draws a line from the first two columns of a UTF-8 CSV file.
+Use a header row and numeric data. Sort the first column (x) in ascending order.
 
-- The command language is fixed for the MVP: [language.md](docs/language.md), [spec/commands.json](spec/commands.json), [spec/errors.json](spec/errors.json), and the first [conformance tests](tests/lang).
-- The Rust workspace and the web app have empty skeletons. CI checks every pull request.
-
-The app does not do anything useful yet. The documents below describe what will be built.
+After [Pages deployment](docs/pages.md), open [Quick Plot](https://maisal.github.io/figlab/).
+Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.
+The [command-line example](tests/lang/m2/README.md) shows how to draw the same plot
+with `figlab run` and compare the two files.
 
 ## Development
 

@@ -24,6 +24,7 @@ export function App({
   connect?: () => Promise<PlotBridge>;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const about = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const bridge = useRef<PlotBridge | null>(null);
   const disposed = useRef(false);
@@ -169,7 +170,24 @@ export function App({
             Open CSV
           </button>
         )}
+        <button
+          class="about"
+          aria-haspopup="dialog"
+          onClick={() => about.current?.showModal()}
+        >
+          About
+        </button>
       </header>
+      <dialog ref={about} aria-labelledby="about-title">
+        <h2 id="about-title">About figlab</h2>
+        <p>Quick Plot turns a CSV file into a line graph in your browser.</p>
+        <a href="./THIRD-PARTY-NOTICES.html" target="_blank" rel="noopener">
+          Third-party notices
+        </a>
+        <form method="dialog">
+          <button>Close</button>
+        </form>
+      </dialog>
       <div class="stage">
         {plot ? (
           <div class="result">

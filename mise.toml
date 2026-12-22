@@ -61,11 +61,17 @@ run = [
     "pnpm run -s build",
     "node tools/check-wasm.mjs",
     "node tools/check-worker.mjs",
+    "node --test tools/pages.test.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",
     "pnpm run -s format:check",
     "pnpm run -s test",
 ]
+
+[tasks.notices]
+description = "Generate third-party notices for the dev server and production build"
+# Fetch the locked packages before cargo-about reads local licenses offline.
+run = ["cargo fetch --locked", "node tools/notices.mjs"]
 
 [tasks."install:web"]
 description = "Install the npm packages from pnpm-lock.yaml"

@@ -11,8 +11,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite web",
-    "build": "mise run --skip-tools wasm && vite build web",
+    "dev": "mise run --skip-tools notices && vite web",
+    "build": "mise run --skip-tools wasm && mise run --skip-tools notices && vite build web",
     "typecheck": "tsc -p web",
     "lint": "eslint web",
     "format:check": "prettier --check web",
