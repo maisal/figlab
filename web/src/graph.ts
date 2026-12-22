@@ -16,14 +16,28 @@ export type Trace = {
   xAxis: "bottom";
   yAxis: "left";
   visible?: boolean;
-  style: { mode: "line"; color: `#${string}`; width: Length; dash: "solid" };
+  style: {
+    mode: "line" | "bars";
+    color: `#${string}`;
+    width: Length;
+    dash: "solid";
+  };
 };
+
+export type Bars =
+  | { kind: "histogram"; bins: number; width: number }
+  | { kind: "group" | "stack" | "count"; labels: string[] };
 
 export type Graph = {
   id: string;
   size: { plotWidth: Length; plotHeight: Length; margins: "auto" };
   font: { family: "Arimo"; size: Length; tickSize: Length };
-  axes: { bottom: Axis<"bottom">; left: Axis<"left">; xTimeOrigin?: number };
+  axes: {
+    bottom: Axis<"bottom">;
+    left: Axis<"left">;
+    xTimeOrigin?: number;
+    bars?: Bars;
+  };
   traces: Trace[];
 };
 

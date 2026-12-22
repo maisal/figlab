@@ -123,7 +123,9 @@
   font-size: 0.86rem;
   font-weight: 600;
 }
-.time-axis select {
+.time-axis select,
+.time-axis input,
+.category-editor textarea {
   font: inherit;
   font-weight: 400;
   background: white;
@@ -131,4 +133,25 @@
   border: 1px solid #a6beb7;
   border-radius: 6px;
   padding: 7px;
+}
+.bins input {
+  width: 7rem;
+}
+.bins button {
+  font-size: inherit;
+}
+.category-editor h2 {
+  margin: 0;
+}
+.category-editor form {
+  text-align: left;
+}
+.category-editor textarea {
+  width: 100%;
+  margin: 10px 0;
+  resize: vertical;
+}
+.category-editor button {
+  padding: 8px 12px;
+  margin-right: 8px;
 }

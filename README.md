@@ -11,14 +11,19 @@ A command line tool, `figlab`, gives the same results as the browser app.
 ## Status
 
 Quick Plot detects the separator, header, units and column types in a text table.
-Use UTF-8 or Shift_JIS. The initial X column must be in ascending order.
-Choose an X column and check one or more numeric Y columns to overlay lines.
+Use UTF-8 or Shift_JIS. For lines, choose an ascending numeric or date-time X
+and check one or more numeric Y columns.
 Date-time fields accept `YYYY-MM-DD HH:MM:SS` and `YYYY-MM-DDTHH:MM:SS`.
 In a whitespace-delimited table, quote a timestamp that contains a space.
 Quick Plot labels the X axis with dates and times without changing time zones.
 Use **X-axis labels** to switch to elapsed seconds. SVG uses the same labels.
 
-Drag a box or use the wheel to zoom. Hold Space and drag to pan. Double-click to reset.
+Choose a text X for grouped bars, stacked bars or category counts.
+Try [hardness.csv](tests/figures/fig05-grouped-bars/data/hardness.csv) and change **Category order**.
+For a numeric X, choose **Histogram** under **Chart type** and set the bin count.
+If a file cannot draw a line because X is out of order, choose **Plot histogram**.
+
+Category labels stay in place. For lines and histograms, drag a box or use the wheel to zoom. Hold Space and drag to pan. Double-click to reset.
 Use the legend to hide a line or double-click to isolate it. Press L over an axis to switch to a log scale.
 Move over a sample to read its values. Press H to compare lines at the same X.
 Click to pin a reading, use Ctrl+C or Command+C to copy it and press Escape to clear pins.

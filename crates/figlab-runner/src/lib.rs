@@ -197,9 +197,12 @@ impl Session {
                 )?;
             }
             Action::Graph { graph, at, replace } => {
-                host.apply(Operation::CreateGraph { graph, replace })
-                    .await
-                    .map_err(|e| RunError::graph(at, e))?;
+                host.apply(Operation::CreateGraph {
+                    graph: *graph,
+                    replace,
+                })
+                .await
+                .map_err(|e| RunError::graph(at, e))?;
             }
             Action::Plot {
                 graph,

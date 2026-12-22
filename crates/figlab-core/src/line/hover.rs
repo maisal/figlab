@@ -66,6 +66,67 @@ impl HoverQuery {
         self.unified
     }
 
+    /// Hit test the same clipped rectangles as the renderer. Unified mode
+    /// selects all bars of the same row, even when grouped side by side.
+    pub fn bars(
+        &self,
+        layout: crate::aggregate::bars::Arrangement,
+        lines: &[&[[f64; 2]]],
+    ) -> Option<Vec<(usize, HoverPoint)>> {
+        let [x0, x1, y0, y1] = self.bounds;
+        let [cx, cy] = self.cursor;
+        let project = |bar: crate::aggregate::bars::Bar| {
+            let [left, right] = bar.x;
+            let [base, tip] = bar.y;
+            if left >= x1 || right <= x0 || base.max(tip) < y0 || base.min(tip) > y1 {
+                return None;
+            }
+            let l = self.px(left.max(x0));
+            let r = self.px(right.min(x1));
+            let bottom = self.py(base.clamp(y0, y1));
+            let top = self.py(tip.clamp(y0, y1));
+            let dx = cx - cx.clamp(l, r);
+            let dy = if self.unified {
+                0.
+            } else {
+                cy - cy.clamp(top.min(bottom), top.max(bottom))
+            };
+            Some((
+                bar.series,
+                HoverPoint {
+                    index: bar.index,
+                    values: lines[bar.series][bar.index],
+                    pixels: [l.midpoint(r), top],
+                    distance_squared: dx * dx + dy * dy,
+                },
+            ))
+        };
+        let mut best: Option<(usize, HoverPoint)> = None;
+        layout.visit(lines, self.axes, |bar| {
+            if let Some(hit) = project(bar)
+                && hit.1.nearby()
+                && best.is_none_or(|(_, p)| hit.1.distance_squared < p.distance_squared)
+            {
+                best = Some(hit);
+            }
+        })?;
+        let Some(nearest) = best else {
+            return Some(Vec::new());
+        };
+        if !self.unified {
+            return Some(vec![nearest]);
+        }
+        let mut hits = Vec::new();
+        layout.visit(lines, self.axes, |bar| {
+            if bar.index == nearest.1.index
+                && let Some(hit) = project(bar)
+            {
+                hits.push(hit);
+            }
+        })?;
+        Some(hits)
+    }
+
     /// The same visible area, independent of the pointer and pixel size.
     pub fn same_view(&self, other: &Self) -> bool {
         self.bounds == other.bounds && self.axes == other.axes

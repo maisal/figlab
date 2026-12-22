@@ -3,6 +3,7 @@ import { maxFileSize } from "./messages";
 import init, { CsvInput, CsvStream, type Samples } from "../wasm/compute.js";
 import {
   initialSelection,
+  categorySelection,
   lineColumns,
   type Selection,
   type Column,
@@ -180,6 +181,25 @@ function describe(samples: Samples, name: string): Table {
   return { samples, name, columns, summary: parts.join(" · ") };
 }
 
+function firstPlot(source: Table, histogram?: boolean): Selection | null {
+  if (histogram) {
+    const x = lineColumns(source.columns).y.values().next().value;
+    if (x) return { x, y: [], bars: "histogram", bins: 50 };
+    throw new Error("A histogram needs a numeric column");
+  }
+  const selection = initialSelection(source.columns);
+  // Unordered numeric X cannot form a line. A table such as material,
+  // as_grown, annealed can still use its text X.
+  if (
+    selection &&
+    !selection.bars &&
+    source.columns.some((c) => c.type === "string") &&
+    !source.samples.ascending(selection.x)
+  )
+    return categorySelection(source.columns) ?? selection;
+  return selection;
+}
+
 async function plot(
   id: number,
   source: Table,
@@ -188,32 +208,60 @@ async function plot(
 ) {
   if (!selection)
     throw new Error(
-      `E5007: cannot read or write '${source.name}': a line plot needs an X column and a numeric Y column`,
+      `E5007: cannot read or write '${source.name}': choose a numeric pair or a text category`,
     );
   const { x, y } = selection;
   const choices = lineColumns(source.columns);
+  const category = choices.categories.has(x);
+  const histogram = selection.bars === "histogram";
+  const count = selection.bars === "count";
+  const aggregate = histogram || count;
+  const validX = histogram
+    ? choices.y.has(x)
+    : selection.bars
+      ? category
+      : choices.x.has(x);
   if (
-    !choices.x.has(x) ||
-    !y.length ||
+    !validX ||
+    aggregate !== (y.length === 0) ||
     y.some((key) => key === x || !choices.y.has(key)) ||
     new Set(y).size !== y.length
   )
     throw new Error("Invalid column selection");
   const { samples, columns, summary } = source;
   checkCancelled();
-  await apply(
-    id,
-    0,
-    samples.create_graph(x, y.length > 1, selection.elapsed ?? false),
-  );
-  for (const [index, name] of y.entries()) {
+  if (selection.bars) {
+    const pending = samples.prepare_bars(JSON.stringify(selection));
+    try {
+      for (const [step, operation] of pending.operations().entries()) {
+        checkCancelled();
+        await apply(id, step, operation);
+      }
+      checkCancelled();
+    } catch (error) {
+      pending.free();
+      throw error;
+    }
+    samples.set_bars(pending);
+  } else {
+    await apply(
+      id,
+      0,
+      samples.create_graph(x, y.length > 1, selection.elapsed ?? false),
+    );
+    for (const [index, name] of y.entries()) {
+      checkCancelled();
+      await apply(id, index + 1, samples.add_trace(x, name, index));
+    }
     checkCancelled();
-    await apply(id, index + 1, samples.add_trace(x, name, index));
+    samples.set_bars();
   }
-  checkCancelled();
   if (preview) {
-    const counts = new Uint32Array(y.length);
-    const paths = y.map((name) => ["root." + x, "root." + name]);
+    const paths = (aggregate ? [x] : y).map((name) => [
+      "root." + x,
+      "root." + name,
+    ]);
+    const counts = new Uint32Array(paths.length);
     const { buffer } = samples.points(JSON.stringify(paths), counts, 960);
     if (!(buffer instanceof ArrayBuffer))
       throw new Error("Expected a transferable buffer");
@@ -259,7 +307,7 @@ async function run(request: Request) {
     const samples = await read(request.file, preview, request.overrides);
     try {
       const next = describe(samples, request.file.name);
-      await plot(id, next, initialSelection(next.columns), preview);
+      await plot(id, next, firstPlot(next, request.histogram), preview);
       if (preview) {
         samples.free();
         return;

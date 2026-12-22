@@ -24,6 +24,7 @@ impl TryFrom<Vec<Graph>> for Model {
         // A case-sensitive sort need not put case variants next to one another.
         let mut ids = BTreeMap::new();
         for graph in &graphs {
+            graph.check_traces()?;
             if let Some(other) = ids.insert(graph.id.as_str().to_ascii_lowercase(), &graph.id) {
                 return Err(GraphError::conflict(graph.id.clone(), other));
             }
@@ -95,6 +96,8 @@ pub enum GraphError {
     },
     /// An ID or array path is malformed.
     InvalidName(String),
+    /// The selected trace style does not fit the graph.
+    InvalidStyle(&'static str),
     /// A plot dimension, font size or stroke width is invalid.
     InvalidLength {
         /// Original length literal.
@@ -123,7 +126,7 @@ impl GraphError {
             Self::CaseConflict { .. } => "E3003",
             Self::Exists(_) => "E3008",
             Self::InvalidName(_) => "E5006",
-            Self::InvalidLength { .. } => "E4005",
+            Self::InvalidLength { .. } | Self::InvalidStyle(_) => "E4005",
         }
     }
 }
@@ -134,6 +137,7 @@ impl std::fmt::Display for GraphError {
         match self {
             Self::Undefined(name) => write!(f, "undefined name '{}'", name.as_str()),
             Self::Exists(name) => write!(f, "'{}' already exists", name.as_str()),
+            Self::InvalidStyle(reason) => write!(f, "invalid value for option 'style': {reason}"),
             Self::InvalidName(name) => write!(f, "'{name}' is not a valid name"),
             Self::CaseConflict { name, other } => write!(
                 f,
@@ -161,6 +165,7 @@ pub fn apply(model: &Model, operation: Operation) -> Result<(Model, Operation), 
     let mut next = model.clone();
     let inverse = match operation {
         CreateGraph { graph, replace } => {
+            graph.check_traces()?;
             if let Some(existing) = next
                 .0
                 .iter_mut()
@@ -201,33 +206,36 @@ pub fn apply(model: &Model, operation: Operation) -> Result<(Model, Operation), 
                 .iter_mut()
                 .find(|g| g.id == graph)
                 .ok_or_else(|| GraphError::Undefined(graph.clone()))?;
-            if let Some(existing) = target.traces.iter_mut().find(|t| t.id == trace.id) {
-                if !replace {
-                    return Err(GraphError::Exists(trace.id));
-                }
-                AddTrace {
-                    graph,
-                    trace: std::mem::replace(existing, trace),
-                    replace: true,
-                }
-            } else {
-                let inverse = if target.traces.is_empty() {
-                    // The first trace can also change both labels.
-                    let original = target.clone();
-                    target.axes.label_from(&trace);
-                    CreateGraph {
-                        graph: original,
+            let inverse =
+                if let Some(existing) = target.traces.iter_mut().find(|t| t.id == trace.id) {
+                    if !replace {
+                        return Err(GraphError::Exists(trace.id));
+                    }
+                    AddTrace {
+                        graph,
+                        trace: std::mem::replace(existing, trace),
                         replace: true,
                     }
                 } else {
-                    RemoveTrace {
-                        graph,
-                        trace: trace.id.clone(),
-                    }
+                    let inverse = if target.traces.is_empty() {
+                        // The first trace can also change both labels.
+                        let original = target.clone();
+                        target.axes.label_from(&trace);
+                        CreateGraph {
+                            graph: original,
+                            replace: true,
+                        }
+                    } else {
+                        RemoveTrace {
+                            graph,
+                            trace: trace.id.clone(),
+                        }
+                    };
+                    target.traces.push(trace);
+                    inverse
                 };
-                target.traces.push(trace);
-                inverse
-            }
+            target.check_traces()?;
+            inverse
         }
         RemoveTrace { graph, trace } => {
             let target = next

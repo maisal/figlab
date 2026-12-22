@@ -37,6 +37,13 @@ The import dialog test corrects a missing marker and column names in a rejected 
 The time-axis check compares calendar labels with elapsed seconds, switches
 columns, resizes the graph, and exports a series that crosses midnight.
 
+The bar test opens `tests/figures/fig05-grouped-bars/data/hardness.csv`.
+It checks labels, category order, hover and the fixed category range.
+For grouped bars, stacked bars, category counts and a histogram, it reads
+the bar centers and colors from SVG and compares them with canvas pixels.
+It checks both export choices for a hidden series on log Y and a zoomed histogram.
+Set `FIGLAB_BARS_SCREENSHOT` to save the grouped bars.
+
 ## Measure Quick Plot
 
 Run the [benchmark](bench.mjs) from the repository root with Chrome installed.

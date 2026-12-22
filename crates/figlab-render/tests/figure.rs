@@ -600,3 +600,113 @@ fn saved_log_window_matches_the_screen_and_ignores_hidden_traces() {
     let empty = layout(&graph, &[&[]], &shaper).unwrap();
     assert!(traces(&empty).is_empty());
 }
+
+fn bars_graph(bars: figlab_graph::model::Bars, series: usize) -> Graph {
+    let mut graph = Graph::new("fig1", "60mm", "45mm").unwrap();
+    graph.axes.bars = Some(bars);
+    let mut model = Model::try_from(vec![graph]).unwrap();
+    for i in 0..series {
+        let mut trace = Trace::line(&format!("y{i}"), "root.x", &format!("root.y{i}")).unwrap();
+        trace.style.mode = figlab_graph::model::Mode::Bars;
+        trace.style.color = Color::quick_plot(i);
+        model = apply(
+            &model,
+            Operation::AddTrace {
+                graph: Name::new("fig1").unwrap(),
+                trace,
+                replace: false,
+            },
+        )
+        .unwrap()
+        .0;
+    }
+    model.get("fig1").unwrap().clone()
+}
+
+#[test]
+fn grouped_bar_positions_colors_and_labels_match_svg() {
+    use figlab_graph::model::Bars;
+    let graph = bars_graph(
+        Bars::Group {
+            labels: vec!["Fe".into(), "Co & Ni".into()],
+        },
+        2,
+    );
+    let pairs: &[&[[f64; 2]]] = &[&[[0., 2.], [1., 3.]], &[[0., 1.], [1., f64::NAN]]];
+    let (page, bounds) = layout_view(&graph, pairs, &shaper(), &[]).unwrap();
+    check_page(&page);
+    assert_eq!(bounds, [-0.5, 1.5, 0., 3.15]);
+    let bars = traces(&page);
+    assert_eq!(bars.len(), 3);
+    let step = page.plot.width_pt / 2.;
+    let svg = svg(&page).unwrap();
+    assert!(svg.contains(">Co &amp; Ni</text>"));
+    for (i, bar) in bars.iter().enumerate() {
+        close(bar.width_pt, step * 0.35);
+        let [[left, y0], [right, y1]] = bar.points[..] else {
+            panic!("expected a single vertical stroke")
+        };
+        assert_eq!(left, right);
+        close(left, page.plot.x_pt + step * [0.325, 0.675, 1.325][i]);
+        close(y0, page.plot.y_pt + page.plot.height_pt);
+        assert_eq!(bar.rgb, Color::quick_plot(i % 2).0);
+        assert!(svg.contains(&format!(
+            "stroke-width=\"{}\" d=\"M{left} {y0} L{right} {y1}\"",
+            bar.width_pt
+        )));
+    }
+    for (view, logs) in [
+        (&[][..], [true, false]),
+        (&[0., 1., 0., 1.][..], [false; 2]),
+    ] {
+        let err = layout_scaled(&graph, pairs, &shaper(), view, logs).unwrap_err();
+        assert!(err.to_string().starts_with("E5010:"));
+    }
+    let (logged, _) = layout_scaled(&graph, pairs, &shaper(), &[], [false, true]).unwrap();
+    assert_eq!(traces(&logged).len(), 3);
+}
+
+#[test]
+fn stacks_have_separate_signs_and_repeated_categories_keep_each_row() {
+    use figlab_graph::model::Bars;
+    let graph = bars_graph(
+        Bars::Stack {
+            labels: vec!["Sample".into()],
+        },
+        3,
+    );
+    let pairs: &[&[[f64; 2]]] = &[
+        &[[0., 2.], [0., -2.]],
+        &[[0., 3.], [0., -3.]],
+        &[[0., -4.], [0., 4.]],
+    ];
+    let (page, bounds) = layout_view(&graph, pairs, &shaper(), &[]).unwrap();
+    assert_eq!(bounds, [-0.5, 0.5, -5.5, 5.5]);
+    let bars = traces(&page);
+    assert_eq!(bars.len(), 6);
+    for group in bars.as_chunks::<3>().0 {
+        close(group[0].width_pt, 0.35 * page.plot.width_pt);
+        assert_eq!(group[0].points[1], group[1].points[0]);
+        assert_eq!(group[0].points[0], group[2].points[0]);
+    }
+    assert!(bars[0].points[0][0] < bars[3].points[0][0]);
+}
+
+#[test]
+fn histogram_uses_bin_edges_and_clips_to_numeric_views() {
+    use figlab_graph::model::Bars;
+    let graph = bars_graph(Bars::Histogram { width: 2., bins: 3 }, 1);
+    let pairs: &[&[[f64; 2]]] = &[&[[1., 2.], [3., 0.], [5., 4.]]];
+    let (page, bounds) = layout_view(&graph, pairs, &shaper(), &[]).unwrap();
+    assert_eq!(bounds, [0., 6., 0., 4.2]);
+    assert_eq!(traces(&page).len(), 2);
+    close(traces(&page)[0].width_pt, page.plot.width_pt / 3.);
+    let (zoom, _) = layout_view(&graph, pairs, &shaper(), &[1., 5., 1., 3.]).unwrap();
+    let bars = traces(&zoom);
+    assert_eq!(bars.len(), 2);
+    close(bars[0].width_pt, zoom.plot.width_pt / 4.);
+    close(bars[1].points[1][1], zoom.plot.y_pt);
+    let (log, _) = layout_scaled(&graph, pairs, &shaper(), &[], [true, true]).unwrap();
+    assert_eq!(traces(&log).len(), 2);
+    svg(&log).unwrap();
+}

@@ -34,6 +34,10 @@
   height: 3px;
   border-radius: 2px;
 }
+.legend-square {
+  width: 0.82rem;
+  height: 0.82rem;
+}
 .legend-label {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -65,6 +65,62 @@ describe("graph contract", () => {
     ).toBe(false);
   });
 
+  it("checks bar settings and category labels", () => {
+    const traces = figure.traces.map((t) => ({
+      ...t,
+      style: { ...t.style, mode: "bars" },
+    }));
+    const chart = { ...figure, traces };
+    const accepts = (bars: unknown) =>
+      isGraph({ ...chart, axes: { ...figure.axes, bars } });
+    expect(accepts({ kind: "stack", labels: ["Ni", "Fe"] })).toBe(true);
+    const bars = { kind: "count", labels: ["Ni", "Fe"] };
+    const axes = { ...figure.axes, bars };
+    expect(isGraph({ ...figure, axes })).toBe(false);
+    expect(isGraph(chart)).toBe(false);
+    expect(isGraph({ ...chart, axes: { ...axes, xTimeOrigin: 0 } })).toBe(
+      false,
+    );
+    expect(
+      isGraph({
+        ...chart,
+        axes: { ...axes, bottom: { ...axes.bottom, scale: "log" } },
+      }),
+    ).toBe(false);
+    expect(
+      isGraph({
+        ...chart,
+        axes: {
+          ...axes,
+          bottom: { ...axes.bottom, range: [0, 1] },
+          left: { ...axes.left, range: [0, 1] },
+        },
+      }),
+    ).toBe(false);
+    const histogram = {
+      ...figure.axes,
+      bars: { kind: "histogram", bins: 3, width: 0.25 },
+    };
+    const two = [...traces, { ...traces[0], id: "second" }];
+    expect(accepts(histogram.bars)).toBe(true);
+    expect(isGraph({ ...chart, axes: histogram, traces: [] })).toBe(true);
+    expect(isGraph({ ...chart, axes: histogram, traces: two })).toBe(false);
+    expect(
+      isGraph({
+        ...chart,
+        axes: { ...axes, bars: { ...bars, kind: "stack" } },
+        traces: two,
+      }),
+    ).toBe(true);
+    for (const bars of [
+      null,
+      { kind: "group", labels: ["A", "A"] },
+      { kind: "count", labels: [] },
+      { kind: "histogram", bins: 0, width: 1 },
+      { kind: "histogram", bins: 1, width: -1 },
+    ])
+      expect(accepts(bars)).toBe(false);
+  });
   it("accepts RGB line colors in settings and operations", () => {
     const [source] = figure.traces;
     if (!source) throw new Error("Missing fixture trace");

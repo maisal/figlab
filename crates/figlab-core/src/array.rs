@@ -79,6 +79,11 @@ impl NumericArray {
         })
     }
 
+    /// Whether the nonmissing samples are in ascending order, allowing ties.
+    pub fn is_ascending(&self) -> bool {
+        self.order() != Order::Unsorted
+    }
+
     /// The number of samples, including missing ones.
     pub fn len(&self) -> usize {
         self.values.len()

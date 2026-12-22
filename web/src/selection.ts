@@ -14,7 +14,18 @@ export type Column = {
   origin?: number;
 };
 
-export type Selection = { x: string; y: string[]; elapsed?: boolean };
+export type Selection = {
+  x: string;
+  y: string[];
+  elapsed?: boolean;
+  bars?: "group" | "stack" | "count" | "histogram";
+  order?: "data" | "name" | "value" | string[];
+  bins?: number;
+};
+
+export function categoryAxis(selection: Selection) {
+  return !!selection.bars && selection.bars !== "histogram";
+}
 
 /** A numeric X needs another numeric column for Y. A date can only be X. */
 export function lineColumns(columns: readonly Column[]) {
@@ -35,14 +46,42 @@ export function lineColumns(columns: readonly Column[]) {
       )
       .map((column) => column.name),
   );
-  return { x, y };
+  const categories = new Set(
+    present.filter((c) => c.type === "string").map((c) => c.name),
+  );
+  return { x, y, categories };
+}
+
+export function defaultY(choices: Set<string>, x: string) {
+  const y = [...choices].filter((name) => name !== x);
+  return y.length <= 6 ? y : y.slice(0, 1);
+}
+
+export function categorySelection(
+  columns: readonly Column[],
+  x?: string,
+): Selection | null {
+  const choices = lineColumns(columns);
+  const name = x ?? choices.categories.values().next().value;
+  if (!name) return null;
+  const y = defaultY(choices.y, name);
+  const source = columns.find((col) => col.name === name);
+  if (
+    !y.length ||
+    (source && (source.count - source.missing) * y.length > 100_000)
+  )
+    return { x: name, y: [], bars: "count" };
+  return { x: name, y, bars: "group" };
 }
 
 export function initialSelection(columns: readonly Column[]): Selection | null {
   const choices = lineColumns(columns);
   const x = choices.x.values().next().value;
-  if (x === undefined) return null;
-  choices.y.delete(x);
-  const y = [...choices.y];
-  return { x, y: y.length <= 6 ? y : y.slice(0, 1) };
+  if (x === undefined) {
+    const category = categorySelection(columns);
+    if (category) return category;
+    const numeric = choices.y.values().next().value;
+    return numeric ? { x: numeric, y: [], bars: "histogram", bins: 50 } : null;
+  }
+  return { x, y: defaultY(choices.y, x) };
 }

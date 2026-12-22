@@ -43,5 +43,5 @@ object!(Axis<Left>);
 object!(Axes, Axes::validate);
 object!(Style);
 object!(Trace);
-object!(Graph);
+object!(Graph, Graph::validate);
 object!(Operation);

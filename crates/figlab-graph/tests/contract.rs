@@ -276,3 +276,63 @@ fn replacing_the_view_is_reversible_and_checks_plot_coordinates() {
     fixture["axes"]["xTimeOrigin"] = json!(0);
     assert!(from_value::<Graph>(fixture).is_err());
 }
+
+#[test]
+fn category_and_histogram_settings_roundtrip_and_reject_invalid_ticks() {
+    let mut graph: Value = from_str(FIGURE).unwrap();
+    graph["traces"][0]["style"]["mode"] = json!("bars");
+    for bars in [
+        json!({"kind":"histogram","width":0.1,"bins":10}),
+        json!({"kind":"group","labels":["Fe","Co"]}),
+        json!({"kind":"count","labels":["A","a"]}),
+    ] {
+        graph["axes"]["bars"] = bars;
+        assert_eq!(
+            to_value(from_value::<Graph>(graph.clone()).unwrap()).unwrap(),
+            graph
+        );
+    }
+    for bars in [
+        Value::Null,
+        json!({"kind":"histogram","width":0,"bins":1}),
+        json!({"kind":"stack","labels":[]}),
+        json!({"kind":"group","labels":["Fe","Fe"]}),
+        json!({"kind":"count","labels":["A"],"width":1}),
+    ] {
+        graph["axes"]["bars"] = bars;
+        assert!(from_value::<Graph>(graph.clone()).is_err());
+    }
+}
+
+#[test]
+fn bar_graphs_check_trace_modes_and_histogram_size_on_read_and_apply() {
+    let mut fixture: Value = from_str(FIGURE).unwrap();
+    fixture["axes"]["bars"] = json!({"kind":"histogram","width":1,"bins":3.0});
+    assert!(from_value::<Graph>(fixture.clone()).is_err());
+    fixture["traces"][0]["style"]["mode"] = json!("bars");
+    let graph: Graph = from_value(fixture.clone()).unwrap();
+    assert_eq!(to_value(graph).unwrap()["axes"]["bars"]["bins"], json!(3));
+    let mut other = fixture["traces"][0].clone();
+    other["id"] = json!("other");
+    fixture["traces"].as_array_mut().unwrap().push(other);
+    assert!(from_value::<Graph>(fixture.clone()).is_err());
+    fixture["traces"] = json!([]);
+    let empty: Graph = from_value(fixture.clone()).unwrap();
+    fixture["axes"]["bars"]["bins"] = json!(3.25);
+    assert!(from_value::<Graph>(fixture).is_err());
+    let model = Model::try_from(vec![empty]).unwrap();
+    let bar = |id: &str, replace| {
+        let mut op = plot(id, "root.source", replace);
+        if let Operation::AddTrace { trace, .. } = &mut op {
+            trace.style.mode = figlab_graph::model::Mode::Bars;
+        }
+        op
+    };
+    assert!(apply(&model, plot("first", "root.source", false)).is_err());
+    let filled = change(&model, bar("first", false));
+    change(&filled, bar("first", true));
+    assert!(apply(&filled, plot("first", "root.source", true)).is_err());
+    assert!(apply(&filled, bar("other", false)).is_err());
+    let line = change(&Model::default(), create("fig1", false));
+    assert_eq!(apply(&line, bar("foo", false)).unwrap_err().code(), "E4005");
+}

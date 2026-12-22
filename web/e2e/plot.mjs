@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright";
 import { preview } from "vite";
+import { checkBars } from "./bars.mjs";
 
 const server = process.env.FIGLAB_URL
   ? undefined
@@ -81,7 +82,7 @@ try {
     );
   }
   const csv = await readFile("tests/import/utf8_bom.csv");
-  await drop("invalid.csv", Buffer.from("time,signal\n0,broken"));
+  await drop("invalid.csv", Buffer.from('time,signal\n0,1\n1,"broken'));
   await page.getByRole("status").locator(".error").waitFor();
   await drop("utf8_bom.csv", csv);
   const canvas = page.getByRole("img", { name: "signal vs time" });
@@ -177,6 +178,9 @@ try {
     "utf8_bom.csv",
   );
   assert.deepEqual(await save(), svg, "a failed drop must keep the last plot");
+  await page.getByRole("button", { name: "Plot histogram" }).click();
+  await page.getByRole("img", { name: "count vs x" }).waitFor();
+  assert.equal((await save()).toString().match(/class="trace"/g).length, 2);
   // Several series are selected from one table, without reading the file again.
   await page.setViewportSize({ width: 1280, height: 810 });
   await drop(
@@ -613,6 +617,7 @@ try {
   await sample.getByRole("cell", { name: "1.5" }).waitFor();
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "hidden" });
+  await checkBars(page, drop, save);
   assert.deepEqual(failures, []);
   console.log(
     browserType.name(),

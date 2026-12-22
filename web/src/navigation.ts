@@ -118,6 +118,9 @@ export class Navigation {
     private readonly painter = new Painter(),
     private readonly initial: Bounds | null = null,
     private readonly onLog?: (axis: "x" | "y") => void,
+    private readonly onCategoryError?: (
+      reason: "a coordinate range" | "fitting",
+    ) => void,
   ) {
     this.desired = initial && valid(initial) ? [...initial] : null;
     const options = { signal: this.events.signal };
@@ -271,6 +274,10 @@ export class Navigation {
     const current = this.desired ?? this.automatic;
     if (!valid(bounds) || current?.every((value, i) => value === bounds[i]))
       return;
+    if (this.onCategoryError) {
+      this.onCategoryError("a coordinate range");
+      return;
+    }
     this.desired = bounds;
     this.schedule(true);
   }
@@ -424,6 +431,28 @@ export class Navigation {
         event.preventDefault();
         this.onLog(axis);
       }
+      return;
+    }
+    if (
+      this.onCategoryError &&
+      event.type === "keydown" &&
+      event.key.toLowerCase() === "f" &&
+      pointers.has(this.canvas) &&
+      !event.defaultPrevented &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !document.querySelector("dialog[open]") &&
+      !(
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target.closest("textarea, select, input"))
+      )
+    ) {
+      event.preventDefault();
+      this.onCategoryError("fitting");
       return;
     }
     if (event.code !== "Space" && event.key !== " ") return;

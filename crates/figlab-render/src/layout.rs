@@ -32,7 +32,18 @@ pub fn layout(
     // With a hidden positive trace a log plot can have no drawable points.
     match result {
         Err(RenderError::NoLogData) if visible.traces().len() < graph.traces().len() => {
-            layout_scaled(&visible, lines, shaper, &[0., 1., 0., 1.], logs).map(|v| v.0)
+            if graph
+                .axes
+                .bars
+                .as_ref()
+                .is_some_and(|bars| bars.labels().is_some())
+            {
+                // Category ticks stay in place when no bars are visible.
+                let empty = vec![&[][..]; lines.len()];
+                layout_scaled(&visible, &empty, shaper, &[], logs).map(|v| v.0)
+            } else {
+                layout_scaled(&visible, lines, shaper, &[0., 1., 0., 1.], logs).map(|v| v.0)
+            }
         }
         other => other.map(|v| v.0),
     }
@@ -62,11 +73,12 @@ pub fn layout_scaled(
     if graph.traces().len() != lines.len() {
         return Err(RenderError::TraceCount);
     }
+    let bars = crate::bars::Chart::prepare(graph, lines, logs, view)?;
     let origin = graph.axes.x_time_origin.filter(|_| !logs[0]);
     // Apply the scale before range selection and clipping. A nonpositive
     // coordinate becomes a break, just like a missing sample.
     let (scaled, slices);
-    let lines = if logs == [false; 2] {
+    let lines = if bars.is_some() || logs == [false; 2] {
         lines
     } else {
         let scale = |v, log| if log { log10(v) } else { v };
@@ -82,7 +94,10 @@ pub fn layout_scaled(
         &slices
     };
     let [x_range, y_range] = match *view {
-        [] => Range::xy(lines, logs, origin.is_some())?,
+        [] => match &bars {
+            Some(chart) => chart.ranges(),
+            None => Range::xy(lines, logs, origin.is_some())?,
+        },
         [x0, x1, y0, y1] if x0 < x1 && y0 < y1 && view.iter().all(|n| n.is_finite()) => {
             [Range { min: x0, max: x1 }, Range { min: y0, max: y1 }]
         }
@@ -118,12 +133,19 @@ pub fn layout_scaled(
     }
     // Leave room for a tick label centered on the lower left corner.
     let row_top = bounds.bottom + LABEL_GAP;
-    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false, logs[0], origin)? {
-        strokes.push(tick([x, height], [x, height - TICK_LENGTH.min(height)]));
-        run.x_pt = x - run.width_pt / 2.0;
-        run.y_pt = row_top + run.ascent_pt;
-        bounds.include(&run);
-        runs.push(run);
+    if let Some(labels) = bars.as_ref().and_then(|chart| chart.categories()) {
+        for run in crate::bars::ticks(labels, width, row_top, tick_size, shaper)? {
+            bounds.include(&run);
+            runs.push(run);
+        }
+    } else {
+        for (x, mut run) in ticks(x_range, width, tick_size, shaper, false, logs[0], origin)? {
+            strokes.push(tick([x, height], [x, height - TICK_LENGTH.min(height)]));
+            run.x_pt = x - run.width_pt / 2.0;
+            run.y_pt = row_top + run.ascent_pt;
+            bounds.include(&run);
+            runs.push(run);
+        }
     }
     let size = graph.font.size.pt();
     // Anchor both titles to the tick labels, even if a title is much
@@ -177,39 +199,44 @@ pub fn layout_scaled(
             *y += y_pt;
         }
     }
-    for (trace, line) in graph.traces().iter().zip(lines) {
-        for segment in line.split(|[x, y]| !x.is_finite() || !y.is_finite()) {
-            if segment.is_empty() {
-                continue;
-            }
-            let mut emit = |mut points: Vec<[f64; 2]>| {
-                for [x, y] in &mut points {
-                    *x = x_pt + x_range.fraction(*x) * width;
-                    *y = y_pt + (1.0 - y_range.fraction(*y)) * height;
+    let plot = PlotArea {
+        x_pt,
+        y_pt,
+        width_pt: width,
+        height_pt: height,
+    };
+    if let Some(chart) = bars {
+        chart.draw(graph, [x_range, y_range], plot, &mut strokes);
+    } else {
+        for (trace, line) in graph.traces().iter().zip(lines) {
+            for segment in line.split(|[x, y]| !x.is_finite() || !y.is_finite()) {
+                if segment.is_empty() {
+                    continue;
                 }
-                strokes.push(Stroke {
-                    kind: StrokeKind::Trace,
-                    rgb: trace.style.color.0,
-                    width_pt: trace.style.width.pt(),
-                    points,
-                });
-            };
-            if view.is_empty() {
-                emit(segment.to_vec());
-            } else {
-                crate::clip::line(segment, [x_range, y_range], emit);
+                let mut emit = |mut points: Vec<[f64; 2]>| {
+                    for [x, y] in &mut points {
+                        *x = x_pt + x_range.fraction(*x) * width;
+                        *y = y_pt + (1.0 - y_range.fraction(*y)) * height;
+                    }
+                    strokes.push(Stroke {
+                        kind: StrokeKind::Trace,
+                        rgb: trace.style.color.0,
+                        width_pt: trace.style.width.pt(),
+                        points,
+                    });
+                };
+                if view.is_empty() {
+                    emit(segment.to_vec());
+                } else {
+                    crate::clip::line(segment, [x_range, y_range], emit);
+                }
             }
         }
     }
     let figure = Figure {
         width_pt: page_width,
         height_pt: page_height,
-        plot: PlotArea {
-            x_pt,
-            y_pt,
-            width_pt: width,
-            height_pt: height,
-        },
+        plot,
         strokes,
         text: shaper.draw_data(runs)?,
     };
