@@ -585,6 +585,19 @@ The screen has three layers:
 | SVG/PDF (lines) | The same decimation at the export resolution (e.g. the same as 1200 dpi) keeps file sizes small |
 | SVG/PDF (markers) | A trace with many points can be embedded as a raster image on its own (`plot … raster=true`). A warning is shown on export above a certain number of points |
 
+For a linear xy line, x and y must have the same length.
+A plotted line keeps shared handles to both arrays so it can reuse its min/max pyramid across requests. Replacing either array invalidates that line and its pyramid.
+The worker checks the order of x once per array. Equal x values are allowed.
+A missing x breaks the line in the column of the preceding x.
+The M2 selector reports unsorted x to its caller. How to draw such a line remains open.
+
+Use the plot width in device pixels for the screen.
+For export, use the plot width in points times the requested dpi divided by 72, rounded up to a whole column.
+Include both ends of the x range. The right end belongs to the last column.
+Keep each selected sample once, in input order. Ties go to the first sample.
+Within a column, select the points before the first break and after the last break separately.
+Of the points between those breaks, keep only the minimum and maximum.
+
 ### 9.4 Formats
 
 - SVG is written by the render module. PDF and PNG are written by two separate wasm modules, export-pdf and export-png. They are loaded the first time the user exports, and they take the draw data and the font bytes from the render module (ADR 0013).

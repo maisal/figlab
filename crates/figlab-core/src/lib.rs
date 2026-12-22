@@ -4,6 +4,7 @@
 //! use the same code, so both give bit-identical results.
 
 pub mod array;
+pub mod line;
 pub mod math;
 pub mod names;
 pub mod store;
