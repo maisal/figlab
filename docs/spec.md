@@ -1032,6 +1032,7 @@ point 238
 - In Quick Plot, search the visible part of the original ascending X array. Use CSS pixels for distances. The closest point must be within 8 pixels. Unified mode needs a visible sample within 8 horizontal pixels. Then find the nearest visible X in each series. Skip missing samples and nonpositive values on log axes.
 - Number samples from zero. For date-time columns, keep the original timestamp when copying a point. In elapsed mode, show seconds and the original timestamp together. Changing the plot or its view clears pinned points. Invalid hover geometry gives E5007.
 - In unified mode, search within the trigger radius until one series has a hit. Then also find the nearest visible sample in each other series, including those checked earlier. Only a full search can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
+- On a linear Y axis, a signal can cross the view without a single visible sample. Before its first hit, the unified search can skip a block of 16 leaves if all its Y values fall outside the closed interval. This also works for blocks with missing values.
 
 #### 12.3.3 Showing and hiding series
 
