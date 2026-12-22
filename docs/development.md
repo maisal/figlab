@@ -376,7 +376,7 @@ Standard runners are free for public repositories. Every workflow sets up the to
 | `ci.yml` | PRs, pushes to main | "CI jobs" below |
 | `pages.yml` | Pushes to main | Tests and publishes the web app and notices. Verifies the deployed files and SVG downloads. M4 adds the command reference |
 | `release.yml` | Publishing a Release (tag `v*`) | Builds the `figlab` command for macOS (arm64, x86_64), Linux, and Windows. Attaches the binaries to the Release with artifact attestations (build provenance) |
-| `bench.yml` | Pushes to main | Measures the performance targets (spec.md Section 13) and records their trends |
+| `bench.yml` | Pushes to main and manual runs | Measures Quick Plot import, navigation and series changes (spec.md Section 13). Publishes a job summary and keeps the individual measurements as JSON for 30 days |
 | `fuzz.yml` | Weekly | Fuzzes the parser and CSV detection |
 | `audit.yml` | Weekly, and PRs that change `Cargo.lock` | Checks Rust dependencies for known vulnerabilities (RustSec) with `cargo deny check advisories`. Dependabot covers npm (5.6). This is not a required check, so a new advisory does not block unrelated PRs |
 | `pr-title.yml` | PRs | Checks that the PR title follows the conventions (6.1) |
