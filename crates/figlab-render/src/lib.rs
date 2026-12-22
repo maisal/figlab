@@ -1,6 +1,7 @@
 //! Layout, text measurement, draw data and SVG export (spec.md 9.1).
 
 mod axis;
+mod calendar;
 mod layout;
 mod svg;
 mod text;

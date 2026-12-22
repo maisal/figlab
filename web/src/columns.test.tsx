@@ -164,3 +164,22 @@ it("explains why there is no line to plot", () => {
   expect(root.textContent).toContain("at least one numeric Y");
   expect(root.querySelector("input")).toBeNull();
 });
+
+it("keeps elapsed labels for Y changes and resets them on another X", () => {
+  const columns = [date, numeric("a"), numeric("b")];
+  const choose = show(columns);
+  const mode = root.querySelector("select");
+  if (!mode) throw new Error("Missing X-axis labels");
+  expect(mode.value).toBe("calendar");
+  mode.value = "elapsed";
+  mode.dispatchEvent(new Event("change", { bubbles: true }));
+  const selection = { x: "date", y: ["a", "b"], elapsed: true };
+  expect(choose).toHaveBeenCalledWith(selection);
+  const select = show(columns, selection);
+  input("Y", "b").click();
+  expect(select).toHaveBeenCalledWith({ ...selection, y: ["a"] });
+  input("X", "b").click();
+  expect(select).toHaveBeenLastCalledWith({ x: "b", y: ["a"] });
+  show(columns, { x: "b", y: ["a"] });
+  expect(root.querySelector("select")).toBeNull();
+});

@@ -478,7 +478,7 @@ fn gauss2(x | a1, c1, w1, a2, c2, w2) =
 - Several arrays are shown side by side as columns. 2D arrays are expanded into several columns. Coordinates can also be shown as a column.
 - The table uses virtual scrolling (only the visible rows are fetched from the compute worker), so scrolling stays smooth even with 10 million rows.
 - In M3, **Table** shows the imported data in file order. It is read only. Column headings keep the source labels and units. The index starts at 0 as in the command language.
-- Show numbers with enough digits to recover their values. Keep signed zero and infinities. Mark missing samples with a dash. Show the original date and time, even when the plot shows elapsed seconds.
+- Show numbers with enough digits to recover their values. Keep signed zero and infinities. Mark missing samples with a dash. Show the original date and time in the table with a `T` separator in both axis modes.
 - Only the visible rows and columns cross to the main thread. The scroll bar can cover 10 million rows. Enter an index and choose **Go** to locate an exact sample. Closing the table leaves the selected traces and the SVG unchanged.
 - While a dialog is open, ignore file drops. Shorten text over 1024 UTF-16 code units in the table and its tooltips with an ellipsis. Keep the full text in the worker.
 - A table request can include up to 256 rows, 64 columns and 8 MiB of text cells in UTF-8. If the text exceeds this limit, report E5007 and keep the graph available.
@@ -527,6 +527,11 @@ The graph stores no samples, zoom range or temporarily hidden series.
 
 For Quick Plot, lines on the same axes share one automatic range per axis.
 The caller can set a shared axis label in `createGraph` before adding the lines.
+An optional `axes.xTimeOrigin` is the Unix second at x = 0, a whole number from -62135596800 to 253402300799 (years 1 to 9999).
+Its presence requests calendar labels on the bottom axis. The numeric mapping is linear.
+The screen and SVG use the same labels. For a single day, show the date in the axis title and the time on each tick.
+Across midnight, include the date in the tick labels. Longer spans use calendar days, months or years.
+Use the calendar as entered without a local time zone conversion.
 Store each line color in `style.color` as `#rrggbb` with lowercase hex digits.
 The Quick Plot palette starts with black for the first series, then blue, orange,
 green, red, purple, brown, pink, gray, olive and cyan, in drawing order.
@@ -586,7 +591,7 @@ Per-trace settings:
 ### 8.3 Axes
 
 - Position: left, right, bottom, top. [Proposal] v1: extra axes at any position. The length of an axis can be set as a fraction of the plot area. This allows stacked panels in one graph
-- Scale: linear, log, category (MVP; category in 8.3.1), time (v1)
+- Scale: linear, log and category (8.3.1). A time axis uses linear spacing with calendar labels (M3).
 - Range: automatic, manual, reversed
 - Ticks: automatic major and minor ticks, manual ticks (values and labels given as arrays), direction (in, out, both), length, width, mirroring on the opposite side
 - Tick labels: number of digits, exponent notation (`10^3` / `1e3` / a common `×10^3` moved into the axis label). Negative numbers use the minus sign "−" (U+2212)
@@ -938,7 +943,7 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 - Use the same parser for the sample and the full file. Leave fields blank for automatic detection. A change updates the sample only. **Reimport file** applies the settings to the whole file and resets the column selection on success. Keep the last good plot and settings on failure.
 - In the list of columns, select one column as x and check the columns to plot as y.
   - Choose the first numeric or date-time column that leaves at least one other numeric column for y. Skip columns with no finite samples. Plot all remaining numeric columns if there are six or fewer. With seven or more, plot only the first. Keep the file order, including constant columns.
-  - For lines, x must be ascending (9.3). Show date-time values in the panel. Plot elapsed seconds from the first valid timestamp on the linear x axis. Keep the original samples in the worker.
+  - For lines, x must be ascending (9.3). Show date-time values in the panel. Show calendar labels by default for a date-time x. **X-axis labels** switches between **Date and time** and **Elapsed seconds**. Keep the choice when toggling y series. Reset it on an x change. Both modes use seconds from the first valid timestamp. Keep the original samples in the worker.
   - Selecting a new x removes it from y. If this would leave no y series, use the old x if numeric, or the first available numeric column. Keep at least one y selected.
   - The panel shows source labels and units. Use local array names on the axes and `value` for a shared y axis. Match each selected column to its line color (8.1).
   - Check the memory estimate for column names, notes and summaries before building them. Report E5007 if the table and its summaries exceed the budget in Section 13.
@@ -1052,7 +1057,7 @@ The draft's requirements have no priorities yet, so this document proposes them.
 - **Quick Plot**: plot on drop with automatic detection; the Quick Plot panel; zoom, pan, and log toggle; tooltips; showing and hiding series from the legend; Quick Fit (built-in models, automatic initial values, range selection, parameter display and copy); Quick Plot in Safari and Firefox
 - **Publication figures**: publication-ready default style; style templates; physical sizes; text formatting; legends; SVG/PDF/PNG export
 - **Data**: folders and arrays (1D/2D, coordinates); CSV/TSV/text/.npy import; tables (viewing, light edits, paste); saving and resuming in folder format
-- **Plots**: xy traces (lines, markers, per-point overrides, error bars); histograms; bar charts on category axes and `count`; heatmaps and color bars; left, right, bottom, and top axes (linear, log, category)
+- **Plots**: xy traces (lines, markers, per-point overrides, error bars); histograms; bar charts on category axes and `count`; heatmaps and color bars; left, right, bottom, and top axes (linear, time, log, category)
 - **Command language**: definitions, assignments, commands, built-in functions, user functions; the command line and history; the editor and language service (highlighting, completion, hover help, diagnostics); `figlab check`, `figlab fmt`, `figlab run`
 
 ### v1
@@ -1061,7 +1066,7 @@ The draft's requirements have no priorities yet, so this document proposes them.
 - More language service features (signature help, formatting, go to definition, rename) and `figlab lsp`
 - All features of the `fit` command (user-function models, fixed parameters, bounds, weights, the fit dialog; 6.5)
 - Fills, value-dependent color and size, offsets and scale factors
-- Extra axes, time axes
+- Extra axes
 - Annotations (including turning pinned tooltips into annotations), pages (multi-panel figures), insets
 - Per-category aggregation (`groupmean`, etc.)
 - Import of text with several data blocks, Parquet, `.figz`

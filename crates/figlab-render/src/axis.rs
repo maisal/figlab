@@ -4,12 +4,12 @@ use figlab_core::math::{log10, pow};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Range {
-    min: f64,
-    max: f64,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
 }
 
 impl Range {
-    pub(crate) fn xy(lines: &[&[[f64; 2]]]) -> [Self; 2] {
+    pub(crate) fn xy(lines: &[&[[f64; 2]]], calendar: bool) -> [Self; 2] {
         let mut ranges = [Self {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
@@ -22,7 +22,16 @@ impl Range {
                 }
             }
         }
-        [ranges[0].expand(false), ranges[1].expand(true)]
+        let [x, y] = ranges;
+        let x = if calendar && x.min == x.max {
+            Self {
+                min: x.min - 1.0,
+                max: x.max + 1.0,
+            }
+        } else {
+            x.expand(false)
+        };
+        [x, y.expand(true)]
     }
 
     fn expand(self, pad_y: bool) -> Self {

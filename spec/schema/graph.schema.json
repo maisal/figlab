@@ -32,6 +32,12 @@
       "additionalProperties": false,
       "required": ["bottom", "left"],
       "properties": {
+        "xTimeOrigin": {
+          "description": "Unix second at x = 0. Show calendar labels on the bottom axis when present.",
+          "type": "integer",
+          "minimum": -62135596800,
+          "maximum": 253402300799
+        },
         "bottom": {
           "$ref": "#/$defs/axis",
           "type": "object",

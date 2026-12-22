@@ -23,6 +23,18 @@ describe("graph contract", () => {
     ]);
   });
 
+  it("limits calendar origins to whole seconds in the supported years", () => {
+    const valid = (xTimeOrigin: unknown) =>
+      isGraph({
+        ...figure,
+        axes: { ...figure.axes, xTimeOrigin },
+      });
+    for (const seconds of [-62135596800, -1, 0, 253402300799])
+      expect(valid(seconds)).toBe(true);
+    for (const seconds of [null, "0", 0.01, -62135596801, 253402300800])
+      expect(valid(seconds)).toBe(false);
+  });
+
   it("accepts RGB line colors in settings and operations", () => {
     const [source] = figure.traces;
     if (!source) throw new Error("Missing fixture trace");

@@ -30,3 +30,6 @@ leaves the previous SVG unchanged. Run `node tools/check-worker.mjs` after
 the production build to check cancellation and the general reader fallback.
 
 The import dialog test corrects a missing marker and column names in a rejected file. It checks a failed reimport and a cancelled edit against the previous SVG. It also sets every option on a narrow screen, reopens the dialog and checks the comment and missing value switches.
+
+The time-axis check compares calendar labels with elapsed seconds, switches
+columns, resizes the graph, and exports a series that crosses midnight.

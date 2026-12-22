@@ -200,7 +200,11 @@ async function plot(
     throw new Error("Invalid column selection");
   const { samples, columns, summary } = source;
   checkCancelled();
-  await apply(id, 0, samples.create_graph(x, y.length > 1));
+  await apply(
+    id,
+    0,
+    samples.create_graph(x, y.length > 1, selection.elapsed ?? false),
+  );
   for (const [index, name] of y.entries()) {
     checkCancelled();
     await apply(id, index + 1, samples.add_trace(x, name, index));

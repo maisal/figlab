@@ -324,7 +324,13 @@ export function App({
                     {plot.graph.size.plotWidth} × {plot.graph.size.plotHeight}{" "}
                     plot area
                   </span>
-                  <span>Linear axes</span>
+                  <span>
+                    {plot.graph.axes.xTimeOrigin !== undefined
+                      ? "Date and time"
+                      : plot.selection.elapsed
+                        ? "Elapsed seconds"
+                        : "Linear axes"}
+                  </span>
                 </div>
               </div>
               <ColumnPanel

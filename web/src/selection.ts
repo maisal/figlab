@@ -12,7 +12,7 @@ export type Column = {
   hasFinite?: boolean;
 };
 
-export type Selection = { x: string; y: string[] };
+export type Selection = { x: string; y: string[]; elapsed?: boolean };
 
 /** A numeric X needs another numeric column for Y. A date can only be X. */
 export function lineColumns(columns: readonly Column[]) {

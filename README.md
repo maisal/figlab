@@ -15,7 +15,8 @@ Use UTF-8 or Shift_JIS. The initial X column must be in ascending order.
 Choose an X column and check one or more numeric Y columns to overlay lines.
 Date-time fields accept `YYYY-MM-DD HH:MM:SS` and `YYYY-MM-DDTHH:MM:SS`.
 In a whitespace-delimited table, quote a timestamp that contains a space.
-Quick Plot shows elapsed seconds on the X axis.
+Quick Plot labels the X axis with dates and times without changing time zones.
+Use **X-axis labels** to switch to elapsed seconds. SVG uses the same labels.
 
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.

@@ -219,3 +219,25 @@ fn reject_duplicate_ids_even_with_different_settings() {
     graph["traces"].as_array_mut().unwrap().push(other);
     assert!(from_value::<Graph>(graph).is_err());
 }
+
+#[test]
+fn a_calendar_origin_is_a_valid_whole_unix_second() {
+    let mut graph: Value = from_str(FIGURE).unwrap();
+    assert!(graph["axes"].get("xTimeOrigin").is_none());
+    for seconds in [-62_135_596_800_i64, -1, 0, 253_402_300_799] {
+        graph["axes"]["xTimeOrigin"] = json!(seconds);
+        let model: Graph = from_value(graph.clone()).unwrap();
+        assert_eq!(model.axes.x_time_origin, Some(seconds));
+        assert_eq!(to_value(model).unwrap(), graph);
+    }
+    for invalid in [
+        json!(null),
+        json!("0"),
+        json!(0.01),
+        json!(-62_135_596_801_i64),
+        json!(253_402_300_800_i64),
+    ] {
+        graph["axes"]["xTimeOrigin"] = invalid;
+        assert!(from_value::<Graph>(graph.clone()).is_err());
+    }
+}

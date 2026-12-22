@@ -191,7 +191,7 @@ impl Samples {
                 info["max"] = extreme(max);
             }
             // Keep the absolute samples for the table. Plot elapsed seconds
-            // to keep the linear tick labels short.
+            // so zoom and fit can work in seconds relative to a nearby origin.
             if kind == "datetime"
                 && let Some(&origin) = values.iter().find(|v| v.is_finite())
             {
@@ -354,10 +354,14 @@ impl Samples {
     }
 
     /// Create a fresh graph for a drop or a new column selection.
-    pub fn create_graph(&self, x: &str, multiple: bool) -> Result<String, JsError> {
+    pub fn create_graph(&self, x: &str, multiple: bool, elapsed: bool) -> Result<String, JsError> {
         let mut graph = Graph::new(GRAPH, "60mm", "45mm")?;
-        if self.origins.contains_key(x) {
-            graph.axes.bottom.label = format!("{x} (elapsed s)");
+        if let Some(&origin) = self.origins.get(x) {
+            if elapsed {
+                graph.axes.bottom.label = format!("{x} (elapsed s)");
+            } else {
+                graph.axes.x_time_origin = Some(origin as i64);
+            }
         }
         if multiple {
             graph.axes.left.label = "value".into();
