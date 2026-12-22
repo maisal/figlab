@@ -1,6 +1,6 @@
 [package]
-name = "figlab-wasm"
-description = "The boundary between figlab and the browser"
+name = "figlab-wasm-render"
+description = "Browser boundary for rendering on the main thread"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,14 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib"]
+
 [dependencies]
-figlab-core.workspace = true
-figlab-io.workspace = true
-figlab-lang.workspace = true
 figlab-render.workspace = true
+figlab-graph.workspace = true
+figlab-draw.workspace = true
+wasm-bindgen.workspace = true
 
 [lints]
 workspace = true
