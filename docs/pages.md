@@ -4,6 +4,12 @@ The [Pages workflow](../.github/workflows/pages.yml) publishes the web app at
 [maisal.github.io/figlab/](https://maisal.github.io/figlab/).
 It runs on pushes to `main` in `maisal/figlab`. Pull requests have no deployment.
 
+Open [Reference](https://maisal.github.io/figlab/reference.html) from the Quick Plot header.
+Each topic has a direct link, such as [gauss](https://maisal.github.io/figlab/reference.html#gauss).
+Search by name, description or option. Press Enter to open a match or Escape to clear the search.
+Vite builds this separate page from [commands.json](../spec/commands.json).
+It describes the command language, including features that are still in development.
+
 ## Enable Pages once
 
 The repository owner opens [Settings → Pages](https://github.com/maisal/figlab/settings/pages).

@@ -45,16 +45,22 @@ button:disabled {
 .secondary:hover {
   background: #edfaf4;
 }
+.reference {
+  color: #005f50;
+  font-size: 0.94rem;
+  font-weight: 600;
+  text-underline-offset: 4px;
+  margin-left: auto;
+}
 .about {
   color: #005f50;
   background: transparent;
   padding: 8px;
-  margin-left: auto;
 }
 .about:hover {
   background: #edfaf4;
 }
-.secondary + .about {
+.secondary + .reference {
   margin-left: 0;
 }
 dialog {
@@ -233,6 +239,15 @@ canvas {
   }
   .caption {
     font-size: 0.78rem;
+  }
+}
+@media (max-width: 415px) {
+  header:has(.secondary) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  header .secondary {
+    padding-inline: 8px;
   }
 }
 

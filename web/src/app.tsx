@@ -394,6 +394,14 @@ export function App({
             Open file
           </button>
         )}
+        <a
+          class="reference"
+          href="./reference.html"
+          target="_blank"
+          rel="noopener"
+        >
+          Reference
+        </a>
         <button
           class="about"
           aria-haspopup="dialog"

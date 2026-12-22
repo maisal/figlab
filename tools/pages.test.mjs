@@ -111,6 +111,7 @@ test("Pages records public assets and refuses incomplete builds", async (t) => {
   prepare();
   const record = JSON.parse(await readFile(join(dist, "revision.json")));
   assert.equal(record.revision, revision);
+  assert.match(record.files["reference.html"], /^[a-f0-9]{64}$/);
   assert.match(record.files[notices], /^[a-f0-9]{64}$/);
   assert.equal(
     Object.keys(record.files).some((name) => /(^|\/)\./.test(name)),
