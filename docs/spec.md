@@ -632,7 +632,7 @@ Graph model → layout (in pt) → draw data (a list of lines, markers, text, an
 - The draw data also contains hit-test information (where each element is on screen), used for tooltips and for selecting elements (12.3).
 - The compute worker copies decimated points out of its wasm memory into an ArrayBuffer and transfers it to the main thread. The render module copies them into its own wasm memory. TypeScript reads the draw data from the render module's memory without copying, because both are on the main thread. The main thread cannot read the compute worker's memory (ADR 0012).
 - Reading without copying is only for the screen. The export modules for PDF and PNG get a copy of the draw data and the font bytes (ADR 0013).
-- The versioned [draw data format](draw-data.md) is the contract between Rust and TypeScript.
+- The [draw data format](draw-data.md) is the versioned contract between Rust and TypeScript. It also describes automatic ranges and label placement for M2.
 
 The screen has three layers:
 

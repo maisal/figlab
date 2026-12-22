@@ -1,0 +1,213 @@
+use figlab_draw::{Figure, GlyphRun, PlotArea, Stroke, StrokeKind};
+use figlab_graph::Graph;
+
+use crate::{RenderError, TextError, TextShaper, axis::Range};
+
+const AXIS_WIDTH: f64 = 0.75;
+// The visible 3.5 pt starts at the inner edge of the axis stroke.
+const TICK_LENGTH: f64 = 3.5 + AXIS_WIDTH / 2.0;
+const LABEL_GAP: f64 = 3.0;
+const TITLE_GAP: f64 = 4.0;
+const PADDING: f64 = 3.0;
+
+/// Lay out a graph from prepared xy samples in the order of `graph.traces()`.
+/// The caller chooses screen or export point selection before layout.
+/// A non-finite coordinate in either column breaks the line.
+pub fn layout(
+    graph: &Graph,
+    lines: &[&[[f64; 2]]],
+    shaper: &TextShaper,
+) -> Result<Figure, RenderError> {
+    if graph.traces().len() != lines.len() {
+        return Err(RenderError::TraceCount);
+    }
+    let [x_range, y_range] = Range::xy(lines);
+    let width = graph.size.plot_width.pt();
+    let height = graph.size.plot_height.pt();
+    let tick_size = graph.font.tick_size.pt();
+
+    // Work relative to the plot first. Measure the labels before choosing
+    // the page size, so the graph keeps its requested interior dimensions.
+    let mut strokes = vec![Stroke {
+        kind: StrokeKind::Axis,
+        width_pt: AXIS_WIDTH,
+        points: vec![[0.0, 0.0], [0.0, height], [width, height]],
+    }];
+    let mut runs = Vec::new();
+    let mut bounds = Bounds {
+        left: 0.0,
+        top: 0.0,
+        right: width,
+        bottom: height,
+    };
+    for (offset, mut run) in ticks(y_range, height, tick_size, shaper, true)? {
+        let y = height - offset;
+        strokes.push(tick([0.0, y], [TICK_LENGTH.min(width), y]));
+        run.x_pt = -LABEL_GAP - run.width_pt;
+        run.y_pt = y + (run.ascent_pt - run.descent_pt) / 2.0;
+        bounds.include(&run);
+        runs.push(run);
+    }
+    // Leave room for a tick label centered on the lower left corner.
+    let row_top = bounds.bottom + LABEL_GAP;
+    for (x, mut run) in ticks(x_range, width, tick_size, shaper, false)? {
+        strokes.push(tick([x, height], [x, height - TICK_LENGTH.min(height)]));
+        run.x_pt = x - run.width_pt / 2.0;
+        run.y_pt = row_top + run.ascent_pt;
+        bounds.include(&run);
+        runs.push(run);
+    }
+    let size = graph.font.size.pt();
+    // Anchor both titles to the tick labels, even if a title is much
+    // wider than the plot. Move the left title up only to avoid a clash.
+    let tick_left = bounds.left;
+    let mut left_title_limit = f64::INFINITY;
+    if !graph.axes.bottom.label.is_empty() {
+        let mut run = shaper.shape(&graph.axes.bottom.label, size)?;
+        run.x_pt = (width - run.width_pt) / 2.0;
+        run.y_pt = bounds.bottom + TITLE_GAP + run.ascent_pt;
+        if run.x_pt < tick_left {
+            left_title_limit = bounds.bottom;
+        }
+        bounds.include(&run);
+        runs.push(run);
+    }
+    if !graph.axes.left.label.is_empty() {
+        let mut run = shaper.shape(&graph.axes.left.label, size)?;
+        run.rotation_deg = -90.0;
+        run.x_pt = tick_left - TITLE_GAP - run.descent_pt;
+        run.y_pt = ((height + run.width_pt) / 2.0).min(left_title_limit);
+        bounds.include(&run);
+        runs.push(run);
+    }
+
+    let page_width = bounds.right - bounds.left + 2.0 * PADDING;
+    let page_height = bounds.bottom - bounds.top + 2.0 * PADDING;
+    if !page_width.is_finite() || !page_height.is_finite() {
+        return Err(RenderError::InvalidGeometry);
+    }
+    let x_pt = PADDING - bounds.left;
+    let y_pt = PADDING - bounds.top;
+    for run in &mut runs {
+        run.x_pt += x_pt;
+        run.y_pt += y_pt;
+    }
+    for stroke in &mut strokes {
+        for [x, y] in &mut stroke.points {
+            *x += x_pt;
+            *y += y_pt;
+        }
+    }
+    for (trace, line) in graph.traces().iter().zip(lines) {
+        for segment in line.split(|[x, y]| !x.is_finite() || !y.is_finite()) {
+            if segment.is_empty() {
+                continue;
+            }
+            let points = segment
+                .iter()
+                .map(|&[x, y]| {
+                    [
+                        x_pt + x_range.fraction(x) * width,
+                        y_pt + (1.0 - y_range.fraction(y)) * height,
+                    ]
+                })
+                .collect();
+            strokes.push(Stroke {
+                kind: StrokeKind::Trace,
+                width_pt: trace.style.width.pt(),
+                points,
+            });
+        }
+    }
+    Ok(Figure {
+        width_pt: page_width,
+        height_pt: page_height,
+        plot: PlotArea {
+            x_pt,
+            y_pt,
+            width_pt: width,
+            height_pt: height,
+        },
+        strokes,
+        text: shaper.draw_data(runs)?,
+    })
+}
+
+fn tick(start: [f64; 2], end: [f64; 2]) -> Stroke {
+    Stroke {
+        kind: StrokeKind::Tick,
+        width_pt: AXIS_WIDTH,
+        points: vec![start, end],
+    }
+}
+
+/// Thin crowded ticks at a regular interval. Keep zero when it is a tick.
+fn ticks(
+    range: Range,
+    length: f64,
+    size: f64,
+    shaper: &TextShaper,
+    vertical: bool,
+) -> Result<Vec<(f64, GlyphRun)>, TextError> {
+    let mut candidates = Vec::new();
+    let mut anchor = 0;
+    for (fraction, text) in range.ticks() {
+        if fraction == range.fraction(0.0) {
+            anchor = candidates.len();
+        }
+        let run = shaper.shape(&text, size)?;
+        let half = if vertical {
+            run.ascent_pt + run.descent_pt
+        } else {
+            run.width_pt
+        } / 2.0;
+        let offset = fraction * length;
+        candidates.push((offset, half, run));
+    }
+    let mut stride = 1;
+    while stride < candidates.len() {
+        let mut end = f64::NEG_INFINITY;
+        let fits =
+            candidates
+                .iter()
+                .skip(anchor % stride)
+                .step_by(stride)
+                .all(|(offset, half, _)| {
+                    let clear = offset - half >= end;
+                    end = offset + half + LABEL_GAP;
+                    clear
+                });
+        if fits {
+            break;
+        }
+        stride += 1;
+    }
+    Ok(candidates
+        .into_iter()
+        .skip(anchor % stride)
+        .step_by(stride)
+        .map(|(offset, _, run)| (offset, run))
+        .collect())
+}
+
+struct Bounds {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Bounds {
+    fn include(&mut self, run: &GlyphRun) {
+        let (x, y) = (run.x_pt, run.y_pt);
+        let (left, top, right, bottom) = if run.rotation_deg == -90.0 {
+            (x - run.ascent_pt, y - run.width_pt, x + run.descent_pt, y)
+        } else {
+            (x, y - run.ascent_pt, x + run.width_pt, y + run.descent_pt)
+        };
+        self.left = self.left.min(left);
+        self.top = self.top.min(top);
+        self.right = self.right.max(right);
+        self.bottom = self.bottom.max(bottom);
+    }
+}

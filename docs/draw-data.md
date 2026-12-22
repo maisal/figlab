@@ -5,13 +5,74 @@ They have no font dependencies. The [render module](../crates/figlab-render/src/
 shapes each label and extracts the outlines in Rust on both targets.
 See [spec.md 9.1](spec.md#91-pipeline) and [ADR 0010](adr/0010-text-shaping-pdf-and-fallback-font.md).
 
-## Text section, version 1
-
-M2 uses [Arimo Regular](fonts.md) for a single left-to-right run per label.
 All fields are little-endian. There is no padding. In TypeScript, use a
 `DataView` on render memory with the little-endian flag set. Check the magic
 and version before reading counts. Renew the view after calls that may grow memory.
 
+## Figure, version 1
+
+[`Figure::encode`](../crates/figlab-draw/src/figure.rs) writes the header,
+then the strokes, then one [text section](#text-section-version-1).
+Positions are in pt (1/72 inch) from the top left of the page.
+The x coordinate increases to the right and y increases downwards.
+Scale the whole page to fit the canvas. The page already includes the margins.
+
+| Header field | Type | Meaning |
+|---|---|---|
+| magic | 4 bytes | ASCII `FLDG` |
+| version | u16 | 1 |
+| widthPt, heightPt | 2 × f64 | Full page size |
+| plotXPt, plotYPt | 2 × f64 | Top left of the plot |
+| plotWidthPt, plotHeightPt | 2 × f64 | Plot size without margins |
+| strokeCount | u32 | Number of strokes |
+
+Each stroke has these fields in order.
+
+| Field | Type | Meaning |
+|---|---|---|
+| kind | u8 | 0 for axis, 1 for tick, 2 for line trace |
+| widthPt | f64 | Stroke width |
+| pointCount | u32 | Number of vertices |
+| points | pointCount × 2 × f64 | Consecutive x, y pairs in page coordinates |
+
+Start with a white page. Draw the strokes in order in solid black with
+round joins and butt caps. Start a fresh path for each stroke. Use
+`moveTo` for the first point and `lineTo` for the rest. A lone point
+has no marker. Draw the text last, in black.
+
+## Layout for M2
+
+[`layout`](../crates/figlab-render/src/layout.rs) takes one prepared xy
+array for each trace in graph order. The caller selects points before layout.
+A non-finite value in either column breaks the stroke. Only finite pairs
+contribute to either range. The x range spans the data. The y range adds
+5% of the span at each end. For a constant coordinate, add 5% of its
+absolute value on each side, or 1 if that step rounds to zero.
+Clamp the ends to finite values. With no finite pair use 0 to 1 on both axes.
+
+Draw the left and bottom axes as one 0.75 pt stroke with three vertices.
+The round join connects the axes at the lower left. Ticks point inward.
+The visible length is 3.5 pt from the inner edge of the axis line, as in the
+[common style](../tests/figures/README.md#common-style).
+The path runs 3.875 pt from the centerline, capped at the opposite plot edge.
+
+Major steps use 1, 2 or 5 times a power of ten. Allow for rounding at
+both ends of the range and keep ticks within the plot. Use one number
+format and one decimal precision per axis, including zero. If shaped labels
+would overlap, keep every second, third or later tick until they fit.
+Count from zero when it is a tick. Otherwise count from the first tick.
+On a plot too narrow for two labels this leaves a single tick and label.
+
+Center the bottom title below the plot. Rotate the left title by −90°
+around its baseline origin. Leave 4 pt between the titles and the tick
+labels. If both titles extend into the lower left corner, shift the left
+title up to clear the bottom title. Measure all labels before adding 3 pt
+of page padding. SVG uses the same positions and sets `textLength` from
+the shaped advance. One SVG viewBox unit equals one pt.
+
+## Text section, version 1
+
+M2 uses [Arimo Regular](fonts.md) for a single left-to-right run per label.
 `TextData::encode` writes a header, the outlines, then the runs.
 
 | Header field | Type | Meaning |

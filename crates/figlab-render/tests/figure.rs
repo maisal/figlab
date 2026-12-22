@@ -1,0 +1,317 @@
+//! Layout and SVG share the same physical coordinates.
+
+use figlab_draw::{Figure, Stroke, StrokeKind};
+use figlab_graph::{Graph, Model, Name, Operation, Trace, apply};
+use figlab_render::{RenderError, TextShaper, layout, svg};
+
+fn graph() -> Graph {
+    let graph = Graph::new("fig1", "60mm", "45mm").unwrap();
+    let (model, _) = apply(
+        &Model::try_from(vec![graph]).unwrap(),
+        Operation::AddTrace {
+            graph: Name::new("fig1").unwrap(),
+            trace: Trace::line("signal", "root.time", "root.signal").unwrap(),
+            replace: false,
+        },
+    )
+    .unwrap();
+    model.get("fig1").unwrap().clone()
+}
+
+fn fixture() -> Vec<[f64; 2]> {
+    include_str!("../../../tests/import/utf8_bom.csv")
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let (x, y) = line.split_once(',').unwrap();
+            [x.parse().unwrap(), y.parse().unwrap()]
+        })
+        .collect()
+}
+
+fn shaper() -> TextShaper {
+    TextShaper::from_arimo(include_bytes!("../../../web/public/fonts/Arimo-Regular.ttf").to_vec())
+        .unwrap()
+}
+
+fn draw(points: &[[f64; 2]]) -> Figure {
+    layout(&graph(), &[points], &shaper()).unwrap()
+}
+
+fn traces(figure: &Figure) -> Vec<&Stroke> {
+    figure
+        .strokes
+        .iter()
+        .filter(|s| s.kind == StrokeKind::Trace)
+        .collect()
+}
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() < 1e-10, "{a} != {b}");
+}
+
+#[test]
+fn crowded_ticks_keep_zero_and_regular_spacing() {
+    let figure = draw(&[[-0.0003, 0.0], [0.0003, 1.0]]);
+    check_page(&figure);
+    let labels: Vec<_> = figure
+        .text
+        .runs
+        .iter()
+        .filter(|run| run.size_pt == 8.0 && run.y_pt > figure.plot.y_pt + figure.plot.height_pt)
+        .map(|run| run.text.as_str())
+        .collect();
+    assert_eq!(labels, ["−0.0002", "0.0000", "0.0002"]);
+}
+
+fn check_page(figure: &Figure) {
+    let (w, h) = (figure.width_pt, figure.height_pt);
+    assert!(w.is_finite() && w > figure.plot.width_pt);
+    assert!(h.is_finite() && h > figure.plot.height_pt);
+    for stroke in &figure.strokes {
+        for &[x, y] in &stroke.points {
+            assert!((0.0..=w).contains(&x));
+            assert!((0.0..=h).contains(&y));
+        }
+    }
+    let mut boxes = Vec::new();
+    for run in &figure.text.runs {
+        let (x, y) = (run.x_pt, run.y_pt);
+        let (left, top, right, bottom) = match run.rotation_deg {
+            0.0 => (x, y - run.ascent_pt, x + run.width_pt, y + run.descent_pt),
+            -90.0 => (x - run.ascent_pt, y - run.width_pt, x + run.descent_pt, y),
+            _ => panic!("unexpected rotation"),
+        };
+        assert!(left > 0.0 && top > 0.0 && right < w && bottom < h);
+        for &(x0, y0, x1, y1) in &boxes {
+            assert!(
+                x1 <= left || x0 >= right || y1 <= top || y0 >= bottom,
+                "overlap at {}",
+                run.text
+            );
+        }
+        boxes.push((left, top, right, bottom));
+    }
+    let xml = svg(figure).unwrap();
+    assert!(!xml.contains("NaN") && !xml.contains("inf"));
+}
+
+#[test]
+fn m2_plot_maps_the_first_point_peak_and_last_point() {
+    let points = fixture();
+    let figure = draw(&points);
+    check_page(&figure);
+    let plot = figure.plot;
+    close(plot.width_pt, 60.0 * 72.0 / 25.4);
+    close(plot.height_pt, 45.0 * 72.0 / 25.4);
+    let lines = traces(&figure);
+    assert_eq!(lines.len(), 1);
+    let line = lines[0];
+    assert_eq!(line.width_pt, 1.0);
+    assert_eq!(line.points.len(), 20);
+    for (i, x, y) in [(0, 0.0, -0.0055), (15, 1.5, 1.0048), (19, 1.9, 0.9620)] {
+        close(line.points[i][0], plot.x_pt + plot.width_pt * x / 1.9);
+        let from_top = (1.0048 - y) / (1.0048 + 0.0055);
+        close(
+            line.points[i][1],
+            plot.y_pt + plot.height_pt * (0.05 + from_top) / 1.1,
+        );
+    }
+    let labels = &figure.text.runs;
+    let bottom = labels.iter().find(|r| r.text == "time").unwrap();
+    let left = labels.iter().find(|r| r.text == "signal").unwrap();
+    assert_eq!(
+        (bottom.size_pt, left.size_pt, left.rotation_deg),
+        (9.0, 9.0, -90.0)
+    );
+    close(
+        bottom.x_pt + bottom.width_pt / 2.0,
+        plot.x_pt + plot.width_pt / 2.0,
+    );
+    close(
+        left.y_pt - left.width_pt / 2.0,
+        plot.y_pt + plot.height_pt / 2.0,
+    );
+    assert!(bottom.y_pt > plot.y_pt + plot.height_pt && left.x_pt < plot.x_pt);
+    let mut axes = figure.strokes.iter().filter(|s| s.kind == StrokeKind::Axis);
+    let axis = axes.next().unwrap();
+    assert!(axes.next().is_none());
+    assert_eq!(axis.width_pt, 0.75);
+    let (x, y) = (plot.x_pt, plot.y_pt);
+    let bottom = y + plot.height_pt;
+    assert_eq!(
+        axis.points,
+        [[x, y], [x, bottom], [x + plot.width_pt, bottom]]
+    );
+
+    let mut tick_count = 0;
+    for tick in figure.strokes.iter().filter(|s| s.kind == StrokeKind::Tick) {
+        tick_count += 1;
+        let &[[x0, y0], [x1, y1]] = tick.points.as_slice() else {
+            panic!("expected a straight tick");
+        };
+        assert_eq!(tick.width_pt, axis.width_pt);
+        if x0 == x1 {
+            close(y0, bottom);
+            close(y0 - y1 - axis.width_pt / 2., 3.5);
+        } else {
+            close(x0, x);
+            close(y0, y1);
+            close(x1 - x0 - axis.width_pt / 2., 3.5);
+        }
+    }
+    assert!(tick_count >= 4);
+    assert_eq!(
+        labels.iter().filter(|r| r.size_pt == 8.0).count(),
+        tick_count
+    );
+    assert_eq!(labels.iter().filter(|r| r.text == "0.0").count(), 2);
+}
+
+#[test]
+fn zero_crossings_and_flat_ranges_keep_labels_and_points_on_the_page() {
+    let crossing = draw(&[[-1.0, -1.0], [1.0, 1.0]]);
+    check_page(&crossing);
+    assert_eq!(
+        crossing
+            .text
+            .runs
+            .iter()
+            .filter(|r| r.text == "0.0")
+            .count(),
+        2
+    );
+    assert!(crossing.text.runs.iter().any(|r| r.text.starts_with('−')));
+    let constant = draw(&[[0.0, 4.0], [1.0, 4.0]]);
+    check_page(&constant);
+    for p in &traces(&constant)[0].points {
+        close(p[1], constant.plot.y_pt + constant.plot.height_pt / 2.0);
+    }
+    let single = draw(&[[3.0, 0.0]]);
+    check_page(&single);
+    let [x, y] = traces(&single)[0].points[0];
+    close(x, single.plot.x_pt + single.plot.width_pt / 2.0);
+    close(y, single.plot.y_pt + single.plot.height_pt / 2.0);
+}
+
+#[test]
+fn gaps_split_lines_and_exclude_both_coordinates_from_ranges() {
+    let figure = draw(&[
+        [0.0, 1.0],
+        [1.0, 2.0],
+        [f64::NAN, 1e9],
+        [2.0, 3.0],
+        [3.0, 4.0],
+        [-1e9, f64::NAN],
+        [4.0, 5.0],
+        [5.0, 6.0],
+        [f64::INFINITY, 0.0],
+    ]);
+    check_page(&figure);
+    let lines = traces(&figure);
+    assert_eq!(lines.len(), 3);
+    assert!(lines.iter().all(|s| s.points.len() == 2));
+    close(lines[0].points[0][0], figure.plot.x_pt);
+    close(
+        lines[2].points[1][1],
+        figure.plot.y_pt + figure.plot.height_pt / 22.0,
+    );
+    assert_eq!(svg(&figure).unwrap().matches(r#"class="trace""#).count(), 3);
+    let empty = draw(&[[1.0, f64::NEG_INFINITY], [f64::NAN, 3.0]]);
+    assert!(traces(&empty).is_empty());
+    check_page(&empty);
+}
+
+#[test]
+fn traces_share_ranges_and_keep_their_input_order() {
+    let (model, _) = apply(
+        &Model::try_from(vec![graph()]).unwrap(),
+        Operation::AddTrace {
+            graph: Name::new("fig1").unwrap(),
+            trace: Trace::line("other", "root.time", "root.other").unwrap(),
+            replace: false,
+        },
+    )
+    .unwrap();
+    let first = [[2.0, 1.0], [1.0, 2.0]];
+    let second = [[0.0, 3.0], [1.0, 2.0]];
+    let figure = layout(model.get("fig1").unwrap(), &[&first, &second], &shaper()).unwrap();
+    let lines = traces(&figure);
+    assert_eq!(lines.len(), 2);
+    close(
+        lines[0].points[0][0],
+        figure.plot.x_pt + figure.plot.width_pt,
+    );
+    close(lines[1].points[0][0], figure.plot.x_pt);
+    assert_eq!(lines[0].points[1], lines[1].points[1]);
+    assert!(lines[0].points[0][1] > lines[1].points[0][1]);
+}
+
+#[test]
+fn extreme_ranges_still_produce_finite_coordinates() {
+    for (lo, hi) in [
+        (f64::MIN, f64::MAX),
+        (f64::MAX, f64::MAX),
+        (1.0, 1.0_f64.next_up()),
+        (0.0, f64::from_bits(1)),
+    ] {
+        check_page(&draw(&[[lo, hi], [hi, lo]]));
+    }
+}
+
+#[test]
+fn svg_is_deterministic_and_keeps_escaped_text_at_the_shaped_baseline() {
+    let mut graph = graph();
+    graph.axes.left.label = "<signal> & \"gain\" 'test'".to_owned();
+    graph.axes.bottom.label = "a long time label ".repeat(5);
+    let shaper = shaper();
+    let points = fixture();
+    let render = || layout(&graph, &[&points], &shaper).unwrap();
+    let figure = render();
+    check_page(&figure);
+    let first = svg(&figure).unwrap();
+    assert_eq!(first.as_bytes(), svg(&render()).unwrap().as_bytes());
+    assert_eq!(figure.encode().unwrap(), render().encode().unwrap());
+    let left = figure.text.runs.last().unwrap();
+    let (x, y) = (left.x_pt, left.y_pt);
+    assert!(first.contains(&format!(r#"<text x="{x}" y="{y}" font-family="Arimo,"#)));
+    assert!(first.contains(&format!(r#"transform="rotate(-90 {x} {y})""#)));
+    assert!(first.contains("&lt;signal&gt; &amp; &quot;gain&quot; &apos;test&apos;</text>"));
+    assert!(first.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#));
+    assert!(first.ends_with("</svg>\n"));
+}
+
+#[test]
+fn long_titles_clear_each_other_without_moving_the_left_title_away() {
+    let points = fixture();
+    let reference = draw(&points);
+    let left_offset = |figure: &Figure| {
+        let title = figure
+            .text
+            .runs
+            .iter()
+            .find(|r| r.rotation_deg == -90.0)
+            .unwrap();
+        figure.plot.x_pt - title.x_pt
+    };
+    let mut graph = graph();
+    graph.axes.bottom.label = "very long x title ".repeat(8);
+    for left in ["signal".to_owned(), "very long y title ".repeat(8)] {
+        graph.axes.left.label = left;
+        let figure = layout(&graph, &[&points], &shaper()).unwrap();
+        check_page(&figure);
+        close(left_offset(&figure), left_offset(&reference));
+    }
+}
+
+#[test]
+fn invalid_inputs_fail_without_serializing_partial_output() {
+    let shaper = shaper();
+    assert_eq!(layout(&graph(), &[], &shaper), Err(RenderError::TraceCount));
+    let mut bad = draw(&[]);
+    bad.strokes[0].points[0][0] = f64::NAN;
+    assert_eq!(svg(&bad), Err(RenderError::InvalidGeometry));
+    let mut bad = draw(&[]);
+    bad.text.runs[0].text.push('\0');
+    assert_eq!(svg(&bad), Err(RenderError::InvalidLabel));
+}

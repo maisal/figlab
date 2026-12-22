@@ -1,5 +1,42 @@
 //! Layout, text measurement, draw data and SVG export (spec.md 9.1).
 
+mod axis;
+mod layout;
+mod svg;
 mod text;
 
+pub use layout::layout;
+pub use svg::svg;
 pub use text::{TextError, TextShaper};
+
+/// A failure while preparing a figure or writing SVG.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderError {
+    /// Each graph trace needs exactly one array of prepared points.
+    TraceCount,
+    /// A coordinate or size cannot be represented in points.
+    InvalidGeometry,
+    /// A label contains a character forbidden in XML 1.0.
+    InvalidLabel,
+    /// A font or shaping error.
+    Text(TextError),
+}
+
+impl From<TextError> for RenderError {
+    fn from(value: TextError) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl std::fmt::Display for RenderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TraceCount => f.write_str("expected one point array per trace"),
+            Self::InvalidGeometry => f.write_str("invalid figure geometry"),
+            Self::InvalidLabel => f.write_str("invalid XML character in label"),
+            Self::Text(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}

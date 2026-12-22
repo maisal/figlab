@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use std::num::TryFromIntError;
 use std::ops::Range;
 
+mod figure;
+pub use figure::{FIGURE_VERSION, Figure, PlotArea, Stroke, StrokeKind};
+
 /// Version of the FLTX text section.
 pub const TEXT_VERSION: u16 = 1;
 
