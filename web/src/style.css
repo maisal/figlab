@@ -167,7 +167,25 @@ h1 {
   outline-offset: -10px;
 }
 .result {
-  width: min(100%, 960px);
+  width: min(100%, 1320px);
+}
+.plot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+  margin-top: 16px;
+  gap: 18px;
+  align-items: start;
+}
+.chart {
+  min-width: 0;
+}
+@media (max-width: 910px) {
+  .plot-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chart canvas {
+    height: clamp(220px, 65vw, 480px);
+  }
 }
 .toolbar,
 .caption {
@@ -191,7 +209,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 .page {
-  margin: 16px 0 12px;
+  margin: 0 0 12px;
   padding: clamp(8px, 2.5vh, 30px);
   border-radius: 12px;
   border: 1px solid #d8e1de;

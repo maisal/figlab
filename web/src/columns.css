@@ -1,0 +1,114 @@
+.column-panel {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid #d8e1de;
+  background: white;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.column-panel h2 {
+  margin: 16px 16px 4px;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.column-panel h2 span {
+  margin-left: 4px;
+  color: #48605b;
+  font-weight: 500;
+  font-size: 0.85rem;
+}
+.column-panel p {
+  margin: 0 16px 14px;
+  font-size: 0.83rem;
+  color: #48605b;
+  line-height: 1.5;
+}
+.column-list {
+  overflow: auto;
+  max-height: clamp(13rem, 50vh, 36rem);
+  scroll-padding-top: 2.5rem;
+}
+.column-list table {
+  width: 100%;
+  border-spacing: 0;
+}
+.column-list th,
+.column-list td {
+  padding: 0;
+}
+.column-list th:first-child {
+  text-align: left;
+  padding: 10px 0 10px 16px;
+}
+.column-list thead th {
+  position: sticky;
+  top: 0;
+  background: #edf4f1;
+  color: #37554f;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.column-list tbody th,
+.column-list td {
+  border-bottom: 1px solid #e2ebe7;
+}
+.column-list tbody tr:hover,
+.column-list tbody tr:focus-within {
+  background: #f4faf8;
+}
+.column-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.column-swatch {
+  display: inline-block;
+  width: 1.1rem;
+  height: 3px;
+  vertical-align: middle;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+.column-unit,
+.column-stats {
+  color: #48605b;
+  font-weight: 400;
+}
+.column-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.column-list td {
+  width: 2.75rem;
+}
+.column-list :is(th, td):last-child {
+  padding-right: 8px;
+}
+.column-list label {
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+.column-list input {
+  margin: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: #006957;
+}
+.column-list label:has(:enabled),
+.column-list input:enabled {
+  cursor: pointer;
+}
+.column-list:focus-visible {
+  outline: 2px solid #006957;
+  outline-offset: -2px;
+}
+.column-list input:focus-visible {
+  outline: 2px solid #006957;
+  outline-offset: 3px;
+}

@@ -2,5 +2,5 @@
 export function statusMessage(reason: unknown): string {
   return reason instanceof Error && reason.message
     ? reason.message
-    : "Could not plot this file. Use a UTF-8 CSV with a header and two numeric columns sorted by the first.";
+    : "Could not plot this file. Use a table with an ascending X column and a numeric Y column.";
 }

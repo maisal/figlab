@@ -31,7 +31,7 @@ it("reports drops while busy and releases a connection made after unmount", asyn
   await act(() => {
     render(null, root);
   });
-  finish({ open, dispose, draw: vi.fn(), svg: vi.fn() });
+  finish({ open, select: vi.fn(), dispose, draw: vi.fn(), svg: vi.fn() });
   await connecting;
   expect(dispose).toHaveBeenCalledOnce();
   expect(open).not.toHaveBeenCalled();
@@ -46,7 +46,7 @@ it("shows a rejected file and allows another selection", async () => {
   const dispose = vi.fn();
   const connect = vi.fn().mockResolvedValue({ open, dispose });
   render(<App connect={connect} />, root);
-  expect(root.textContent).toContain("Choose CSV");
+  expect(root.textContent).toContain("Choose file");
   expect(connect).not.toHaveBeenCalled();
 
   for (const message of ["Bad header", "Missing column"]) {
@@ -62,7 +62,7 @@ it("shows a rejected file and allows another selection", async () => {
     });
     expect(root.textContent).toContain(message);
     const choose = [...root.querySelectorAll("button")].find(
-      (button) => button.textContent === "Choose CSV",
+      (button) => button.textContent === "Choose file",
     );
     expect(choose?.disabled).toBe(false);
   }

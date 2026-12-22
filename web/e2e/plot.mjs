@@ -45,7 +45,7 @@ try {
     };
   });
   await page.goto(url);
-  await page.getByText("Choose CSV").waitFor();
+  await page.getByText("Choose file").waitFor();
   async function drop(name, bytes) {
     await page.locator(".workspace").evaluate(
       (area, { name, bytes }) => {
@@ -125,8 +125,77 @@ try {
     });
   await drop("unsorted.csv", Buffer.from("x,y\n2,0\n1,3\n"));
   await page.getByRole("status").locator(".error").waitFor();
-  assert.equal(await page.getByRole("heading").innerText(), "utf8_bom.csv");
+  assert.equal(
+    await page.getByRole("heading", { level: 1 }).innerText(),
+    "utf8_bom.csv",
+  );
   assert.deepEqual(await save(), svg, "a failed drop must keep the last plot");
+  // Several series are selected from one table, without reading the file again.
+  await page.setViewportSize({ width: 1280, height: 810 });
+  await drop(
+    "scan.tsv",
+    Buffer.from(
+      "step\tenergy\tsignal\tstate\n0\t3\t6\ton\n1\t4\t1\toff\n2\t5\t4\ton\n3\t6\t2\ton\n",
+    ),
+  );
+  const series = (name) =>
+    page.getByRole("checkbox", { name: "Y series " + name, exact: true });
+  const axis = (name) =>
+    page.getByRole("radio", { name: "X axis " + name, exact: true });
+  await page
+    .getByText("UTF-8 · tab-separated · header", { exact: true })
+    .waitFor();
+  assert.ok(await axis("step").isChecked());
+  assert.ok(await series("state").isDisabled());
+  assert.ok(await series("energy").isChecked());
+  assert.ok(await series("signal").isChecked());
+  const multi = await save();
+  assert.equal(multi.toString().match(/class="trace"/g)?.length, 2);
+  assert.match(multi.toString(), /#1f77b4/);
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("canvas");
+    const data = canvas
+      .getContext("2d")
+      .getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4)
+      if (
+        data[i] === 31 &&
+        data[i + 1] === 119 &&
+        data[i + 2] === 180 &&
+        data[i + 3] === 255
+      )
+        return true;
+    return false;
+  });
+  if (process.env.FIGLAB_MULTI_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FIGLAB_MULTI_SCREENSHOT,
+      fullPage: true,
+    });
+  await series("energy").click();
+  await page.getByRole("img", { name: "signal vs step" }).waitFor();
+  const one = await save();
+  assert.equal(one.toString().match(/class="trace"/g)?.length, 1);
+  await axis("energy").click();
+  await page.getByRole("img", { name: "signal vs energy" }).waitFor();
+  const changed = await save();
+  assert.match(changed.toString(), />energy<\/text>/);
+  await axis("signal").click();
+  await page.getByRole("status").locator(".error").waitFor();
+  assert.ok(await axis("energy").isChecked());
+  assert.deepEqual(
+    await save(),
+    changed,
+    "an invalid x must not replace the graph",
+  );
+  await page.setViewportSize({ width: 390, height: 770 });
+  await series("step").click();
+  await page.getByRole("img", { name: "value vs energy" }).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  assert.equal((await save()).toString().match(/class="trace"/g)?.length, 2);
   assert.deepEqual(failures, []);
   console.log(
     browserType.name(),

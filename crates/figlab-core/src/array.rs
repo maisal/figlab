@@ -1,6 +1,6 @@
 //! One-dimensional numeric arrays and their coordinates (spec.md 5.1).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// Evenly spaced coordinates along one dimension.
 #[derive(Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub struct NumericArray {
     pub coordinates: Option<Coordinates>,
     /// Free text. An imported column starts with its file and import settings.
     pub note: String,
+    /// Original metadata lines shared by the notes of all columns of a file.
+    pub note_preamble: Arc<[String]>,
 }
 
 impl NumericArray {
@@ -36,7 +38,13 @@ impl NumericArray {
             data_unit: String::new(),
             coordinates: None,
             note: String::new(),
+            note_preamble: Arc::default(),
         }
+    }
+
+    /// Read the complete note without duplicating a file's preamble in memory.
+    pub fn note_lines(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.note.as_str()).chain(self.note_preamble.iter().map(String::as_str))
     }
 
     /// Borrow the samples, including any NaNs.
@@ -78,6 +86,17 @@ impl NumericArray {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_keeps_the_original_shared_metadata_lines() {
+        let mut array = NumericArray::new(vec![1.0]);
+        array.note = "file=scan.csv".into();
+        array.note_preamble = Arc::from(["instrument".to_string(), String::new()]);
+        assert_eq!(
+            array.note_lines().collect::<Vec<_>>(),
+            ["file=scan.csv", "instrument", ""]
+        );
+    }
 
     #[test]
     fn empty_array_has_no_points_even_with_coordinates() {
