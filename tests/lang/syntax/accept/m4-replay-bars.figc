@@ -1,0 +1,12 @@
+array sample = ["z", "a", "m", "a"]
+array reading = [4, 1, 7, 2]
+array other = [1, -2, 3, 4]
+graph fig1 width=60mm height=45mm
+plot fig1 reading vs sample style=bars color=black
+plot fig1 other vs sample style=bars color=blue
+axis fig1 bottom order=value
+axis fig1 left label="value"
+axis fig1 bottom order=["a", "z", "m"]
+array tally = count(sample)
+array values1 = [0, 1, 1, 2]
+array bins1 = histogram(values1, bins=2)

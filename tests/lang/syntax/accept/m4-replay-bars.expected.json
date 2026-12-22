@@ -1,0 +1,5 @@
+{
+  "doc": "Parse bar traces, category orders and the functions for counts and histogram bins.",
+  "mode": "parse",
+  "errors": []
+}

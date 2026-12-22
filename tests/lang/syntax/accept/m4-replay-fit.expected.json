@@ -1,0 +1,5 @@
+{
+  "doc": "Parse the last accepted fit with edited starting values, a closed interval and weights.",
+  "mode": "parse",
+  "errors": []
+}
