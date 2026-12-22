@@ -610,7 +610,19 @@ axis fig1 bottom order=["Fe", "Co", "Ni"] ticklabel_angle=45
 - **Several series**: several series on the same category axis are drawn as grouped bars, or stacked (`barmode=group|stack`).
 - **Aggregation functions**: `count(string array)` returns the count per category as an array with dimension labels (MVP). Per-category mean and standard deviation (e.g. `groupmean(values, categories)`, `groupstd(values, categories)`) are added in v1 so that mean ± standard deviation bar charts can be drawn.
 - **Not allowed**: log scale, fitting, and coordinate ranges on a category axis are errors.
-- Histograms of numeric data (`histogram(w, bins=50)`) are drawn on numeric axes as before.
+- Histograms of numeric data (`histogram(w, bins=50)`) use numeric axes.
+
+`count` skips missing strings and compares all other strings exactly, including case and spaces.
+The result has one count and one dimension label per distinct string, in order of first appearance.
+If all strings are missing, the result and its labels are empty.
+
+`histogram` counts finite values only. Use a positive number of equal-width bins from the smallest to the largest finite value.
+For a constant value `v`, use the interval from `v - 0.5` to `v + 0.5`.
+An internal boundary belongs to the bin on its right. Include the upper end in the last bin. Keep empty bins.
+The result has coordinates at the bin centers. The step is the bin width and the coordinate unit is the input data unit.
+Report an error for no finite values or when the width, boundaries or distinct centers cannot be represented.
+Each center must be finite when computed as `start + index * step`.
+Both functions check the memory budget in Section 13 before allocating their results.
 
 ### 8.4 Text formatting
 

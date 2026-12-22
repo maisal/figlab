@@ -23,6 +23,8 @@ pub struct NumericArray {
     pub data_unit: String,
     /// `None` means unset. An explicit start of 0 and step of 1 use `Some`.
     pub coordinates: Option<Coordinates>,
+    /// One label per point when this dimension names categories.
+    pub dimension_labels: Option<Vec<String>>,
     /// Free text. An imported column starts with its file and import settings.
     pub note: String,
     /// Original metadata lines shared by the notes of all columns of a file.
@@ -37,6 +39,7 @@ impl NumericArray {
             ascending: OnceLock::new(),
             data_unit: String::new(),
             coordinates: None,
+            dimension_labels: None,
             note: String::new(),
             note_preamble: Arc::default(),
         }
