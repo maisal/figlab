@@ -128,6 +128,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "figlab-runner"
+version = "0.0.0"
+dependencies = [
+ "figlab-core",
+ "figlab-graph",
+ "figlab-io",
+ "figlab-lang",
+ "serde_json",
+]
+
+[[package]]
 name = "figlab-wasm-compute"
 version = "0.0.0"
 dependencies = [

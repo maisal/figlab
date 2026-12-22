@@ -43,6 +43,7 @@ figlab/
 ├── crates/                Rust
 │   ├── figlab-core/       arrays, coordinates, arithmetic, fitting (no I/O)
 │   ├── figlab-lang/       lexing, parsing, checking, canonical formatting (reads spec/commands.json at build time)
+│   ├── figlab-runner/     ordered command execution for the compute worker and CLI
 │   ├── figlab-io/         CSV detection and import, .npy, project storage format
 │   ├── figlab-graph/      graph model and graph operations: check, apply, inverse (ADR 0016)
 │   ├── figlab-draw/       draw data types and encoder, shared by render and export (no font libraries)
@@ -88,7 +89,7 @@ figlab/
 
   | wasm module | Loaded | Boundary package | Links |
   |---|---|---|---|
-  | compute | at startup, in the compute worker | `figlab-wasm-compute` | `figlab-core`, `figlab-io`, `figlab-lang`, `figlab-graph` (the operation types it sends) |
+  | compute | at startup, in the compute worker | `figlab-wasm-compute` | `figlab-runner`, `figlab-core`, `figlab-io`, `figlab-lang`, `figlab-graph` (the operation types it sends) |
   | render | at startup, on the main thread | `figlab-wasm-render` | `figlab-render`, `figlab-graph`, `figlab-draw` |
   | language service | at startup, in the language service worker | `figlab-wasm-lang` | `figlab-lang` |
   | export-pdf | the first time the user exports PDF | `figlab-wasm-export-pdf` | `figlab-export-pdf`, `figlab-draw` |
