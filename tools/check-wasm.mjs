@@ -44,6 +44,19 @@ for (const name of ["compute", "render"]) {
       assert.deepEqual([...counts], [2, 2]);
       assert.equal(scaled()[0], 3600);
       assert.deepEqual([...counts], [23, 23]);
+      const hover = (overrides) => JSON.parse(samples.hover(paths, JSON.stringify({
+        bounds: [0, 7200, 0, 1024], width: 200, height: 256, x: 100, y: 3,
+        logX: false, logY: false, unified: false, ...overrides,
+      })));
+      const epoch = Date.UTC(2026, 2, 1, 1) / 1000;
+      assert.deepEqual(hover(), [{
+        series: 0, index: 1, x: epoch, y: 1011.9, px: 100, py: 256 - 1011.9 / 4,
+      }]);
+      assert.deepEqual(hover({ unified: true, x: 108 }).map(p => [p.series, p.index]), [[0, 1], [1, 1]]);
+      assert.deepEqual(hover({ unified: true, x: 109 }), []);
+      for (const malformed of [{ width: 0 }, { bounds: [1, 0, 2, 3] }, { x: null }, { logY: 1 }]) {
+        assert.throws(() => hover(malformed), /E5007.*invalid hover query/);
+      }
       for (const [min, max] of [[1, undefined], [undefined, 2], [NaN, 1], [2, 1]]) {
         assert.throws(() => scaled(min, max), /E5007.*invalid x range/);
       }
@@ -62,6 +75,12 @@ for (const name of ["compute", "render"]) {
       const scaled = (x, y) => line.scaled_points(paths, counts, 100, undefined, undefined, x, y);
       assert.deepEqual([...scaled(true, true)], [1, 2, NaN, NaN, 3, 1, NaN, NaN, 5, 3]);
       assert.equal(counts[0], 5);
+      const query = { bounds: [0, 1, 0, 1], width: 100, height: 100, x: 48, y: 100,
+        logX: true, logY: true, unified: false };
+      const [point] = JSON.parse(line.hover(paths, JSON.stringify(query)));
+      assert.equal(point.index, 3);
+      assert.deepEqual([point.x, point.y, point.py], [3, 1, 100]);
+      assert.ok(Math.abs(point.px - Math.log10(3) * 100) < 1e-10);
       assert.deepEqual([...scaled(true, false)], [1, 2, 2, 0, 3, 1, 4, -2, 5, 3]);
       assert.deepEqual([...scaled(false, true)], [0, 4, 1, 2, NaN, NaN, 3, 1, NaN, NaN, 5, 3]);
       assert.deepEqual(scaled(false, false), line.points(paths, counts, 100));

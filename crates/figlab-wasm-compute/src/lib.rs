@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 
 use figlab_core::{
     array::NumericArray,
-    line::{LineError, LineTrace, LogAxes, Resolution},
+    line::{HoverQuery, LineError, LineTrace, LogAxes, Resolution},
     store::{OnConflict, Store},
 };
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
@@ -293,10 +293,55 @@ impl Samples {
             _ => file_error(&self.file, error),
         }
     }
+
+    fn origin(&self, x: &str) -> f64 {
+        self.origins
+            .get(x.strip_prefix("root.").unwrap_or(x))
+            .copied()
+            .unwrap_or(0.)
+    }
+}
+
+fn hover_query(text: &str) -> Option<HoverQuery> {
+    let mut value: serde_json::Value = serde_json::from_str(text).ok()?;
+    HoverQuery::new(
+        serde_json::from_value(value.get_mut("bounds")?.take()).ok()?,
+        [value["width"].as_f64()?, value["height"].as_f64()?],
+        [value["x"].as_f64()?, value["y"].as_f64()?],
+        LogAxes {
+            x: value["logX"].as_bool()?,
+            y: value["logY"].as_bool()?,
+        },
+        value["unified"].as_bool()?,
+    )
 }
 
 #[wasm_bindgen]
 impl Samples {
+    /// Return original samples and their CSS positions for a tooltip.
+    /// Series indices follow the order of the visible path pairs.
+    pub fn hover(&self, paths_json: &str, query_json: &str) -> Result<String, JsError> {
+        let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
+        let query =
+            hover_query(query_json).ok_or_else(|| file_error(&self.file, "invalid hover query"))?;
+        let hits = self
+            .lines
+            .borrow_mut()
+            .hover(&self.store, &paths, &query, |x| self.origin(x))
+            .map_err(|error| self.selection_error(error))?;
+        let points: Vec<_> = hits
+            .into_iter()
+            .map(|(series, point)| {
+                json!({
+                    "series": series, "index": point.index,
+                    "x": point.values[0], "y": point.values[1],
+                    "px": point.pixels[0], "py": point.pixels[1],
+                })
+            })
+            .collect();
+        Ok(serde_json::to_string(&points)?)
+    }
+
     /// Only column metadata and detected settings, never the source arrays.
     pub fn summary(&self) -> String {
         self.summary.clone()
@@ -470,10 +515,7 @@ impl Samples {
             .lines
             .borrow_mut()
             .select_scaled(&self.store, &paths, resolution, range, axes, |x| {
-                self.origins
-                    .get(x.strip_prefix("root.").unwrap_or(x))
-                    .copied()
-                    .unwrap_or(0.)
+                self.origin(x)
             })
             .map_err(|error| self.selection_error(error))?;
         for (count, line) in counts.iter_mut().zip(&lines) {

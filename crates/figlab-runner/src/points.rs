@@ -1,7 +1,7 @@
 //! Select line points on the side that owns the arrays (spec.md 6.7.1 and 9.3).
 
 use figlab_core::array::NumericArray;
-use figlab_core::line::{LineError, LineTrace, LogAxes, Resolution};
+use figlab_core::line::{HoverPoint, HoverQuery, LineError, LineTrace, LogAxes, Resolution};
 use figlab_core::store::Store;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -59,9 +59,72 @@ type Pair = (*const NumericArray, *const NumericArray);
 #[derive(Default)]
 pub struct LineCache {
     active: BTreeMap<Pair, LineTrace<Rc<NumericArray>>>,
+    // A unified search can prove a trace has no point anywhere in the view.
+    // Keep at most one such result per active pair until the next screen draw.
+    empty_views: BTreeMap<Pair, (HoverQuery, f64)>,
+}
+
+fn array(store: &Store, path: &str) -> Result<Rc<NumericArray>, SelectionError> {
+    store
+        .array(path)
+        .map(|a| a.array)
+        .map_err(|_| SelectionError::MissingArray(path.to_owned()))
 }
 
 impl LineCache {
+    /// Search only the visible lines, keeping their indices in drawing order.
+    /// In unified mode any hit within eight CSS pixels in x triggers all lines.
+    pub fn hover(
+        &mut self,
+        store: &Store,
+        paths: &[(&str, &str)],
+        query: &HoverQuery,
+        origin: impl Fn(&str) -> f64,
+    ) -> Result<Vec<(usize, HoverPoint)>, SelectionError> {
+        let mut hits = Vec::new();
+        for (series, &(x_path, y_path)) in paths.iter().enumerate() {
+            let (x, y) = (array(store, x_path)?, array(store, y_path)?);
+            let key = (Rc::as_ptr(&x), Rc::as_ptr(&y));
+            let temporary;
+            let trace = if let Some(active) = self.active.get(&key) {
+                active
+            } else {
+                temporary = LineTrace::new(x, y).map_err(SelectionError::Line)?;
+                &temporary
+            };
+            let offset = origin(x_path);
+            if self
+                .empty_views
+                .get(&key)
+                .is_some_and(|(view, start)| *start == offset && view.same_view(query))
+            {
+                continue;
+            }
+            let wide = query.unified() && paths.len() > 1;
+            let hit = if wide {
+                trace.hover(query, offset)
+            } else {
+                trace.hover_nearby(query, offset)
+            };
+            if let Some(hit) = hit {
+                hits.push((series, hit));
+            } else if wide && self.active.contains_key(&key) {
+                self.empty_views.insert(key, (*query, offset));
+            }
+        }
+        if !hits.iter().any(|(_, hit)| hit.nearby()) {
+            hits.clear();
+        } else if !query.unified() {
+            let best = hits
+                .iter()
+                .min_by(|a, b| a.1.distance_squared.total_cmp(&b.1.distance_squared))
+                .unwrap();
+            hits[0] = *best;
+            hits.truncate(1);
+        }
+        Ok(hits)
+    }
+
     /// A screen request lists all active lines in drawing order. Its optional
     /// bounds and returned x values use the plot coordinates given by origin.
     /// An export uses the full range without changing the active set.
@@ -107,17 +170,11 @@ impl LineCache {
         if matches!(resolution, Resolution::Screen { columns: 0 }) {
             return Err(SelectionError::Line(LineError::InvalidResolution));
         }
-        let array = |path: &str| {
-            store
-                .array(path)
-                .map(|a| a.array)
-                .map_err(|_| SelectionError::MissingArray(path.to_owned()))
-        };
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut order = Vec::with_capacity(paths.len());
         let mut new = BTreeMap::new();
         for &(x_path, y_path) in paths {
-            let (x, y) = (array(x_path)?, array(y_path)?);
+            let (x, y) = (array(store, x_path)?, array(store, y_path)?);
             let offset = origin(x_path);
             if !offset.is_finite() {
                 return Err(SelectionError::Line(LineError::InvalidRange));
@@ -155,6 +212,7 @@ impl LineCache {
                     new.insert(key, line);
                 }
             }
+            self.empty_views.clear();
             self.active = std::mem::take(&mut new);
         }
         order
@@ -282,6 +340,92 @@ mod tests {
                 .select(&store, &paths, export, None, |_| 100.)
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn unified_hover_needs_one_close_trace_and_uses_each_original_x_grid() {
+        let store = columns(&[
+            ("x", &[0., 50., 100.]),
+            ("later", &[10., 75., 110.]),
+            ("y", &[30., 90., 20.]),
+            ("off", &[200.; 3]),
+        ]);
+        let paths = [("x", "off"), ("later", "y"), ("x", "y")];
+        let mut cache = LineCache::default();
+        cache
+            .select(
+                &store,
+                &paths,
+                Resolution::Screen { columns: 1 },
+                None,
+                |_| 0.,
+            )
+            .unwrap();
+        let mut hover = |x, unified| {
+            let q = HoverQuery::new(
+                [0., 100., 0., 100.],
+                [100., 100.],
+                [x, 10.],
+                LogAxes::default(),
+                unified,
+            )
+            .unwrap();
+            cache
+                .hover(&store, &paths, &q, |_| 0.)
+                .unwrap()
+                .into_iter()
+                .map(|(series, point)| (series, point.index))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hover(42., true), [(1, 0), (2, 1)]);
+        assert_eq!(hover(50., false), [(2, 1)]);
+        assert!(hover(41., true).is_empty());
+        assert_eq!(cache.empty_views.len(), 1);
+        // In single-series unified mode a miss just outside the trigger
+        // does not mean the entire view is empty.
+        let single = |x| {
+            HoverQuery::new(
+                [0., 100., 0., 100.],
+                [100., 100.],
+                [x, 88.],
+                LogAxes::default(),
+                true,
+            )
+            .unwrap()
+        };
+        assert!(
+            cache
+                .hover(&store, &paths[2..], &single(41.), |_| 0.)
+                .unwrap()
+                .is_empty()
+        );
+        let nearby = cache
+            .hover(&store, &paths[2..], &single(42.), |_| 0.)
+            .unwrap();
+        assert_eq!(nearby[0].1.index, 1);
+        assert_eq!(cache.empty_views.len(), 1);
+        let moved = HoverQuery::new(
+            [0., 100., 150., 250.],
+            [100., 100.],
+            [50., 50.],
+            LogAxes::default(),
+            true,
+        )
+        .unwrap();
+        let hits = cache.hover(&store, &paths, &moved, |_| 0.).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, 0);
+        cache
+            .select(
+                &store,
+                &paths,
+                Resolution::Screen { columns: 1 },
+                None,
+                |_| 0.,
+            )
+            .unwrap();
+        assert!(cache.empty_views.is_empty());
+        assert_eq!(cache.active.len(), 3);
     }
 
     #[test]

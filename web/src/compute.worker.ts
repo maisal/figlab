@@ -1,3 +1,4 @@
+import type { Hit } from "./hover";
 import { maxFileSize } from "./messages";
 import init, { CsvInput, CsvStream, type Samples } from "../wasm/compute.js";
 import {
@@ -273,6 +274,14 @@ async function run(request: Request) {
   }
   if (!table) throw new Error("No file is open");
   if (request.kind === "select") return plot(id, table, request.selection);
+  if (request.kind === "hover") {
+    const json = table.samples.hover(
+      JSON.stringify(request.paths),
+      JSON.stringify(request.options),
+    );
+    send({ kind: "hover", id, hits: JSON.parse(json) as Hit[] });
+    return;
+  }
   if (request.kind === "cells") {
     const { row, rows, column, columns } = request.range;
     const width = table.columns.length;

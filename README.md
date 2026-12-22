@@ -20,6 +20,8 @@ Use **X-axis labels** to switch to elapsed seconds. SVG uses the same labels.
 
 Drag a box or use the wheel to zoom. Hold Space and drag to pan. Double-click to reset.
 Use the legend to hide a line or double-click to isolate it. Press L over an axis to switch to a log scale.
+Move over a sample to read its values. Press H to compare lines at the same X.
+Click to pin a reading, use Ctrl+C or Command+C to copy it and press Escape to clear pins.
 These screen controls leave the saved SVG unchanged.
 
 Open [Quick Plot](https://maisal.github.io/figlab/).

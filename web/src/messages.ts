@@ -1,3 +1,4 @@
+import type { Hit, HoverQuery } from "./hover";
 import type { GraphOperation, Trace } from "./graph";
 import type { Column, Selection } from "./selection";
 
@@ -47,7 +48,9 @@ export type Target =
     }
   | { kind: "svg"; widthPt: number };
 
+export type HoverPaths = [Trace["x"], Trace["y"]][];
 export type Request =
+  | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
   | { kind: "cells"; id: number; range: TableRange }
   | { kind: "open"; id: number; file: File; overrides?: Overrides }
   | { kind: "preview"; id: number; file: File; overrides?: Overrides }
@@ -69,6 +72,7 @@ export type Applied = {
 export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
+  | { kind: "hover"; id: number; hits: Hit[] }
   | { kind: "apply"; id: number; step: number; operation: GraphOperation }
   | ({ kind: "inspected"; id: number } & ImportSample)
   | { kind: "opened"; id: number; info: PlotInfo }

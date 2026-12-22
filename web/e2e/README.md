@@ -15,6 +15,7 @@ The test starts Vite preview on the local machine. It drops an invalid file
 and then the shared CSV. It checks the canvas, reuse of Arimo glyph paths
 and both downloads across a resize. It then opens a mixed TSV, checks two line colors,
 zooms with the wheel and a box, pans with Space and resets the range.
+It compares closest and unified readings, pins them and copies their values into a test clipboard.
 It hides and isolates lines, changes the Y scale and checks the unchanged SVG.
 It changes both axes and tests recovery from a rejected column selection.
 It also checks the read-only table, index navigation and SVG output after closing it.

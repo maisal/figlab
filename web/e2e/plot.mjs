@@ -31,7 +31,16 @@ try {
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage;
     window.screens = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
     Worker.prototype.postMessage = function (message, ...args) {
+      if (message.kind === "hover") window.hoverQuery = message.options;
       if (message.kind === "points" && message.target.kind === "screen")
         window.screens.push({ ...message.target, paths: message.paths });
       return post.call(this, message, ...args);
@@ -221,6 +230,40 @@ try {
     .boundingBox();
   const cx = box.x + box.width * 0.55;
   const cy = box.y + box.height * 0.45;
+  await page.mouse.move(cx, cy);
+  await page.waitForFunction(() => window.hoverQuery);
+  const q = await page.evaluate(() => window.hoverQuery);
+  const [left, right, bottom, top] = q.bounds;
+  const px = cx - q.x + ((1 - left) / (right - left)) * q.width;
+  const py = cy - q.y + ((top - 1) / (top - bottom)) * q.height;
+  await page.mouse.move(px, py);
+  const live = page.locator(".plot-tip:not(.pinned)");
+  const pinned = page.locator(".plot-tip.pinned");
+  await live.getByText("signal", { exact: true }).waitFor();
+  assert.equal(await live.locator(".plot-value").count(), 1);
+  await page.keyboard.press("h");
+  await live.getByText("energy", { exact: true }).waitFor();
+  assert.equal(await live.locator(".plot-value").count(), 2);
+  if (process.env.FIGLAB_HOVER_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FIGLAB_HOVER_SCREENSHOT,
+      fullPage: true,
+    });
+  await page.mouse.click(px, py);
+  await pinned.waitFor();
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("Control+c");
+  await page.waitForFunction(() => window.copied);
+  assert.equal(
+    await page.evaluate(() => window.copied),
+    "energy\t1\t4\t1\nsignal\t1\t1\t1",
+  );
+  assert.deepEqual(await save(), multi);
+  await page.keyboard.press("Escape");
+  await pinned.waitFor({ state: "hidden" });
+  await page
+    .getByRole("button", { name: "Unified hover", exact: true })
+    .click();
   await page.mouse.move(cx, cy);
   await page.mouse.wheel(0, -160);
   await page.waitForFunction(() => window.screens.at(-1)?.xRange?.[0] > 0);
