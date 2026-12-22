@@ -1412,7 +1412,12 @@
         {
           "name": "w",
           "type": "array",
-          "doc": "The array. It must have at least 2 dimensions."
+          "doc": "The array. It must have at least 2 dimensions.",
+          "dims": [
+            2,
+            3,
+            4
+          ]
         }
       ],
       "returns": {
@@ -1602,7 +1607,8 @@
           "unit": "y/x"
         }
       ],
-      "body": "a + b*x"
+      "body": "a + b*x",
+      "guess": "Fit a straight line by least squares. Use its intercept for a and its slope for b."
     },
     {
       "name": "poly2",
@@ -1628,7 +1634,8 @@
           "unit": "y/x^2"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2"
+      "body": "c0 + c1*x + c2*x^2",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly3",
@@ -1659,7 +1666,8 @@
           "unit": "y/x^3"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly4",
@@ -1695,7 +1703,8 @@
           "unit": "y/x^4"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly5",
@@ -1736,7 +1745,8 @@
           "unit": "y/x^5"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly6",
@@ -1782,7 +1792,8 @@
           "unit": "y/x^6"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly7",
@@ -1833,7 +1844,8 @@
           "unit": "y/x^7"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly8",
@@ -1889,7 +1901,8 @@
           "unit": "y/x^8"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7 + c8*x^8"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7 + c8*x^8",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "poly9",
@@ -1950,7 +1963,8 @@
           "unit": "y/x^9"
         }
       ],
-      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7 + c8*x^8 + c9*x^9"
+      "body": "c0 + c1*x + c2*x^2 + c3*x^3 + c4*x^4 + c5*x^5 + c6*x^6 + c7*x^7 + c8*x^8 + c9*x^9",
+      "guess": "Fit a straight line for c0 and c1. Start all higher coefficients at zero."
     },
     {
       "name": "gauss",
@@ -1998,7 +2012,7 @@
           "unit": "x*y"
         }
       ],
-      "guess": "y0: median of the points at both ends. a: maximum minus y0. x0: position of the maximum. w: from the full width at half maximum.",
+      "guess": "Use the median of both ends together for y0. Set x0 to the x value at the first maximum. Set a to its height above y0. Let h be half the distance between the half-height crossings. Start w at h/sqrt(ln(2)).",
       "examples": [
         "fit intensity vs energy model=gauss into=fit1"
       ]
@@ -2047,7 +2061,8 @@
           "expr": "pi*a*w",
           "unit": "x*y"
         }
-      ]
+      ],
+      "guess": "Use the median of both ends together for y0. Set x0 to the x value at the first maximum. Set a to its height above y0. Use half the distance between the half-height crossings for w."
     },
     {
       "name": "voigt",
@@ -2085,7 +2100,8 @@
           "constraint": "wl >= 0"
         }
       ],
-      "body": "y0 + a*voigtpeak(x - x0, wg, wl)"
+      "body": "y0 + a*voigtpeak(x - x0, wg, wl)",
+      "guess": "Use the median of both ends together for y0. Set x0 to the x value at the first maximum. Set a to its height above y0. Let h be half the distance between the half-height crossings. Start wg at 0.7*h/sqrt(ln(2)) and wl at 0.5*h."
     },
     {
       "name": "expdecay",
@@ -2111,7 +2127,8 @@
           "unit": "x"
         }
       ],
-      "body": "y0 + a*exp(-x/tau)"
+      "body": "y0 + a*exp(-x/tau)",
+      "guess": "Try time constants from 1/256 to 8 times the x span, doubling at each step. Fit y0 and a for each tau. Choose the fit with the smallest sum of squared residuals."
     },
     {
       "name": "dblexp",
@@ -2147,7 +2164,8 @@
           "unit": "x"
         }
       ],
-      "body": "y0 + a1*exp(-x/tau1) + a2*exp(-x/tau2)"
+      "body": "y0 + a1*exp(-x/tau1) + a2*exp(-x/tau2)",
+      "guess": "Try all distinct pairs of time constants from 1/256 to 8 times the x span in powers of two. Fit y0, a1 and a2 for each pair. Choose the fit with the smallest sum of squared residuals."
     },
     {
       "name": "power",
@@ -2172,7 +2190,8 @@
           "unit": "1"
         }
       ],
-      "body": "y0 + a*x^p"
+      "body": "y0 + a*x^p",
+      "guess": "Try p values of 0.25, 0.5, 1, 1.5, 2, 3 and 4 for nonnegative x. For strictly positive x also try -0.25, -0.5, -1, -2 and -4. Fit y0 and a for each p. Choose the fit with the smallest sum of squared residuals."
     },
     {
       "name": "sine",
@@ -2203,7 +2222,8 @@
           "unit": "1"
         }
       ],
-      "body": "y0 + a*sin(2*pi*f*x + phi)"
+      "body": "y0 + a*sin(2*pi*f*x + phi)",
+      "guess": "Estimate f from crossings halfway between the minimum and maximum. With fewer than two crossings, try one cycle over the x span. Fit a constant, a sine and a cosine to estimate y0, a and phi."
     },
     {
       "name": "sigmoid",
@@ -2234,7 +2254,8 @@
           "unit": "x"
         }
       ],
-      "body": "y0 + a/(1 + exp(-(x - x0)/w))"
+      "body": "y0 + a/(1 + exp(-(x - x0)/w))",
+      "guess": "Use the median at each end for the two plateaus. Estimate x0 from the 50% crossing and w from the 25% and 75% crossings. The fallbacks are the midpoint and one eighth of the x span."
     },
     {
       "name": "lognormal",
@@ -2267,7 +2288,8 @@
           "constraint": "w > 0"
         }
       ],
-      "body": "y0 + a*exp(-(ln(x/x0)/w)^2)"
+      "body": "y0 + a*exp(-(ln(x/x0)/w)^2)",
+      "guess": "Use the median of both ends together for y0. Set x0 to the x value at the first maximum. Set a to its height above y0. Measure the distance between the half-height crossings in ln(x). Divide it by 2*sqrt(ln(2)) to estimate w."
     }
   ]
 }

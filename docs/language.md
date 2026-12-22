@@ -65,7 +65,7 @@ From `//` to the end of the line (except inside strings). Lines starting with `/
 - Form: a letter followed by letters, digits, and `_`. At most 255 characters. Letters and digits are ASCII only (`A`–`Z`, `a`–`z`, `0`–`9`). Labels, strings, and comments may use any language.
 - **Names are case-sensitive.** But two names in the same folder cannot differ only in case. macOS file systems are case-insensitive, and this rule prevents clashes when saving.
 - Reserved words (2.4) and command names (those listed in `commands.json`) cannot be used as names of arrays, variables, folders, or functions.
-- An array may have the same name as a built-in function (e.g. `area`). Functions are always called as `name(`, so the two can be told apart.
+- An array may have the same name as a built-in function. In `sum(sum)`, the first `sum` calls the function and the second names the array.
 
 ### 2.4 Reserved words
 
@@ -219,7 +219,7 @@ Expressions are written as operations on whole arrays (there is no implicit per-
   - The coordinates of the result are those of the first array in the expression whose coordinates are set
   - Operations between arrays with conflicting coordinates that are set are errors
   - To use only the values, remove the coordinates with `values(w)`
-- **Coordinates and indices**: `xvalues(w)` (dimension 1; `yvalues`, etc. for later dimensions) gives the coordinates, and `index(w)` gives the point indices, as arrays of the same shape as w.
+- **Coordinates and indices**: `xvalues(w)` gives the coordinates of dimension 1. `yvalues(w)` gives those of dimension 2 and requires at least two dimensions. `index(w)` gives the point indices. Each result has the same shape as `w`.
   ```
   array model = exp(-ramp(200, start=0, step=0.05, unit="meV") / 2.5)   // ramp() makes an array whose values equal its coordinates
   array shifted = model - xvalues(model) * 0.1
@@ -473,7 +473,7 @@ Fit models carry their formula in command-language syntax (`body`). Help is show
     { "name": "fwhm", "doc": "Full width at half maximum", "expr": "2*sqrt(ln(2))*w" },
     { "name": "area", "doc": "Peak area above the baseline", "expr": "a*w*sqrt(pi)" }
   ],
-  "guess": "y0: median of the points at both ends. a: maximum minus y0. x0: position of the maximum. w: from the full width at half maximum."
+  "guess": "Use the median of both ends together for y0. Set x0 to the x value at the first maximum. Set a to its height above y0. Let h be half the distance between the half-height crossings. Start w at h/sqrt(ln(2))."
 }
 ```
 
