@@ -2,3 +2,5 @@
 //! formatting.
 //!
 //! The language is defined by docs/language.md and spec/commands.json.
+
+pub mod lexer;

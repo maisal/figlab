@@ -63,6 +63,7 @@ name = "figlab-lang"
 version = "0.0.0"
 dependencies = [
  "figlab-core",
+ "serde_json",
 ]
 
 [[package]]
