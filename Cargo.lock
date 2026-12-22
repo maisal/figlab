@@ -123,6 +123,7 @@ version = "0.0.0"
 dependencies = [
  "figlab-core",
  "figlab-draw",
+ "figlab-graph",
  "harfrust",
  "skrifa",
 ]

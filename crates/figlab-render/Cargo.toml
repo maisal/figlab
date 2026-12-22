@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 figlab-core.workspace = true
 figlab-draw.workspace = true
+figlab-graph.workspace = true
 # Keep platform math out of composite glyphs (ADR 0010).
 harfrust = { version = "=0.14.0", default-features = false, features = ["libm"] }
 skrifa = { version = "=0.48.0", default-features = false, features = ["libm"] }
