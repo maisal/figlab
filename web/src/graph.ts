@@ -15,7 +15,7 @@ export type Trace = {
   y: `root.${string}`;
   xAxis: "bottom";
   yAxis: "left";
-  style: { mode: "line"; color: "#000000"; width: Length; dash: "solid" };
+  style: { mode: "line"; color: `#${string}`; width: Length; dash: "solid" };
 };
 
 export type Graph = {

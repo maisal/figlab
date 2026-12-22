@@ -518,6 +518,14 @@ The first trace fills empty axis labels with the local names of its x and y arra
 Keep the full paths starting with `root.` in the trace. The caller resolves these paths and checks array lengths.
 The graph stores no samples, zoom range or temporarily hidden series.
 
+For Quick Plot, lines on the same axes share one automatic range per axis.
+The caller can set a shared axis label in `createGraph` before adding the lines.
+Store each line color in `style.color` as `#rrggbb` with lowercase hex digits.
+The Quick Plot palette starts with black for the first series, then blue, orange,
+green, red, purple, brown, pink, gray, olive and cyan, in drawing order.
+Repeat the palette after cyan. Use the values in [commands.json](../spec/commands.json).
+An explicit color stays with its trace, including across missing samples.
+
 The [operation types](../web/src/graph.ts) match `#/$defs/operation` in the graph schema.
 The browser and CLI both call `figlab_graph::apply` ([ADR 0016](adr/0016-graph-operations-in-rust.md)).
 
@@ -647,7 +655,7 @@ Graph model → layout (in pt) → draw data (a list of lines, markers, text, an
 - The draw data also contains hit-test information (where each element is on screen), used for tooltips and for selecting elements (12.3).
 - The compute worker copies decimated points out of its wasm memory into an ArrayBuffer and transfers it to the main thread. The render module copies them into its own wasm memory. TypeScript reads the draw data from the render module's memory without copying, because both are on the main thread. The main thread cannot read the compute worker's memory (ADR 0012).
 - Reading without copying is only for the screen. The export modules for PDF and PNG get a copy of the draw data and the font bytes (ADR 0013).
-- The [draw data format](draw-data.md) is the versioned contract between Rust and TypeScript. It also describes automatic ranges and label placement for M2.
+- The [draw data format](draw-data.md) is the versioned contract between Rust and TypeScript. It also describes automatic ranges, line colors and label placement.
 
 The screen has three layers:
 

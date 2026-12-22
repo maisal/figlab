@@ -7,7 +7,7 @@ mod object;
 mod value;
 
 pub use model::{Axes, Axis, Font, Graph, Size, Style, Trace};
-pub use value::{ArrayPath, Length, Name};
+pub use value::{ArrayPath, Color, Length, Name};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

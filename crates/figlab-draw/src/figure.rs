@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use crate::TextData;
 
 /// Version of the FLDG figure format.
-pub const FIGURE_VERSION: u16 = 1;
+pub const FIGURE_VERSION: u16 = 2;
 
 /// Interior of a graph, excluding labels and margins.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,11 +30,13 @@ pub enum StrokeKind {
     Trace = 2,
 }
 
-/// A solid black polyline with round joins and butt caps.
+/// A solid polyline with round joins and butt caps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stroke {
     /// Element to draw.
     pub kind: StrokeKind,
+    /// Opaque red, green and blue channels, in that order.
+    pub rgb: [u8; 3],
     /// Line width in points.
     pub width_pt: f64,
     /// Page positions in points from the top left, with y increasing downwards.
@@ -74,6 +76,7 @@ impl Figure {
         bytes.extend(u32::try_from(self.strokes.len())?.to_le_bytes());
         for stroke in &self.strokes {
             bytes.push(stroke.kind as u8);
+            bytes.extend(stroke.rgb);
             bytes.extend(stroke.width_pt.to_le_bytes());
             bytes.extend(u32::try_from(stroke.points.len())?.to_le_bytes());
             for point in &stroke.points {
@@ -104,6 +107,7 @@ mod tests {
             },
             strokes: vec![Stroke {
                 kind: StrokeKind::Trace,
+                rgb: [31, 119, 180],
                 width_pt: 1.0,
                 points: vec![[11.0, 60.0], [77.5, 22.0]],
             }],
@@ -114,7 +118,7 @@ mod tests {
             },
         };
         let bytes = figure.encode().unwrap();
-        assert_eq!(&bytes[..6], b"FLDG\x01\x00");
+        assert_eq!(&bytes[..6], b"FLDG\x02\x00");
         let numbers = |start, values: &[f64]| {
             for (i, v) in values.iter().enumerate() {
                 let offset = start + 8 * i;
@@ -122,11 +126,11 @@ mod tests {
             }
         };
         numbers(6, &[100.0, 80.0, 11.0, 3.0, 86.0, 67.0]);
-        assert_eq!(&bytes[54..59], &[1, 0, 0, 0, 2]);
-        numbers(59, &[1.0]);
-        assert_eq!(&bytes[67..71], &[2, 0, 0, 0]);
-        numbers(71, &[11.0, 60.0, 77.5, 22.0]);
-        assert_eq!(&bytes[103..], &figure.text.encode().unwrap());
+        assert_eq!(&bytes[54..62], &[1, 0, 0, 0, 2, 31, 119, 180]);
+        numbers(62, &[1.0]);
+        assert_eq!(&bytes[70..74], &[2, 0, 0, 0]);
+        numbers(74, &[11.0, 60.0, 77.5, 22.0]);
+        assert_eq!(&bytes[106..], &figure.text.encode().unwrap());
         assert_eq!([StrokeKind::Axis as u8, StrokeKind::Tick as u8], [0, 1]);
     }
 }

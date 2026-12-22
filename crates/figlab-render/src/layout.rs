@@ -30,6 +30,7 @@ pub fn layout(
     // the page size, so the graph keeps its requested interior dimensions.
     let mut strokes = vec![Stroke {
         kind: StrokeKind::Axis,
+        rgb: [0; 3],
         width_pt: AXIS_WIDTH,
         points: vec![[0.0, 0.0], [0.0, height], [width, height]],
     }];
@@ -114,6 +115,7 @@ pub fn layout(
                 .collect();
             strokes.push(Stroke {
                 kind: StrokeKind::Trace,
+                rgb: trace.style.color.0,
                 width_pt: trace.style.width.pt(),
                 points,
             });
@@ -136,6 +138,7 @@ pub fn layout(
 fn tick(start: [f64; 2], end: [f64; 2]) -> Stroke {
     Stroke {
         kind: StrokeKind::Tick,
+        rgb: [0; 3],
         width_pt: AXIS_WIDTH,
         points: vec![start, end],
     }

@@ -21,7 +21,7 @@ class Reader {
     this.offset += 8;
     return n;
   }
-  header(magic: string) {
+  header(magic: string, expectedVersion: number) {
     const tag = String.fromCharCode(
       this.byte(),
       this.byte(),
@@ -30,7 +30,7 @@ class Reader {
     );
     const version = this.data.getUint16(this.offset, true);
     this.offset += 2;
-    if (tag !== magic || version !== 1)
+    if (tag !== magic || version !== expectedVersion)
       throw new Error("Unsupported figure format.");
   }
 }
@@ -84,7 +84,7 @@ function labels(
   ctx: CanvasRenderingContext2D,
   paths: Map<number, Path2D>,
 ) {
-  reader.header("FLTX");
+  reader.header("FLTX", 1);
   const units = reader.data.getUint16(reader.offset, true);
   reader.offset += 2;
   const outlines = reader.u32();
@@ -126,7 +126,7 @@ export class Painter {
 
   paint(canvas: HTMLCanvasElement, data: DataView) {
     const reader = new Reader(data);
-    reader.header("FLDG");
+    reader.header("FLDG", 2);
     const w = reader.pt();
     const h = reader.pt();
     reader.offset += 32; // Plot bounds are already applied to the strokes.
@@ -147,7 +147,9 @@ export class Painter {
     ctx.fillStyle = "black";
     const strokes = reader.u32();
     for (let i = 0; i < strokes; ++i) {
-      reader.byte(); // Axis, tick and trace share the same stroke style.
+      reader.byte(); // Stroke kind. Each stroke carries its own color and width.
+      const rgb = [reader.byte(), reader.byte(), reader.byte()].join(",");
+      ctx.strokeStyle = `rgb(${rgb})`;
       ctx.lineWidth = reader.pt();
       const count = reader.u32();
       ctx.beginPath();

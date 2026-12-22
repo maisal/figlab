@@ -1,6 +1,6 @@
 //! JSON of a single stored graph (spec.md 8.1).
 
-use crate::{ArrayPath, GraphError, Length, Name};
+use crate::{ArrayPath, Color, GraphError, Length, Name};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 use std::collections::BTreeSet;
 
@@ -45,7 +45,6 @@ fixed!(Linear, "linear");
 fixed!(Xy, "xy");
 fixed!(Line, "line");
 fixed!(Solid, "solid");
-fixed!(Black, "#000000");
 
 /// The physical plot rectangle, excluding labels and ticks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,7 +112,7 @@ pub struct Style {
     /// Line or marker mode.
     pub mode: Line,
     /// Stroke color.
-    pub color: Black,
+    pub color: Color,
     /// Physical stroke width.
     pub width: Length,
     /// Dash pattern.
@@ -154,7 +153,7 @@ impl Trace {
             y_axis: Left,
             style: Style {
                 mode: Line,
-                color: Black,
+                color: Color::BLACK,
                 width: "1pt".to_owned().try_into()?,
                 dash: Solid,
             },

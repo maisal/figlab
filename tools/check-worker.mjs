@@ -36,6 +36,53 @@ if (!isMainThread) {
     globalThis.onmessage({ data });
   });
 } else {
+  test("render wasm keeps trace boundaries and colors in the draw buffer and SVG", async (t) => {
+    const manifest = JSON.parse(await readFile(new URL(".vite/manifest.json", dist)));
+    const render = await import(new URL(manifest["wasm/render.js"].file, dist));
+    const { memory } = await render.default();
+    const renderer = new render.Renderer(await readFile(new URL("fonts/Arimo-Regular.ttf", dist)));
+    t.after(() => renderer.free());
+    const [create, add] = JSON.parse(await readFile(new URL("../tests/graph/operations.json", import.meta.url)));
+    create.graph.axes.left.label = "value";
+    const second = structuredClone(add);
+    second.trace.id = "other";
+    second.trace.y = "root.other";
+    second.trace.style.color = "#1f77b4";
+    const model = [create, add, second].reduce(
+      (json, op) => render.apply_operation(json, JSON.stringify(op)),
+      "[]",
+    );
+    const graph = JSON.stringify(JSON.parse(model)[0]);
+    const points = new Float64Array([0, -10, 4, 0, 0, 2, 1, 4, 2, NaN, 3, 6, 4, 10]);
+    const counts = new Uint32Array([2, 5]);
+    const address = renderer.draw_lines(graph, points, counts);
+    const bytes = new DataView(memory.buffer, address, renderer.draw_len());
+    assert.equal(bytes.getUint16(4, true), 2);
+    const strokes = bytes.getUint32(54, true);
+    const lines = [];
+    let offset = 58;
+    for (let i = 0; i < strokes; i++) {
+      const [kind, r, g, b] = new Uint8Array(bytes.buffer, address + offset, 4);
+      const n = bytes.getUint32(offset + 12, true);
+      if (kind === 2) lines.push([r, g, b, n]);
+      offset += 16 + n * 16;
+    }
+    assert.deepEqual(lines, [[0, 0, 0, 2], [31, 119, 180, 2], [31, 119, 180, 2]]);
+    const svg = renderer.export_svg_lines(graph, points, counts);
+    assert.equal(svg.match(/class="trace"/g)?.length, 3);
+    assert.equal(svg.match(/stroke="#1f77b4"/g)?.length, 2);
+    assert.match(svg, />value<\/text>/);
+    const draw = (pairs, lengths) => renderer.draw_lines(graph, pairs, new Uint32Array(lengths));
+    assert.throws(() => draw(points, [7]), /one point array per trace/);
+    assert.throws(() => draw(points.subarray(1), [2, 5]), /complete xy pairs/);
+    for (const lengths of [[0, 6], [2, 6], [1, 0xffffffff]]) {
+      assert.throws(() => draw(points, lengths), /counts do not match/);
+    }
+    // The empty first trace still occupies its own place in drawing order.
+    const onlyBlue = renderer.export_svg_lines(graph, points.subarray(4), new Uint32Array([0, 5]));
+    assert.equal(onlyBlue.match(/class="trace" stroke="#1f77b4"/g)?.length, 2);
+  });
+
   test("drop, ordered graph operations, transfer, draw and SVG", { timeout: 15000 }, async (t) => {
     globalThis.document = { baseURI: dist.href };
     const manifest = JSON.parse(await readFile(new URL(".vite/manifest.json", dist)));
@@ -138,7 +185,7 @@ if (!isMainThread) {
       paints++;
       assert.equal(view.buffer, memory.buffer);
       assert.equal(view.getUint32(0), 0x464c4447); // FLDG
-      assert.equal(view.getUint16(4, true), 1);
+      assert.equal(view.getUint16(4, true), 2);
     };
     await bridge.draw(1, paint);
     const old = memory.buffer;
