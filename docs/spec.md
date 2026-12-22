@@ -952,6 +952,8 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 
 - While zooming or panning, TypeScript scales and moves the current image of the series, so the screen responds at once. Axes and text are not scaled. At the same time, it asks the compute worker for the points of the current view, with at most one request in flight. Each reply goes through the render module (layout and draw data, Section 4), which also recomputes the ticks, and replaces the image. A reply that arrives after the view has moved on is shown moved to the current view. So the exact figure appears one reply after the movement stops, without detecting the end of the movement (ADR 0011). Series drawn with WebGL are transformed on the GPU.
 - Ticks and tick labels update with each reply, so they lag slightly behind the image while zooming.
+- For lines on linear axes, the screen request lists the active x and y array pairs in drawing order. It can give an inclusive x range in plot coordinates, including elapsed seconds for date-time data. Both limits must be finite and the lower limit must be smaller. An invalid range gives E5007.
+- Keep one min/max pyramid per active pair (9.3). Reuse it across pans, zooms and resets. On each screen request, release pyramids for pairs that are no longer active or whose arrays have changed. An export uses its own range and resolution and leaves the active set unchanged.
 
 #### 12.3.1 View state
 

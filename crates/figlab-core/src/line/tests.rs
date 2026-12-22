@@ -102,6 +102,37 @@ fn one_neighbor_per_edge_keeps_crossings_and_stops_at_gaps() {
 }
 
 #[test]
+fn narrow_elapsed_views_select_neighbors_and_keep_the_pyramid() {
+    let epoch = 1_800_000_000.;
+    let elapsed: Vec<_> = (0..1024).map(f64::from).collect();
+    let x = NumericArray::new(elapsed.iter().map(|v| epoch + v).collect());
+    let y = NumericArray::new(elapsed);
+    let mut trace = LineTrace::new(&x, &y).unwrap();
+    let res = screen(16);
+    trace.select(epoch, epoch + 1023., res).unwrap();
+    let first = trace.pyramid.as_ref().unwrap().first().unwrap().as_ptr();
+    assert_eq!(
+        trace.select_relative(1e-10, 2e-10, res, epoch).unwrap(),
+        [[0., 0.], [1., 1.]]
+    );
+    assert_eq!(
+        trace.select_relative(512., 513., res, epoch).unwrap(),
+        [[511., 511.], [512., 512.], [513., 513.], [514., 514.]]
+    );
+    assert_eq!(
+        trace.select_relative(200., 400., res, epoch).unwrap(),
+        LineTrace::new(&y, &y)
+            .unwrap()
+            .select(200., 400., res)
+            .unwrap()
+    );
+    assert_eq!(
+        trace.pyramid.as_ref().unwrap().first().unwrap().as_ptr(),
+        first
+    );
+}
+
+#[test]
 fn gaps_in_both_arrays_bound_the_middle_extent_of_one_column() {
     let mut xs = (0..12).map(f64::from).collect::<Vec<_>>();
     xs[2] = f64::NAN;

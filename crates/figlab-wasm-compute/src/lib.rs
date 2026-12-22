@@ -16,9 +16,10 @@ use figlab_io::{
 };
 use figlab_runner::{
     error_summary,
-    points::{SelectionError, export_resolution, select_lines},
+    points::{LineCache, SelectionError, export_resolution},
 };
 use serde_json::json;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -217,6 +218,7 @@ impl Samples {
         Ok(Samples {
             file: file.to_owned(),
             store,
+            lines: RefCell::default(),
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
             text,
@@ -273,6 +275,7 @@ fn name_error(error: figlab_core::names::NameError) -> JsError {
 pub struct Samples {
     file: String,
     store: Store,
+    lines: RefCell<LineCache>,
     origins: BTreeMap<String, f64>,
     summary: String,
     // Keep the original text for the table. Do not copy it into graph messages.
@@ -396,19 +399,52 @@ impl Samples {
         export_width_pt: Option<f64>,
     ) -> Result<Vec<f64>, JsError> {
         let resolution = export_width_pt.map_or(Resolution::Screen { columns }, export_resolution);
+        self.select(paths_json, counts, resolution, None)
+    }
+
+    /// Select an inclusive x window in plot coordinates. Date-time axes use
+    /// elapsed seconds. Return the same packed pairs and counts as points.
+    pub fn screen_points(
+        &self,
+        paths_json: &str,
+        counts: &mut [u32],
+        columns: u32,
+        min: f64,
+        max: f64,
+    ) -> Result<Vec<f64>, JsError> {
+        self.select(
+            paths_json,
+            counts,
+            Resolution::Screen { columns },
+            Some([min, max]),
+        )
+    }
+}
+
+impl Samples {
+    fn select(
+        &self,
+        paths_json: &str,
+        counts: &mut [u32],
+        resolution: Resolution,
+        range: Option<[f64; 2]>,
+    ) -> Result<Vec<f64>, JsError> {
         let paths: Vec<(&str, &str)> = serde_json::from_str(paths_json)?;
         if paths.len() != counts.len() {
             return Err(JsError::new("Expected one count per line"));
         }
-        let mut lines = select_lines(&self.store, &paths, resolution)
+        let lines = self
+            .lines
+            .borrow_mut()
+            .select(&self.store, &paths, resolution, range, |x| {
+                self.origins
+                    .get(x.strip_prefix("root.").unwrap_or(x))
+                    .copied()
+                    .unwrap_or(0.)
+            })
             .map_err(|error| self.selection_error(error))?;
-        for (((x, _), count), line) in paths.iter().zip(counts).zip(&mut lines) {
+        for (count, line) in counts.iter_mut().zip(&lines) {
             *count = u32::try_from(line.len())?;
-            if let Some(origin) = self.origins.get(x.strip_prefix("root.").unwrap_or(x)) {
-                for point in line {
-                    point[0] -= origin;
-                }
-            }
         }
         let mut iter = lines.into_iter();
         let mut packed = iter.next().unwrap_or_default();

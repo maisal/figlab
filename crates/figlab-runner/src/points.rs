@@ -1,8 +1,11 @@
 //! Select line points on the side that owns the arrays (spec.md 6.7.1 and 9.3).
 
+use figlab_core::array::NumericArray;
 use figlab_core::line::{LineError, LineTrace, Resolution};
 use figlab_core::store::Store;
+use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 /// An array lookup or a check on the current data failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,49 +48,125 @@ pub fn select_lines(
     paths: &[(&str, &str)],
     resolution: Resolution,
 ) -> Result<Vec<Vec<[f64; 2]>>, SelectionError> {
-    let array = |path: &str| {
-        store
-            .array(path)
-            .map(|a| a.array)
-            .map_err(|_| SelectionError::MissingArray(path.to_owned()))
-    };
-    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut lines = Vec::with_capacity(paths.len());
-    for &(x, y) in paths {
-        let (x, y) = (array(x)?, array(y)?);
-        // Only pairs that layout can draw contribute to the bounds.
-        let mut visible = x
-            .values()
-            .iter()
-            .zip(y.values())
-            .filter_map(|(&x, &y)| (x.is_finite() && y.is_finite()).then_some(x));
-        if let Some(first) = visible.next() {
-            min = min.min(first);
-            max = max.max(visible.next_back().unwrap_or(first));
+    LineCache::default().select(store, paths, resolution, None, |_| 0.)
+}
+
+// Identify arrays by their allocation. Each selector owns both Rc handles,
+// so neither address can be reused while the pair is in the cache.
+type Pair = (*const NumericArray, *const NumericArray);
+
+/// One selector per active pair of array versions in the compute worker.
+#[derive(Default)]
+pub struct LineCache {
+    active: BTreeMap<Pair, LineTrace<Rc<NumericArray>>>,
+}
+
+impl LineCache {
+    /// A screen request lists all active lines in drawing order. Its optional
+    /// bounds and returned x values use the plot coordinates given by origin.
+    /// An export uses the full range without changing the active set.
+    pub fn select(
+        &mut self,
+        store: &Store,
+        paths: &[(&str, &str)],
+        resolution: Resolution,
+        screen_range: Option<[f64; 2]>,
+        origin: impl Fn(&str) -> f64,
+    ) -> Result<Vec<Vec<[f64; 2]>>, SelectionError> {
+        let screen = matches!(resolution, Resolution::Screen { .. });
+        let range = if screen { screen_range } else { None };
+        if let Some([min, max]) = range
+            && (!min.is_finite() || !max.is_finite() || min >= max)
+        {
+            return Err(SelectionError::Line(LineError::InvalidRange));
         }
-        // This checks ascending order before using the bounds above.
-        lines.push(LineTrace::new(x, y).map_err(SelectionError::Line)?);
+        if matches!(resolution, Resolution::Screen { columns: 0 }) {
+            return Err(SelectionError::Line(LineError::InvalidResolution));
+        }
+        let array = |path: &str| {
+            store
+                .array(path)
+                .map(|a| a.array)
+                .map_err(|_| SelectionError::MissingArray(path.to_owned()))
+        };
+        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut order = Vec::with_capacity(paths.len());
+        let mut new = BTreeMap::new();
+        for &(x_path, y_path) in paths {
+            let (x, y) = (array(x_path)?, array(y_path)?);
+            if range.is_none() {
+                // Only pairs that layout can draw contribute to the bounds.
+                let mut visible = x
+                    .values()
+                    .iter()
+                    .zip(y.values())
+                    .filter_map(|(&x, &y)| (x.is_finite() && y.is_finite()).then_some(x));
+                if let Some(first) = visible.next() {
+                    min = min.min(first);
+                    max = max.max(visible.next_back().unwrap_or(first));
+                }
+            }
+            let key = (Rc::as_ptr(&x), Rc::as_ptr(&y));
+            if !self.active.contains_key(&key) {
+                new.insert(key, LineTrace::new(x, y).map_err(SelectionError::Line)?);
+            }
+            let offset = origin(x_path);
+            if !offset.is_finite() {
+                return Err(SelectionError::Line(LineError::InvalidRange));
+            }
+            order.push((key, offset));
+        }
+        if let Some(bounds) = range {
+            [min, max] = bounds;
+        } else if min >= max {
+            // All visible points fall in one column, or there are none.
+            let center = if min == max { min } else { 0.0 };
+            let pad = (0.05 * center.abs()).max(1.0);
+            min = (center - pad).max(f64::MIN);
+            max = (center + pad).min(f64::MAX);
+        }
+        // Validate all paths first. Release obsolete pyramids before building
+        // new ones. Lines needed only for export stay local to this request.
+        if screen {
+            for &(key, _) in &order {
+                if let Some(line) = self.active.remove(&key) {
+                    new.insert(key, line);
+                }
+            }
+            self.active = std::mem::take(&mut new);
+        }
+        order
+            .into_iter()
+            .map(|(key, origin)| {
+                let line = self
+                    .active
+                    .get_mut(&key)
+                    .or_else(|| new.get_mut(&key))
+                    .expect("each requested pair has a selector");
+                if range.is_some() {
+                    line.select_relative(min, max, resolution, origin)
+                        .map_err(SelectionError::Line)
+                } else {
+                    // Keep the existing automatic range and export in source coordinates.
+                    let mut selected = line
+                        .select(min, max, resolution)
+                        .map_err(SelectionError::Line)?;
+                    if origin != 0. {
+                        for point in &mut selected {
+                            point[0] -= origin;
+                        }
+                    }
+                    Ok(selected)
+                }
+            })
+            .collect()
     }
-    if min >= max {
-        // All visible points fall in one column, or there are none.
-        let center = if min == max { min } else { 0.0 };
-        let pad = (0.05 * center.abs()).max(1.0);
-        min = (center - pad).max(f64::MIN);
-        max = (center + pad).min(f64::MAX);
-    }
-    lines
-        .into_iter()
-        .map(|mut line| {
-            line.select(min, max, resolution)
-                .map_err(SelectionError::Line)
-        })
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use figlab_core::{array::NumericArray, store::OnConflict};
+    use figlab_core::store::OnConflict;
 
     fn columns(input: &[(&str, &[f64])]) -> Store {
         let mut store = Store::default();
@@ -126,6 +205,101 @@ mod tests {
         assert_eq!(one[0], [[2., 1.], [2., 2.]]);
         let none = select_lines(&store, &[("time", "missing")], resolution).unwrap();
         assert!(none[0].is_empty());
+    }
+
+    #[test]
+    fn pan_across_crossings_gaps_and_the_edges_of_the_file() {
+        let store = columns(&[
+            ("x", &[0., 1., 2., 3., 4.]),
+            ("y", &[5., 6., f64::NAN, 8., 9.]),
+        ]);
+        let mut cache = LineCache::default();
+        let screen = Resolution::Screen { columns: 16 };
+        let mut pan = |a, b| {
+            cache
+                .select(&store, &[("x", "y")], screen, Some([a, b]), |_| 0.)
+                .unwrap()
+                .remove(0)
+        };
+        assert_eq!(pan(-2., -1.), [[0., 5.]]);
+        assert_eq!(pan(0.2, 0.7), [[0., 5.], [1., 6.]]);
+        let gap = pan(1., 3.);
+        assert_eq!(&gap[..2], [[0., 5.], [1., 6.]]);
+        assert!(gap[2].iter().all(|v| v.is_nan()));
+        assert_eq!(&gap[3..], [[3., 8.], [4., 9.]]);
+        assert_eq!(pan(5., 6.), [[4., 9.]]);
+    }
+
+    #[test]
+    fn retain_only_active_pairs_and_replace_stale_inputs() {
+        let mut store = columns(&[
+            ("x", &[0., 1., 2.]),
+            ("y", &[5., 6., 7.]),
+            ("z", &[8., 9., 10.]),
+        ]);
+        let mut cache = LineCache::default();
+        let screen = Resolution::Screen { columns: 16 };
+        let both = [("x", "y"), ("x", "z")];
+        let all = cache.select(&store, &both, screen, None, |_| 0.).unwrap();
+        assert_eq!(cache.active.len(), 2);
+        let z = store.array("z").unwrap().array;
+        let old_y = store.array("y").unwrap().array;
+        let repeat = [("root.x", "root.y"), ("x", "y")];
+        let zoom = cache
+            .select(&store, &repeat, screen, Some([0.1, 0.5]), |_| 0.)
+            .unwrap();
+        assert_eq!(zoom[0], all[0][..2]);
+        assert_eq!(zoom[1], zoom[0]);
+        assert_eq!(cache.active.len(), 1);
+        assert_eq!(Rc::strong_count(&z), 2); // Only the store and this test.
+        assert_eq!(Rc::strong_count(&old_y), 3);
+        let svg = cache
+            .select(
+                &store,
+                &both,
+                export_resolution(72.),
+                Some([0.1, 0.5]),
+                |_| 0.,
+            )
+            .unwrap();
+        assert_eq!(svg, all);
+        assert_eq!(Rc::strong_count(&z), 2);
+        assert!(
+            cache
+                .select(&store, &[("x", "z"), ("x", "bad")], screen, None, |_| 0.)
+                .is_err()
+        );
+        assert_eq!(Rc::strong_count(&old_y), 3);
+        store
+            .insert_array(
+                "y",
+                NumericArray::new(vec![1., 2., 3.]),
+                OnConflict::Replace,
+            )
+            .unwrap();
+        let changed = cache.select(&store, &both, screen, None, |_| 0.).unwrap();
+        assert_eq!(changed[0], [[0., 1.], [1., 2.], [2., 3.]]);
+        assert_eq!(changed[1], all[1]);
+        assert_eq!(Rc::strong_count(&old_y), 1);
+        store
+            .insert_array(
+                "x",
+                NumericArray::new(vec![3., 4., 5.]),
+                OnConflict::Replace,
+            )
+            .unwrap();
+        let moved = cache
+            .select(&store, &both, screen, Some([3.1, 3.9]), |_| 0.)
+            .unwrap();
+        assert_eq!(moved[0], [[3., 1.], [4., 2.]]);
+        assert_eq!(moved[1], [[3., 8.], [4., 9.]]);
+        assert_eq!(
+            cache.select(&store, &repeat, screen, None, |_| f64::NAN),
+            Err(SelectionError::Line(LineError::InvalidRange))
+        );
+        assert_eq!(cache.active.len(), 2);
+        cache.select(&store, &[], screen, None, |_| 0.).unwrap();
+        assert!(cache.active.is_empty());
     }
 
     #[test]
