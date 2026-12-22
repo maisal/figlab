@@ -328,7 +328,23 @@ impl Store {
         let Value::Array(array) = self.assignment(path)? else {
             return Err(WriteError::TypeMismatch);
         };
-        array.assign_numbers(rhs, budget)
+        array.assign_numbers(None, rhs, budget)
+    }
+
+    /// Assign an evaluated numeric value to a point or slice. Use one
+    /// selector per dimension. The budget covers a new sample buffer if a
+    /// plot or another array still refers to the old one.
+    pub fn assign_slice(
+        &mut self,
+        path: &str,
+        selectors: &[shaped::Selector],
+        rhs: &shaped::Value,
+        budget: usize,
+    ) -> Result<(), WriteError> {
+        let Value::Array(array) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        array.assign_numbers(Some(selectors), rhs, budget)
     }
 
     /// Set or clear coordinates. Axis numbers start at zero (x).

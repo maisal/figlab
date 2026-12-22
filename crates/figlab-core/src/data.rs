@@ -3,7 +3,7 @@
 
 use crate::array::{Coordinates, NumericArray};
 use crate::names::NameError;
-use crate::shaped::{self, ArrayError, Shape, Value};
+use crate::shaped::{self, ArrayError, IndexError, Selector, Shape, Value};
 use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -92,6 +92,8 @@ pub enum WriteError {
     Dimension,
     /// Invalid size, shape or coordinates.
     Array(ArrayError),
+    /// An invalid selector or assignment to a single coordinate.
+    Index(IndexError),
 }
 
 // An already checked Array converts to itself without error.
@@ -113,6 +115,15 @@ impl From<ArrayError> for WriteError {
     }
 }
 
+impl From<IndexError> for WriteError {
+    fn from(error: IndexError) -> Self {
+        match error {
+            IndexError::Array(error) => Self::Array(error),
+            _ => Self::Index(error),
+        }
+    }
+}
+
 impl WriteError {
     /// Diagnostic in spec/errors.json, when defined.
     pub fn code(&self) -> Option<&'static str> {
@@ -123,6 +134,7 @@ impl WriteError {
             Self::IntegerConversion(_) => Some("E5005"),
             Self::Dimension => Some("E4005"),
             Self::Array(error) => error.code(),
+            Self::Index(error) => error.code(),
         }
     }
 }
@@ -431,36 +443,75 @@ impl Array {
         Ok(())
     }
 
-    pub(crate) fn assign_numbers(&mut self, rhs: &Value, budget: usize) -> Result<(), WriteError> {
+    pub(crate) fn assign_numbers(
+        &mut self,
+        selectors: Option<&[Selector]>,
+        rhs: &Value,
+        budget: usize,
+    ) -> Result<(), WriteError> {
         let kind = self.samples.element_type();
-        let n = self.samples.len();
+        if matches!(kind, ElementType::Text | ElementType::Complex128) {
+            return Err(WriteError::TypeMismatch);
+        }
+        let writes = selectors
+            .map(|s| shaped::assignment(self.shape, self.coordinates(), s, rhs))
+            .transpose()?;
         let values = match rhs {
             Value::Scalar(v) => std::slice::from_ref(v),
             Value::Array(a) => {
-                self.check_axes(a.shape(), a.coordinates())?;
+                if writes.is_none() {
+                    self.check_axes(a.shape(), a.coordinates())?;
+                }
                 a.values()
             }
         };
+        // Check a scalar once even for an empty range. An array operand
+        // already has the selected shape, so this checks every write.
         for &value in values {
             kind.check_number(value)?;
         }
         let available = budget.min(self.assignment_space(rhs, LIMIT)?);
+        if writes
+            .as_ref()
+            .is_some_and(|iter| iter.clone().next().is_none())
+        {
+            return Ok(());
+        }
+        let n = self.samples.len();
         macro_rules! store {
             ($variant:ident, $ty:ty) => {
                 store!($variant, $ty, |x| x as $ty)
             };
             ($variant:ident, $ty:ty, $cast:expr) => {{
-                if n > available / size_of::<$ty>() {
-                    return Err(ArrayError::TooLarge.into());
-                }
-                let mut out = Vec::<$ty>::new();
-                out.try_reserve_exact(n).map_err(|_| ArrayError::TooLarge)?;
-                if let [one] = values {
-                    out.resize(n, ($cast)(*one));
+                let cast = $cast;
+                if let Some(writes) = writes {
+                    // Even the last fallible operation must precede the first
+                    // write. Keep untouched samples in their original type.
+                    let mut copy = None;
+                    let target = if let Some(Samples::$variant(v)) = Arc::get_mut(&mut self.samples)
+                    {
+                        v
+                    } else {
+                        let Samples::$variant(old) = self.samples() else {
+                            unreachable!("dispatch uses the stored element type")
+                        };
+                        let mut out = reserve::<$ty>(n, available)?;
+                        out.extend_from_slice(old);
+                        copy.insert(out)
+                    };
+                    for (index, value) in writes {
+                        target[index] = cast(value);
+                    }
+                    copy.map(Samples::$variant)
                 } else {
-                    out.extend(values.iter().copied().map($cast));
+                    let mut out = reserve::<$ty>(n, available)?;
+                    if let [one] = values {
+                        out.resize(n, cast(*one));
+                    } else {
+                        out.extend(values.iter().copied().map(cast));
+                    }
+                    Some(Samples::$variant(out))
                 }
-                Samples::$variant(out)
             }};
         }
         let next = match kind {
@@ -483,10 +534,21 @@ impl Array {
             ElementType::Uint64 => store!(Uint64, u64),
             ElementType::Text | ElementType::Complex128 => return Err(WriteError::TypeMismatch),
         };
-        self.samples = Arc::new(next);
+        if let Some(next) = next {
+            self.samples = Arc::new(next);
+        }
         self.column.take();
         Ok(())
     }
+}
+
+fn reserve<T>(n: usize, available: usize) -> Result<Vec<T>, ArrayError> {
+    if n > available / size_of::<T>() {
+        return Err(ArrayError::TooLarge);
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(n).map_err(|_| ArrayError::TooLarge)?;
+    Ok(out)
 }
 
 fn copy_axis(axis: &Coordinates) -> Result<Coordinates, ArrayError> {
