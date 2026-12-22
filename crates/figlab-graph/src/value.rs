@@ -1,0 +1,128 @@
+//! Text values checked both in Rust constructors and when reading JSON.
+use crate::GraphError;
+use serde::{Deserialize, Serialize};
+
+fn valid_name(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    text.len() <= 255
+        && bytes.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && bytes.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+/// An ID with the lexical form of a name (language.md 2.3).
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Name(String);
+
+impl Name {
+    /// Check the spelling of a graph or trace ID.
+    pub fn new(text: &str) -> Result<Self, GraphError> {
+        Self::try_from(text.to_owned())
+    }
+
+    /// Borrow the ID.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Name {
+    type Error = GraphError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if valid_name(&text) {
+            Ok(Self(text))
+        } else {
+            Err(GraphError::InvalidName(text))
+        }
+    }
+}
+
+/// An absolute array path. The graph does not own any samples.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct ArrayPath(String);
+
+impl ArrayPath {
+    /// Borrow the full path, including `root.`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn leaf(&self) -> &str {
+        self.0.rsplit('.').next().unwrap()
+    }
+}
+
+impl TryFrom<String> for ArrayPath {
+    type Error = GraphError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if text
+            .strip_prefix("root.")
+            .is_some_and(|s| s.split('.').all(valid_name))
+        {
+            Ok(Self(text))
+        } else {
+            Err(GraphError::InvalidName(text))
+        }
+    }
+}
+
+/// A positive physical length. Keep the original spelling for storage.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Length {
+    literal: String,
+    pt: f64,
+}
+
+impl Serialize for Length {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.literal)
+    }
+}
+
+impl Length {
+    /// The length in points for layout and point selection.
+    pub fn pt(&self) -> f64 {
+        self.pt
+    }
+}
+
+impl TryFrom<String> for Length {
+    type Error = GraphError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::parse(text, None)
+    }
+}
+
+impl Length {
+    pub(crate) fn parse(text: String, option: Option<&'static str>) -> Result<Self, GraphError> {
+        let invalid = |literal| GraphError::InvalidLength { literal, option };
+        let Some((number, unit)) = text.split_at_checked(text.len().saturating_sub(2)) else {
+            return Err(invalid(text));
+        };
+        let scale = match unit {
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "pt" => 1.0,
+            "in" => 72.0,
+            _ => return Err(invalid(text)),
+        };
+        // Rust also parses forms the command language rejects, such as .5
+        // and 1.e3. Check the mantissa boundaries before parsing.
+        let mantissa = number.split(['e', 'E']).next().unwrap().as_bytes();
+        if mantissa.first().is_some_and(u8::is_ascii_digit)
+            && mantissa.last().is_some_and(u8::is_ascii_digit)
+            && let Ok(value) = number.parse::<f64>()
+        {
+            let pt = value * scale;
+            if pt.is_finite() && pt > 0.0 {
+                return Ok(Self { literal: text, pt });
+            }
+        }
+        Err(invalid(text))
+    }
+}

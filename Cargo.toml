@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 figlab-core = { path = "crates/figlab-core" }
+figlab-graph = { path = "crates/figlab-graph" }
 figlab-io = { path = "crates/figlab-io" }
 figlab-lang = { path = "crates/figlab-lang" }
 figlab-render = { path = "crates/figlab-render" }

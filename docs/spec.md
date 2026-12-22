@@ -453,13 +453,15 @@ fn gauss2(x | a1, c1, w1, a2, c2, w2) =
 
 ### 8.1 Graph model and commands
 
-A graph is represented as JSON, and this JSON is also the storage format.
+A graph is represented as JSON. This JSON is also the storage format.
+The [M2 graph schema](../spec/schema/graph.schema.json) and [example](../tests/graph/figure.json) cover linear xy lines.
+The example below shows more of the planned format.
 
 ```json
 {
   "id": "fig1",
   "size": { "plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto" },
-  "font": { "family": "Arimo", "size": "9pt" },
+  "font": { "family": "Arimo", "size": "9pt", "tickSize": "8pt" },
   "axes": {
     "left":   { "position": "left",   "scale": "linear", "range": "auto",     "label": "Intensity (arb. units)" },
     "bottom": { "position": "bottom", "scale": "log",    "range": [0.1, 100], "label": "\\it{E} (meV)" }
@@ -479,6 +481,26 @@ A graph is represented as JSON, and this JSON is also the storage format.
 
 - Sizes are given in physical units (mm / pt / in / cm). The size is set for the **plot area**, not for the whole figure. This keeps axis lengths the same across figures.
 - Graph commands always name the target graph (an implicit "front graph" is never used).
+
+In M2, use positive lengths for plot dimensions, stroke widths and font sizes.
+Use `font.size` for axis labels and `font.tickSize` for tick labels.
+Keep the length literals in JSON. Convert them to finite values in pt for layout.
+The first trace fills empty axis labels with the local names of its x and y arrays.
+Keep the full paths starting with `root.` in the trace. The caller resolves these paths and checks array lengths.
+The graph stores no samples, zoom range or temporarily hidden series.
+
+The [operation types](../web/src/graph.ts) match `#/$defs/operation` in the graph schema.
+The browser and CLI both call `figlab_graph::apply` ([ADR 0016](adr/0016-graph-operations-in-rust.md)).
+
+- `createGraph` takes a graph. `addTrace` takes a graph ID and a trace. Both take a boolean `replace`.
+  A graph ID must be unique in the model. A trace ID must be unique within its graph.
+  Graph IDs are file names in the same `graphs/` folder (11.1). IDs that differ only in case give E3003 even with `replace=true`.
+  Lookup is case-sensitive.
+  Reusing an ID gives E3008 unless `replace` is true. Replacing a trace preserves its drawing position.
+- `removeGraph` takes a graph ID. `removeTrace` takes a graph ID and a trace ID. Both can undo additions.
+  Operations on missing targets give E3001.
+- Success returns a new model and an inverse operation. The inverse restores the previous settings and drawing order.
+  The model is a list of graphs sorted by ID. A failed operation leaves it unchanged.
 
 ```
 graph fig1 width=60mm height=45mm font="Arimo" fontsize=9pt
