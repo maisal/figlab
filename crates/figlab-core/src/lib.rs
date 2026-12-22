@@ -3,4 +3,5 @@
 //! This crate does no I/O. The browser (wasm) and the command line (native)
 //! use the same code, so both give bit-identical results.
 
+pub mod array;
 pub mod math;
