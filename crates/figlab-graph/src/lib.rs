@@ -6,7 +6,7 @@ pub mod model;
 mod object;
 mod value;
 
-pub use model::{Axes, Axis, Font, Graph, Size, Style, Trace};
+pub use model::{Axes, Axis, AxisRange, Font, Graph, Scale, Size, Style, Trace};
 pub use value::{ArrayPath, Color, Length, Name};
 
 use serde::{Deserialize, Serialize};

@@ -140,27 +140,29 @@ impl LineCache {
             store,
             paths,
             resolution,
-            screen_range,
+            if matches!(resolution, Resolution::Screen { .. }) {
+                screen_range
+            } else {
+                None
+            },
             LogAxes::default(),
             origin,
         )
     }
 
-    /// The screen range is in decades for a log x axis. Only pairs that
-    /// can be drawn on both axes contribute to an automatic screen range.
-    /// Exports ignore the screen scales and bounds.
+    /// The range is in decades for a log x axis. Only pairs that
+    /// can be drawn on both axes contribute to an automatic range.
+    /// For export, pass the saved settings. They never replace the screen cache.
     pub fn select_scaled(
         &mut self,
         store: &Store,
         paths: &[(&str, &str)],
         resolution: Resolution,
-        screen_range: Option<[f64; 2]>,
+        range: Option<[f64; 2]>,
         axes: LogAxes,
         origin: impl Fn(&str) -> f64,
     ) -> Result<Vec<Vec<[f64; 2]>>, SelectionError> {
         let screen = matches!(resolution, Resolution::Screen { .. });
-        let range = if screen { screen_range } else { None };
-        let axes = if screen { axes } else { LogAxes::default() };
         let relative = range.is_some() || axes != LogAxes::default();
         if let Some([min, max]) = range
             && (!min.is_finite() || !max.is_finite() || min >= max)
@@ -332,14 +334,20 @@ mod tests {
         assert!(lines[0][4].iter().all(|v| v.is_nan()));
         assert!(lines[1].is_empty());
         let export = export_resolution(72.);
+        let saved = cache
+            .select_scaled(&store, &paths, export, Some([0., 1.]), axes, |_| 100.)
+            .unwrap();
         assert_eq!(
-            cache
-                .select_scaled(&store, &paths, export, Some([0., 2.]), axes, |_| 100.)
-                .unwrap(),
-            cache
-                .select(&store, &paths, export, None, |_| 100.)
-                .unwrap()
+            &saved[0][..5],
+            [[1., 2.], [2., 3.], [5., 4.], [10., 5.], [20., 6.]]
         );
+        assert_eq!(saved[0].len(), 5);
+        assert!(saved[1].is_empty());
+        let original = cache
+            .select(&store, &paths, export, None, |_| 100.)
+            .unwrap();
+        assert_eq!(original[0][0], [0., 1.]);
+        assert_eq!(original[1].last(), Some(&[1e9 - 100., 0.]));
     }
 
     #[test]

@@ -271,3 +271,16 @@ canvas {
 .chart .page {
   position: relative;
 }
+
+.export-choice form {
+  text-align: left;
+}
+.export-choice form p {
+  color: #48605b;
+  margin: 6px 0 18px;
+  font-size: 0.9rem;
+}
+.export-choice button:last-child {
+  display: block;
+  margin-left: auto;
+}

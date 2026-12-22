@@ -1,5 +1,6 @@
 import type { Hit, HoverQuery } from "./hover";
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
+import { applyViewOperation, definedView } from "./view";
 import type { Bounds } from "./navigation";
 import type { Graph } from "./graph";
 import type { Selection } from "./selection";
@@ -52,6 +53,8 @@ export interface PlotBridge {
     paint: (view: DataView, effective: Bounds) => void,
     view?: View,
   ): Promise<void>;
+  /** Store the current plot ranges, scales and visibility through Rust. */
+  applyView(view: View): Promise<Graph>;
   /** Request a fresh selection at export resolution. */
   svg(): Promise<string>;
   dispose(): void;
@@ -275,11 +278,14 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         if (!(columns >= 1 && columns <= 0xffffffff))
           throw new Error("Invalid plot width");
         if (!graph) throw new Error("No file is open");
-        const traces = graph.traces.filter((t) => !view?.hidden.includes(t.id));
+        const current = view ?? definedView(graph);
+        const traces = graph.traces.filter(
+          (t) => !current.hidden.includes(t.id),
+        );
         const visible = { ...graph, traces };
-        const bounds = view?.bounds;
-        const logX = !!view?.logX;
-        const logY = !!view?.logY;
+        const bounds = current.bounds;
+        const logX = current.logX;
+        const logY = current.logY;
         const { points, counts } = await selectLines(
           {
             kind: "screen",
@@ -293,7 +299,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         // A single click can hide the last positive series before the next
         // click isolates it. Keep the selected scales on an empty screen.
         const blankLog =
-          view?.hidden.length && (logX || logY) && points.length === 0;
+          current.hidden.length && (logX || logY) && points.length === 0;
         const address = renderer.draw_scaled(
           JSON.stringify(visible),
           points,
@@ -308,14 +314,50 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         paint(new DataView(memory.buffer, address, length), effective);
       });
     },
+    applyView(view) {
+      return schedule(async () => {
+        if (!graph) throw new Error("No file is open");
+        const model = apply_operation(
+          JSON.stringify([graph]),
+          JSON.stringify(applyViewOperation(graph, view)),
+        );
+        const [updated] = JSON.parse(model) as Graph[];
+        if (!updated) throw new Error("Missing graph");
+        // A user can click Apply while the first log frame is still pending.
+        // Reject an empty automatic log scale before replacing the figure.
+        if ((view.logX || view.logY) && !view.bounds && !view.hidden.length) {
+          const { points } = await selectLines(
+            {
+              kind: "svg",
+              widthPt: plot_width(JSON.stringify(updated)),
+              logX: view.logX,
+              logY: view.logY,
+            },
+            updated,
+          );
+          if (!points.length)
+            throw new Error("Log scale needs positive data on each log axis");
+        }
+        graph = updated;
+        return structuredClone(updated);
+      });
+    },
     svg() {
       return schedule(async () => {
         if (!graph) throw new Error("No file is open");
         const json = JSON.stringify(graph);
-        const { points, counts } = await selectLines({
-          kind: "svg",
-          widthPt: plot_width(json),
-        });
+        const { bounds, logX, logY } = definedView(graph);
+        const traces = graph.traces.filter((t) => t.visible !== false);
+        const { points, counts } = await selectLines(
+          {
+            kind: "svg",
+            widthPt: plot_width(json),
+            xRange: bounds ? [bounds[0], bounds[1]] : undefined,
+            logX,
+            logY,
+          },
+          { ...graph, traces },
+        );
         return renderer.export_svg_lines(json, points, counts);
       });
     },

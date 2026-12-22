@@ -116,7 +116,7 @@ export class Navigation {
     private readonly canvas: HTMLCanvasElement,
     private readonly request: (ranges: Bounds | null) => void,
     private readonly painter = new Painter(),
-    initial: Bounds | null = null,
+    private readonly initial: Bounds | null = null,
     private readonly onLog?: (axis: "x" | "y") => void,
   ) {
     this.desired = initial && valid(initial) ? [...initial] : null;
@@ -186,9 +186,12 @@ export class Navigation {
     this.draw();
   }
 
-  reset() {
+  reset(automatic = false) {
     this.stop();
-    this.desired = null;
+    this.desired =
+      !automatic && this.initial && valid(this.initial)
+        ? [...this.initial]
+        : null;
     this.schedule(true);
   }
 

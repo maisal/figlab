@@ -8,7 +8,7 @@ use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 macro_rules! object {
-    ($ty:ty) => {
+    ($ty:ty $(, $validate:path)?) => {
         impl Serialize for $ty {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
                 <$ty>::serialize(self, s)
@@ -27,6 +27,7 @@ macro_rules! object {
 
                     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
                         <$ty>::deserialize(MapAccessDeserializer::new(map))
+                            $(.and_then(|v| $validate(v).map_err(serde::de::Error::custom)))?
                     }
                 }
                 d.deserialize_map(Object)
@@ -39,7 +40,7 @@ object!(Size);
 object!(Font);
 object!(Axis<Bottom>);
 object!(Axis<Left>);
-object!(Axes);
+object!(Axes, Axes::validate);
 object!(Style);
 object!(Trace);
 object!(Graph);

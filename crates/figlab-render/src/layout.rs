@@ -11,7 +11,7 @@ const LABEL_GAP: f64 = 3.0;
 const TITLE_GAP: f64 = 4.0;
 const PADDING: f64 = 3.0;
 
-/// Lay out a graph from prepared xy samples in the order of `graph.traces()`.
+/// Lay out the saved figure from prepared xy samples in visible trace order.
 /// The caller chooses screen or export point selection before layout.
 /// A non-finite coordinate in either column breaks the line.
 pub fn layout(
@@ -19,7 +19,23 @@ pub fn layout(
     lines: &[&[[f64; 2]]],
     shaper: &TextShaper,
 ) -> Result<Figure, RenderError> {
-    layout_view(graph, lines, shaper, &[]).map(|(figure, _)| figure)
+    let visible = graph.visible_only();
+    let logs = graph.axes.logs();
+    let bounds = graph.axes.bounds();
+    let result = layout_scaled(
+        &visible,
+        lines,
+        shaper,
+        bounds.as_slice().as_flattened(),
+        logs,
+    );
+    // With a hidden positive trace a log plot can have no drawable points.
+    match result {
+        Err(RenderError::NoLogData) if visible.traces().len() < graph.traces().len() => {
+            layout_scaled(&visible, lines, shaper, &[0., 1., 0., 1.], logs).map(|v| v.0)
+        }
+        other => other.map(|v| v.0),
+    }
 }
 
 /// Lay out a temporary view and return its effective data bounds.

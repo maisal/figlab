@@ -556,3 +556,47 @@ fn log_auto_needs_a_usable_pair_but_a_fixed_view_can_be_empty() {
     check_page(&figure);
     assert_eq!(&bounds[2..], &[-0.1, 2.1]);
 }
+
+#[test]
+fn saved_log_window_matches_the_screen_and_ignores_hidden_traces() {
+    use figlab_graph::{AxisRange, Scale};
+
+    let shaper = shaper();
+    let mut graph = graph();
+    graph.axes.left.scale = Scale::Log;
+    graph.axes.bottom.range = AxisRange::Fixed([0.5, 1.5]);
+    graph.axes.left.range = AxisRange::Fixed([0., 2.]);
+    let mut hidden = Trace::line("other", "root.time", "root.other").unwrap();
+    hidden.visible = false;
+    let (model, _) = apply(
+        &Model::try_from(vec![graph]).unwrap(),
+        Operation::AddTrace {
+            graph: Name::new("fig1").unwrap(),
+            trace: hidden,
+            replace: false,
+        },
+    )
+    .unwrap();
+    let mut graph = model.get("fig1").unwrap().clone();
+    let data = [[0., 1.], [1., 10.], [2., 100.]];
+    let saved = layout(&graph, &[&data], &shaper).unwrap();
+    let (screen, _) = layout_scaled(
+        &graph.visible_only(),
+        &[&data],
+        &shaper,
+        &[0.5, 1.5, 0., 2.],
+        [false, true],
+    )
+    .unwrap();
+    assert_eq!(traces(&saved).len(), 1);
+    assert_eq!(svg(&saved).unwrap(), svg(&screen).unwrap());
+    assert!(matches!(
+        layout(&graph, &[&data, &data], &shaper),
+        Err(RenderError::TraceCount)
+    ));
+
+    graph.axes.bottom.range = AxisRange::default();
+    graph.axes.left.range = AxisRange::default();
+    let empty = layout(&graph, &[&[]], &shaper).unwrap();
+    assert!(traces(&empty).is_empty());
+}

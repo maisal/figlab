@@ -1,3 +1,5 @@
+import { definedView, differs } from "./view";
+import type { View } from "./bridge";
 import { maxFileSize } from "./messages";
 import { useSignal } from "@preact/signals";
 import { useCallback, useEffect, useRef, useLayoutEffect } from "preact/hooks";
@@ -33,6 +35,8 @@ export function App({
   connect?: () => Promise<PlotBridge>;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  const pendingView = useRef<View | null>(null);
   const about = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const navigation = useRef<Navigation | null>(null);
@@ -139,7 +143,16 @@ export function App({
         logY: yScale,
       });
     }
-    const nav: Navigation = new Navigation(node, request, brush, null, toggle);
+    const saved = definedView(plot.graph);
+    const initial =
+      saved.logX === xScale && saved.logY === yScale ? saved.bounds : null;
+    const nav: Navigation = new Navigation(
+      node,
+      request,
+      brush,
+      initial,
+      toggle,
+    );
     navigation.current = nav;
     redraw.current = () => {
       request(nav.ranges);
@@ -221,13 +234,35 @@ export function App({
     }
   }
 
-  async function save() {
+  function currentView(): View {
+    return {
+      bounds: navigation.current?.ranges ?? null,
+      hidden: hidden.peek(),
+      logX: logX.peek(),
+      logY: logY.peek(),
+    };
+  }
+
+  function chooseExport() {
+    if (!plot || busy.value) return;
+    const view = currentView();
+    if (differs(plot.graph, view)) {
+      pendingView.current = view;
+      exportDialog.current?.showModal();
+    } else void save();
+  }
+
+  async function save(view?: View, exportSvg = true) {
     const session = bridge.current;
     if (!plot || !session || busy.value) return;
-    busy.value = "Preparing SVG…";
+    busy.value = exportSvg ? "Preparing SVG…" : "Applying view…";
     error.value = "";
     try {
-      download(await session.svg(), plot.graph.id);
+      if (view && differs(plot.graph, view)) {
+        const graph = await session.applyView(view);
+        current.value = { ...plot, graph };
+      }
+      if (exportSvg) download(await session.svg(), plot.graph.id);
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -310,6 +345,40 @@ export function App({
           <button>Close</button>
         </form>
       </dialog>
+      <dialog
+        ref={exportDialog}
+        aria-labelledby="export-title"
+        class="export-choice"
+      >
+        <h2 id="export-title">Save SVG</h2>
+        <p>
+          The current view differs from the saved figure. Which version should
+          the SVG use?
+        </p>
+        <form method="dialog">
+          <button
+            class="secondary"
+            onClick={() => {
+              void save();
+            }}
+          >
+            Export as defined
+          </button>
+          <p>Keep the figure’s axis settings and series visibility.</p>
+          <button
+            onClick={() => {
+              if (pendingView.current) void save(pendingView.current);
+            }}
+          >
+            Export as shown
+          </button>
+          <p>
+            Apply the current ranges, scales and visible series to the figure
+            before exporting.
+          </p>
+          <button class="secondary">Cancel</button>
+        </form>
+      </dialog>
       {editing.value && bridge.current && (
         <ImportDialog
           source={editing.value}
@@ -365,9 +434,8 @@ export function App({
               )}
               <button
                 disabled={!!busy.value}
-                onClick={() => {
-                  void save();
-                }}
+                onClick={chooseExport}
+                aria-haspopup="dialog"
               >
                 Save SVG
               </button>
@@ -417,6 +485,15 @@ export function App({
                   >
                     Reset view
                   </button>
+                  {plot.graph.axes.bottom.range !== "auto" && (
+                    <button
+                      class="secondary"
+                      type="button"
+                      onClick={() => navigation.current?.reset(true)}
+                    >
+                      Auto range
+                    </button>
+                  )}
                   {(["x", "y"] as const).map((axis) => (
                     <button
                       type="button"
@@ -445,6 +522,18 @@ export function App({
                     }}
                   >
                     Unified hover
+                  </button>
+                  <button
+                    class="secondary"
+                    type="button"
+                    disabled={
+                      !!busy.value || !differs(plot.graph, currentView())
+                    }
+                    onClick={() => {
+                      void save(currentView(), false);
+                    }}
+                  >
+                    Apply view to figure
                   </button>
                   <span>
                     Drag or scroll to zoom · Space + drag to pan · L over an

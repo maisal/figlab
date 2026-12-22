@@ -3,8 +3,8 @@ export type Length = `${number}${"mm" | "cm" | "in" | "pt"}`;
 
 type Axis<P extends "bottom" | "left"> = {
   position: P;
-  scale: "linear";
-  range: "auto";
+  scale: "linear" | "log";
+  range: "auto" | [number, number];
   label: string;
 };
 
@@ -15,6 +15,7 @@ export type Trace = {
   y: `root.${string}`;
   xAxis: "bottom";
   yAxis: "left";
+  visible?: boolean;
   style: { mode: "line"; color: `#${string}`; width: Length; dash: "solid" };
 };
 

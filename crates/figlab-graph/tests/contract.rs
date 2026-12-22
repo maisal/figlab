@@ -241,3 +241,38 @@ fn a_calendar_origin_is_a_valid_whole_unix_second() {
         assert!(from_value::<Graph>(graph.clone()).is_err());
     }
 }
+
+#[test]
+fn replacing_the_view_is_reversible_and_checks_plot_coordinates() {
+    let mut fixture: Value = from_str(FIGURE).unwrap();
+    let before = Model::try_from(vec![from_str(FIGURE).unwrap()]).unwrap();
+    fixture["axes"]["bottom"]["range"] = json!([-1, 0.5]);
+    fixture["axes"]["left"]["range"] = json!([0, 20]);
+    fixture["axes"]["bottom"]["scale"] = json!("log");
+    fixture["traces"][0]["visible"] = json!(false);
+    let graph: Graph = from_value(fixture.clone()).unwrap();
+    assert_eq!(graph.axes.bounds(), Some([-1., 0.5, 0., 20.]));
+    assert_eq!(graph.axes.logs(), [true, false]);
+    assert!(graph.visible_only().traces().is_empty());
+    let after = change(
+        &before,
+        Operation::CreateGraph {
+            graph,
+            replace: true,
+        },
+    );
+    assert_eq!(after.get("fig1").unwrap().traces().len(), 1);
+    for range in [
+        json!("auto"),
+        json!([1, 1]),
+        json!([3., 2.]),
+        json!([1., null]),
+        json!([1, 2, 3]),
+    ] {
+        let mut bad = fixture.clone();
+        bad["axes"]["left"]["range"] = range;
+        assert!(from_value::<Graph>(bad).is_err());
+    }
+    fixture["axes"]["xTimeOrigin"] = json!(0);
+    assert!(from_value::<Graph>(fixture).is_err());
+}

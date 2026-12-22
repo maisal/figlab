@@ -490,7 +490,8 @@ fn gauss2(x | a1, c1, w1, a2, c2, w2) =
 ### 8.1 Graph model and commands
 
 A graph is represented as JSON. This JSON is also the storage format.
-The [M2 graph schema](../spec/schema/graph.schema.json) and [example](../tests/graph/figure.json) cover linear xy lines.
+The [graph schema](../spec/schema/graph.schema.json) covers xy lines with linear, calendar or log axes.
+The [M2 example](../tests/graph/figure.json) uses automatic ranges.
 The example below shows more of the planned format.
 
 ```json
@@ -499,8 +500,8 @@ The example below shows more of the planned format.
   "size": { "plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto" },
   "font": { "family": "Arimo", "size": "9pt", "tickSize": "8pt" },
   "axes": {
-    "left":   { "position": "left",   "scale": "linear", "range": "auto",     "label": "Intensity (arb. units)" },
-    "bottom": { "position": "bottom", "scale": "log",    "range": [0.1, 100], "label": "\\it{E} (meV)" }
+    "left":   { "position": "left",   "scale": "linear", "range": [0, 50],  "label": "Intensity (arb. units)" },
+    "bottom": { "position": "bottom", "scale": "log",    "range": [-1, 2], "label": "\\it{E} (meV)" }
   },
   "traces": [
     {
@@ -523,7 +524,9 @@ Use `font.size` for axis labels and `font.tickSize` for tick labels.
 Keep the length literals in JSON. Convert them to finite values in pt for layout.
 The first trace fills empty axis labels with the local names of its x and y arrays.
 Keep the full paths starting with `root.` in the trace. The caller resolves these paths and checks array lengths.
-The graph stores no samples, zoom range or temporarily hidden series.
+The graph stores no samples or temporary view settings.
+In M3, apply both axis ranges together (12.3.4). Store log limits as base-ten exponents.
+The command language uses data units. For example, the range from 0.1 to 100 in a log command gives the stored range [-1, 2].
 
 For Quick Plot, lines on the same axes share one automatic range per axis.
 The caller can set a shared axis label in `createGraph` before adding the lines.
@@ -972,10 +975,12 @@ Opens when a file is dropped and gathers the Quick Plot operations (1.2).
 - For lines on linear or log axes, the screen request lists the active x and y array pairs in drawing order. It can give an inclusive x range in plot coordinates, including elapsed seconds for date-time data or base-ten exponents for log X. Both limits must be finite and the lower limit must be smaller. An invalid range gives E5007.
 - Keep one min/max pyramid per active pair (9.3). Reuse it across pans, zooms and resets. On each screen request, release pyramids for pairs that are no longer active or whose arrays have changed. An export uses its own range and resolution and leaves the active set unchanged.
 
-In Quick Plot the **Reset view** button and a double-click restore automatic ranges.
+In Quick Plot the **Reset view** button and a double-click restore the saved ranges.
+Use automatic ranges if none are saved or if the current scales differ from the saved scales.
+With fixed ranges, **Auto range** fits the visible data again.
 They keep the current scales and the hidden series. Choosing new columns or a new file resets the view.
 The **Log X** and **Log Y** buttons do the same as pressing L over the corresponding axis.
-Changing a scale resets both ranges. A log axis uses base ten. A value at or below zero breaks the line.
+Changing a scale resets both ranges to the limits for those scales. A log axis uses base ten. A value at or below zero breaks the line.
 If all series are visible and a log scale has no usable pair, report the problem and return to linear scales.
 If any series is hidden and no valid pair remains, keep the scales and draw empty axes. Use the explicit range or a default of 0 to 1 in plot coordinates (1 to 10 on a log axis).
 A calendar axis stays linear. Choose elapsed seconds to use log X.
@@ -1040,6 +1045,14 @@ When exporting while the view state differs from the graph settings (zoomed in, 
 
 - **Export as shown**: commits the view state to the graph settings (runs `axis … range=…` and `style … visible=false` commands and records them in the history), then exports.
 - **Export as defined**: ignores the view state and exports according to the graph settings.
+
+In M3, apply the ranges, scales and visibility together with one reversible graph replacement.
+Store both ranges as `auto` or both as finite increasing pairs in plot coordinates.
+Log ranges use base-ten exponents. Calendar ranges use seconds from the time origin.
+Keep hidden traces in the graph with `visible=false`. A missing flag means visible.
+An export selects visible traces again at SVG resolution. It leaves out tooltips and selection handles.
+Cancel leaves the figure unchanged. Skip the dialog when the view matches the settings.
+Recording and replaying the commands are part of M4.
 
 Either way, the exported figure can be reproduced from the history and the graph settings alone, and matches the result of `figlab run`. Separately from export, the graph toolbar has a button that commits the view state (**Apply view to figure**).
 

@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use figlab_graph::Graph;
-use figlab_render::{TextShaper, layout_scaled, svg};
+use figlab_render::{TextShaper, layout, layout_scaled, svg};
 
 /// Identify the loaded module when checking a production build.
 #[wasm_bindgen]
@@ -88,7 +88,10 @@ impl Renderer {
         log_x: bool,
         log_y: bool,
     ) -> Result<usize, JsError> {
-        let (figure, effective) = self.figure(graph, &points, counts, bounds, [log_x, log_y])?;
+        let graph: Graph = serde_json::from_str(graph)?;
+        let lines = unpack(&points, counts)?;
+        let (figure, effective) =
+            layout_scaled(&graph, &lines, &self.shaper, bounds, [log_x, log_y])?;
         self.draw = figure.encode()?;
         self.bounds = Some(effective);
         Ok(self.draw.as_ptr() as usize)
@@ -110,50 +113,39 @@ impl Renderer {
         self.export_svg_lines(graph, points, &[count])
     }
 
-    /// Export packed xy pairs selected at SVG resolution, in graph order.
+    /// Export packed xy pairs selected at SVG resolution, in visible trace order.
     pub fn export_svg_lines(
         &self,
         graph: &str,
         points: Vec<f64>,
         counts: &[u32],
     ) -> Result<String, JsError> {
-        let (figure, _) = self.figure(graph, &points, counts, &[], [false; 2])?;
+        let graph: Graph = serde_json::from_str(graph)?;
+        let lines = unpack(&points, counts)?;
+        let figure = layout(&graph, &lines, &self.shaper)?;
         Ok(svg(&figure)?)
     }
 }
 
-impl Renderer {
-    fn figure(
-        &self,
-        graph: &str,
-        points: &[f64],
-        counts: &[u32],
-        bounds: &[f64],
-        logs: [bool; 2],
-    ) -> Result<(figlab_draw::Figure, [f64; 4]), JsError> {
-        let graph: Graph = serde_json::from_str(graph)?;
-        if counts.len() != graph.traces().len() {
-            return Err(figlab_render::RenderError::TraceCount.into());
-        }
-        let (mut pairs, remainder) = points.as_chunks::<2>();
-        if !remainder.is_empty() {
-            return Err(JsError::new("Expected complete xy pairs"));
-        }
-        // Borrow the parts of the wasm input. A gap is not a trace boundary.
-        let mismatch = || JsError::new("Trace counts do not match the xy pairs");
-        let mut lines = Vec::with_capacity(counts.len());
-        for &count in counts {
-            let (line, rest) = pairs
-                .split_at_checked(count as usize)
-                .ok_or_else(mismatch)?;
-            lines.push(line);
-            pairs = rest;
-        }
-        if !pairs.is_empty() {
-            return Err(mismatch());
-        }
-        Ok(layout_scaled(&graph, &lines, &self.shaper, bounds, logs)?)
+fn unpack<'a>(points: &'a [f64], counts: &[u32]) -> Result<Vec<&'a [[f64; 2]]>, JsError> {
+    let (mut pairs, remainder) = points.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(JsError::new("Expected complete xy pairs"));
     }
+    // Borrow the parts of the wasm input. A gap is not a trace boundary.
+    let mismatch = || JsError::new("Trace counts do not match the xy pairs");
+    let mut lines = Vec::with_capacity(counts.len());
+    for &count in counts {
+        let (line, rest) = pairs
+            .split_at_checked(count as usize)
+            .ok_or_else(mismatch)?;
+        lines.push(line);
+        pairs = rest;
+    }
+    if !pairs.is_empty() {
+        return Err(mismatch());
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]

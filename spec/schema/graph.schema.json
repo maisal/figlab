@@ -31,6 +31,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["bottom", "left"],
+      "dependentSchemas": {
+        "xTimeOrigin": {
+          "properties": { "bottom": { "type": "object", "properties": { "scale": { "const": "linear" } } } }
+        }
+      },
+      "oneOf": [
+        { "properties": { "bottom": { "$ref": "#/$defs/automatic" }, "left": { "$ref": "#/$defs/automatic" } } },
+        { "properties": { "bottom": { "$ref": "#/$defs/fixed" }, "left": { "$ref": "#/$defs/fixed" } } }
+      ],
       "properties": {
         "xTimeOrigin": {
           "description": "Unix second at x = 0. Show calendar labels on the bottom axis when present.",
@@ -65,14 +74,28 @@
       "type": "string",
       "pattern": "^(?=[0-9.]*[1-9])[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?:mm|cm|in|pt)$"
     },
+    "automatic": {
+      "type": "object",
+      "properties": { "range": { "const": "auto" } }
+    },
+    "fixed": {
+      "type": "object",
+      "properties": { "range": { "type": "array" } }
+    },
     "axis": {
       "type": "object",
       "additionalProperties": false,
       "required": ["position", "scale", "range", "label"],
       "properties": {
         "position": { "enum": ["bottom", "left"] },
-        "scale": { "const": "linear" },
-        "range": { "const": "auto" },
+        "scale": { "enum": ["linear", "log"] },
+        "range": {
+          "description": "Limits in plot coordinates. figlab-graph checks finite increasing values.",
+          "oneOf": [
+            { "const": "auto" },
+            { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          ]
+        },
         "label": { "type": "string" }
       }
     },
@@ -87,6 +110,7 @@
         "y": { "$ref": "#/$defs/path" },
         "xAxis": { "const": "bottom" },
         "yAxis": { "const": "left" },
+        "visible": { "type": "boolean", "default": true },
         "style": {
           "type": "object",
           "additionalProperties": false,

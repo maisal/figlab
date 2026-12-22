@@ -379,3 +379,17 @@ it("pans over the plot after a button click but leaves editable fields alone", (
     text.remove();
   }
 });
+
+it("resets to the saved window and can return to automatic ranges", () => {
+  const { nav, tick, request } = setup(zoom);
+  try {
+    nav.reset(true);
+    tick();
+    expect(request).toHaveBeenLastCalledWith(null);
+    nav.reset();
+    tick();
+    expect(request).toHaveBeenLastCalledWith(zoom);
+  } finally {
+    nav.dispose();
+  }
+});

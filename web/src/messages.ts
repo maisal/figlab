@@ -38,15 +38,11 @@ export type Cells = { cells: ArrayBuffer };
 
 export type Lines = { points: ArrayBuffer; counts: number[] };
 
-export type Target =
-  | {
-      kind: "screen";
-      columns: number;
-      xRange?: [number, number];
-      logX?: boolean;
-      logY?: boolean;
-    }
-  | { kind: "svg"; widthPt: number };
+export type Target = {
+  xRange?: [number, number];
+  logX?: boolean;
+  logY?: boolean;
+} & ({ kind: "screen"; columns: number } | { kind: "svg"; widthPt: number });
 
 export type HoverPaths = [Trace["x"], Trace["y"]][];
 export type Request =

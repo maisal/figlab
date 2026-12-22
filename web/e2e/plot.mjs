@@ -107,9 +107,14 @@ try {
   });
   assert.ok(ink > 300, "expected visible axes, labels and a trace");
   let readBlob = false;
-  async function save() {
+  async function save(choice) {
     if (readBlob) {
       await page.getByRole("button", { name: "Save SVG" }).click();
+      if (choice) {
+        const dialog = page.getByRole("dialog", { name: "Save SVG" });
+        await dialog.getByRole("button", { name: choice }).click();
+        await dialog.waitFor({ state: "hidden" });
+      }
       const file = await page.waitForFunction(() => window.savedSvg);
       const { name, text } = await file.jsonValue();
       await page.evaluate(() => {
@@ -258,7 +263,12 @@ try {
     await page.evaluate(() => window.copied),
     "energy\t1\t4\t1\nsignal\t1\t1\t1",
   );
-  assert.deepEqual(await save(), multi);
+  assert.ok(await pinned.isVisible());
+  assert.deepEqual(
+    await save(),
+    multi,
+    "a pinned reading must stay out of the SVG",
+  );
   await page.keyboard.press("Escape");
   await pinned.waitFor({ state: "hidden" });
   await page
@@ -295,7 +305,13 @@ try {
   await page.waitForFunction(() => window.screens.at(-1).paths.length === 1);
   assert.equal(await entry("signal").getAttribute("aria-pressed"), "false");
   assert.ok(await series("signal").isChecked());
-  assert.deepEqual(await save(), multi);
+  await page.getByRole("button", { name: "Save SVG" }).click();
+  await page
+    .getByRole("dialog", { name: "Save SVG" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  assert.equal(await page.evaluate(() => window.savedSvg), null);
+  assert.deepEqual(await save("Export as defined"), multi);
   await page.mouse.dblclick(cx, cy);
   await page.waitForFunction(() => !window.screens.at(-1).xRange);
   await entry("signal").dblclick();
@@ -306,9 +322,33 @@ try {
   const logY = page.getByRole("button", { name: "Log Y", exact: true });
   await logY.click();
   await page.waitForFunction(() => window.screens.at(-1).logY);
-  assert.deepEqual(await save(), multi);
+  assert.deepEqual(await save("Export as defined"), multi);
+  await entry("signal").click();
+  await page.waitForFunction(() => window.screens.at(-1).paths.length === 1);
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -160);
+  await page.waitForFunction(() => window.screens.at(-1).xRange);
+  const savedRange = await page.evaluate(() => window.screens.at(-1).xRange);
+  const shown = await save("Export as shown");
+  assert.doesNotMatch(shown.toString(), /#1f77b4/);
+  assert.match(shown.toString(), /class="trace"/);
+  assert.deepEqual(await save(), shown);
+  const apply = page.getByRole("button", { name: "Apply view to figure" });
+  assert.ok(await apply.isDisabled());
+  await page.getByRole("button", { name: "Auto range" }).click();
+  await page.waitForFunction(() => !window.screens.at(-1).xRange);
+  await page.getByRole("button", { name: "Reset view" }).click();
+  await page.waitForFunction(() => window.screens.at(-1).xRange);
+  assert.deepEqual(
+    await page.evaluate(() => window.screens.at(-1).xRange),
+    savedRange,
+  );
+  await entry("signal").click();
   await logY.click();
   await page.waitForFunction(() => !window.screens.at(-1).logY);
+  assert.deepEqual(await save("Export as defined"), shown);
+  await apply.click();
+  assert.deepEqual(await save(), multi);
   await series("energy").click();
   await page.getByRole("img", { name: "signal vs step" }).waitFor();
   const one = await save();

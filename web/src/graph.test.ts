@@ -1,3 +1,4 @@
+import { applyViewOperation, definedView, differs } from "./view";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import schema from "../../spec/schema/graph.schema.json";
@@ -33,6 +34,35 @@ describe("graph contract", () => {
       expect(valid(seconds)).toBe(true);
     for (const seconds of [null, "0", 0.01, -62135596801, 253402300800])
       expect(valid(seconds)).toBe(false);
+  });
+
+  it("saves a view through a graph replacement without losing hidden traces", () => {
+    const graph = structuredClone(figure) as Graph;
+    const view = {
+      ...definedView(graph),
+      hidden: ["signal"],
+      logX: true,
+      bounds: [-2, 1, 0, 50] as [number, number, number, number],
+    };
+    expect(differs(graph, view)).toBe(true);
+    const op = applyViewOperation(graph, view);
+    expect(isOperation(op)).toBe(true);
+    if (op.kind !== "createGraph")
+      throw new Error("Expected graph replacement");
+    expect(op.replace).toBe(true);
+    expect(op.graph.traces[0]?.visible).toBe(false);
+    expect(differs(op.graph, view)).toBe(false);
+    expect(definedView(op.graph)).toEqual(view);
+    expect(graph).toEqual(figure);
+    expect(
+      isGraph({ ...op.graph, axes: { ...op.graph.axes, xTimeOrigin: 0 } }),
+    ).toBe(false);
+    expect(
+      isGraph({
+        ...op.graph,
+        axes: { ...op.graph.axes, left: graph.axes.left },
+      }),
+    ).toBe(false);
   });
 
   it("accepts RGB line colors in settings and operations", () => {

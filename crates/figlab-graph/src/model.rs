@@ -41,7 +41,42 @@ fixed!(Auto, "auto");
 fixed!(Arimo, "Arimo");
 fixed!(Bottom, "bottom");
 fixed!(Left, "left");
-fixed!(Linear, "linear");
+/// How to map samples onto an axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scale {
+    /// Draw the input value.
+    #[default]
+    Linear,
+    /// Draw its base-ten logarithm.
+    Log,
+}
+
+/// Automatic limits or a fixed interval in plot coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AxisRange {
+    /// Use the visible data.
+    Automatic(Auto),
+    /// Two finite, increasing limits. On log axes these are exponents.
+    Fixed(#[serde(deserialize_with = "limits")] [f64; 2]),
+}
+
+impl Default for AxisRange {
+    fn default() -> Self {
+        Self::Automatic(Auto)
+    }
+}
+
+fn limits<'de, D: Deserializer<'de>>(d: D) -> Result<[f64; 2], D::Error> {
+    let [lo, hi] = <[f64; 2]>::deserialize(d)?;
+    if lo.is_finite() && hi.is_finite() && lo < hi {
+        Ok([lo, hi])
+    } else {
+        Err(D::Error::custom("expected finite increasing limits"))
+    }
+}
+
 fixed!(Xy, "xy");
 fixed!(Line, "line");
 fixed!(Solid, "solid");
@@ -70,16 +105,16 @@ pub struct Font {
     pub tick_size: Length,
 }
 
-/// A linear axis on one side of the plot.
+/// An axis on one side of the plot.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct Axis<P> {
     /// Side of the plot.
     pub position: P,
     /// How to map values to coordinates.
-    pub scale: Linear,
-    /// The layout derives limits from the data.
-    pub range: Auto,
+    pub scale: Scale,
+    /// Limits saved with the graph.
+    pub range: AxisRange,
     /// Axis label, initially empty.
     pub label: String,
 }
@@ -114,6 +149,34 @@ fn time_origin<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error>
 }
 
 impl Axes {
+    /// The saved Quick Plot window. A pair of automatic ranges gives None.
+    pub fn bounds(&self) -> Option<[f64; 4]> {
+        match (self.bottom.range, self.left.range) {
+            (AxisRange::Fixed([x0, x1]), AxisRange::Fixed([y0, y1])) => Some([x0, x1, y0, y1]),
+            _ => None,
+        }
+    }
+
+    /// Log flags in x, y order.
+    pub fn logs(&self) -> [bool; 2] {
+        [
+            self.bottom.scale == Scale::Log,
+            self.left.scale == Scale::Log,
+        ]
+    }
+
+    pub(crate) fn validate(self) -> Result<Self, &'static str> {
+        if self.x_time_origin.is_some() && self.bottom.scale == Scale::Log {
+            return Err("a calendar axis must be linear");
+        }
+        if matches!(self.bottom.range, AxisRange::Fixed(_))
+            != matches!(self.left.range, AxisRange::Fixed(_))
+        {
+            return Err("set both Quick Plot ranges together");
+        }
+        Ok(self)
+    }
+
     pub(crate) fn label_from(&mut self, trace: &Trace) {
         if self.bottom.label.is_empty() {
             self.bottom.label = trace.x.leaf().to_owned();
@@ -156,8 +219,18 @@ pub struct Trace {
     pub x_axis: Bottom,
     /// Vertical axis ID.
     pub y_axis: Left,
+    /// Include this trace in the figure unless explicitly hidden.
+    #[serde(default = "shown", skip_serializing_if = "is_shown")]
+    pub visible: bool,
     /// Line settings.
     pub style: Style,
+}
+
+fn shown() -> bool {
+    true
+}
+fn is_shown(value: &bool) -> bool {
+    *value
 }
 
 impl Trace {
@@ -170,6 +243,7 @@ impl Trace {
             y: y.to_owned().try_into()?,
             x_axis: Bottom,
             y_axis: Left,
+            visible: true,
             style: Style {
                 mode: Line,
                 color: Color::BLACK,
@@ -215,6 +289,13 @@ impl Graph {
             axes: Axes::default(),
             traces: Vec::new(),
         })
+    }
+
+    /// Keep only traces included in the stored figure.
+    pub fn visible_only(&self) -> Self {
+        let mut graph = self.clone();
+        graph.traces.retain(|trace| trace.visible);
+        graph
     }
 
     /// Borrow traces in drawing order.
