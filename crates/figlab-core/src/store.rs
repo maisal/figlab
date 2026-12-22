@@ -1,7 +1,9 @@
-//! Named arrays and folders. Source registrations live outside this store.
+//! Named arrays, variables and folders. Source registrations live outside this store.
 
-use crate::array::NumericArray;
+use crate::array::{Coordinates, NumericArray};
+use crate::data::{Array, ElementType, WriteError};
 use crate::names::{NameError, validate_name};
+use crate::shaped::{self, Shape};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -14,16 +16,56 @@ pub enum OnConflict {
     Replace,
 }
 
+/// Scalar values from `let`. Assignment preserves the type.
+#[derive(Debug, PartialEq)]
+pub enum Variable {
+    /// A binary64 number.
+    Number(f64),
+    /// UTF-8 text.
+    Text(String),
+}
+
+/// The complete per-name information sent to the language service.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Metadata {
+    /// A folder, including the root.
+    Folder,
+    /// A numeric variable.
+    Number,
+    /// A string variable.
+    Text,
+    /// An array with one coordinate flag per dimension.
+    Array {
+        /// Storage type, before arithmetic.
+        element: ElementType,
+        /// Size and rank.
+        shape: Shape,
+        /// Whether the coordinates are set, with x first.
+        coordinates: Vec<bool>,
+    },
+}
+
+/// A snapshot for the language service. It owns no array handles (ADR 0012).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Index {
+    /// Current absolute folder path.
+    pub current: String,
+    /// Metadata by case-sensitive absolute path.
+    pub entries: BTreeMap<String, Metadata>,
+}
+
 #[derive(Debug)]
 enum Value {
-    Folder,
-    Array(Rc<NumericArray>),
+    Folder(String),
+    Variable(Variable, String),
+    Array(Box<Array>),
 }
 
 impl Value {
     fn kind(&self) -> &'static str {
         match self {
-            Self::Folder => "folder",
+            Self::Folder(_) => "folder",
+            Self::Variable(..) => "variable",
             Self::Array(_) => "array",
         }
     }
@@ -70,7 +112,7 @@ pub struct ResolvedArray<'a> {
     pub array: Rc<NumericArray>,
 }
 
-/// A namespace shared by arrays and folders (language.md 7).
+/// A namespace shared by arrays, variables and folders (language.md 7).
 #[derive(Debug)]
 pub struct Store {
     current: String,
@@ -83,7 +125,7 @@ impl Default for Store {
     fn default() -> Self {
         let root = Entry {
             path: "root".into(),
-            value: Value::Folder,
+            value: Value::Folder(String::new()),
         };
         Self {
             current: root.path.clone(),
@@ -114,23 +156,48 @@ impl Store {
             .ok_or_else(|| NameError::Undefined(path.into()))
     }
 
+    /// Resolve an existing name to the absolute path to keep in a graph.
+    pub fn resolve(&self, path: &str) -> Result<&str, NameError> {
+        self.lookup(path).map(|entry| entry.path.as_str())
+    }
+
+    fn lookup_mut(&mut self, path: &str) -> Result<&mut Entry, NameError> {
+        let absolute = self.absolute(path);
+        self.entries
+            .get_mut(&absolute.to_ascii_lowercase())
+            .filter(|entry| entry.path == absolute)
+            .ok_or_else(|| NameError::Undefined(path.into()))
+    }
+
     fn folder(&self, path: &str) -> Result<&str, NameError> {
         let entry = self.lookup(path)?;
         match entry.value {
-            Value::Folder => Ok(&entry.path),
-            Value::Array(_) => Err(entry.wrong_kind()),
+            Value::Folder(_) => Ok(&entry.path),
+            _ => Err(entry.wrong_kind()),
         }
     }
 
-    /// Resolve a local name, a relative path, or an absolute path.
+    /// Borrow an array of any storage type by local, relative or absolute path.
+    pub fn data(&self, path: &str) -> Result<&Array, NameError> {
+        let entry = self.lookup(path)?;
+        match &entry.value {
+            Value::Array(array) => Ok(array),
+            _ => Err(entry.wrong_kind()),
+        }
+    }
+
+    /// Resolve a binary64 or date-time column for a plot.
+    /// All selectors for this version share the same view and sample buffer.
     pub fn array(&self, path: &str) -> Result<ResolvedArray<'_>, NameError> {
         let entry = self.lookup(path)?;
         match &entry.value {
             Value::Array(array) => Ok(ResolvedArray {
                 path: &entry.path,
-                array: Rc::clone(array),
+                array: array
+                    .column()
+                    .ok_or_else(|| NameError::NotColumn(path.into()))?,
             }),
-            Value::Folder => Err(entry.wrong_kind()),
+            _ => Err(entry.wrong_kind()),
         }
     }
 
@@ -173,42 +240,178 @@ impl Store {
             key,
             Entry {
                 path,
-                value: Value::Folder,
+                value: Value::Folder(String::new()),
             },
         );
         Ok(())
     }
 
-    /// Insert an array into an existing folder.
-    pub fn insert_array(
-        &mut self,
-        path: &str,
-        array: NumericArray,
-        policy: OnConflict,
-    ) -> Result<(), NameError> {
+    fn insert(&mut self, path: &str, value: Value, policy: OnConflict) -> Result<(), NameError> {
         let path = self.destination(path)?;
         let key = path.to_ascii_lowercase();
         if let Some(old) = self.entries.get(&key) {
-            old.check_conflict(&path, "array", policy)?;
+            old.check_conflict(&path, value.kind(), policy)?;
         }
-        self.entries.insert(
-            key,
-            Entry {
-                path,
-                value: Value::Array(Rc::new(array)),
-            },
-        );
+        self.entries.insert(key, Entry { path, value });
         Ok(())
+    }
+
+    /// Insert an array. Use `Replace` for an `array` definition.
+    pub fn insert_array<A: TryInto<Array>>(
+        &mut self,
+        path: &str,
+        array: A,
+        policy: OnConflict,
+    ) -> Result<(), WriteError>
+    where
+        A::Error: Into<WriteError>,
+    {
+        let array = array.try_into().map_err(Into::into)?;
+        self.insert(path, Value::Array(Box::new(array)), policy)?;
+        Ok(())
+    }
+
+    /// Insert a variable. Use `Replace` for `let`, even when changing type.
+    pub fn insert_variable(
+        &mut self,
+        path: &str,
+        value: Variable,
+        policy: OnConflict,
+    ) -> Result<(), NameError> {
+        self.insert(path, Value::Variable(value, String::new()), policy)
+    }
+
+    /// Read a scalar value from the current or a named folder.
+    pub fn variable(&self, path: &str) -> Result<&Variable, NameError> {
+        let entry = self.lookup(path)?;
+        match &entry.value {
+            Value::Variable(variable, _) => Ok(variable),
+            _ => Err(entry.wrong_kind()),
+        }
+    }
+
+    fn assignment(&mut self, path: &str) -> Result<&mut Value, WriteError> {
+        self.lookup_mut(path)
+            .map(|entry| &mut entry.value)
+            .map_err(|_| WriteError::Undefined(path.into()))
+    }
+
+    /// Assign an evaluated scalar to an existing variable of the same type.
+    pub fn assign_variable(&mut self, path: &str, value: Variable) -> Result<(), WriteError> {
+        let Value::Variable(old, _) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        if std::mem::discriminant(old) != std::mem::discriminant(&value) {
+            return Err(WriteError::TypeMismatch);
+        }
+        *old = value;
+        Ok(())
+    }
+
+    /// Assign an array of the same storage type without converting its values.
+    /// The destination keeps its own attributes. The sample buffer is immutable.
+    pub fn assign_array(&mut self, path: &str, rhs: &Array) -> Result<(), WriteError> {
+        let Value::Array(array) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        array.assign_array(rhs)
+    }
+
+    /// Write a scalar or a complete numeric result, retaining all attributes.
+    /// The byte budget is the remaining space after accounting for live data.
+    pub fn assign_numbers(
+        &mut self,
+        path: &str,
+        rhs: &shaped::Value,
+        budget: usize,
+    ) -> Result<(), WriteError> {
+        let Value::Array(array) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        array.assign_numbers(rhs, budget)
+    }
+
+    /// Set or clear coordinates. Axis numbers start at zero (x).
+    pub fn set_coordinates(
+        &mut self,
+        path: &str,
+        axis: usize,
+        coordinates: Option<Coordinates>,
+    ) -> Result<(), WriteError> {
+        let entry = self.lookup_mut(path)?;
+        match &mut entry.value {
+            Value::Array(array) => array.set_coordinates(axis, coordinates),
+            _ => Err(entry.wrong_kind().into()),
+        }
+    }
+
+    /// Set the unit of the samples, leaving coordinate units untouched.
+    pub fn set_unit(&mut self, path: &str, unit: String) -> Result<(), NameError> {
+        let entry = self.lookup_mut(path)?;
+        match &mut entry.value {
+            Value::Array(array) => {
+                array.set_unit(unit);
+                Ok(())
+            }
+            _ => Err(entry.wrong_kind()),
+        }
+    }
+
+    /// Replace a note, including any shared metadata from an import.
+    pub fn set_note(&mut self, path: &str, text: String) -> Result<(), NameError> {
+        match &mut self.lookup_mut(path)?.value {
+            Value::Folder(note) | Value::Variable(_, note) => *note = text,
+            Value::Array(array) => array.set_note(text, Default::default()),
+        }
+        Ok(())
+    }
+
+    /// Read the note of any entry, including the original import metadata.
+    pub fn note_lines(&self, path: &str) -> Result<Box<dyn Iterator<Item = &str> + '_>, NameError> {
+        match &self.lookup(path)?.value {
+            Value::Folder(note) | Value::Variable(_, note) => {
+                Ok(Box::new(std::iter::once(note.as_str())))
+            }
+            Value::Array(array) => Ok(Box::new(array.note_lines())),
+        }
+    }
+
+    /// Copy only the names, types, shapes and coordinate flags for checking.
+    pub fn index(&self) -> Index {
+        let entries = self
+            .entries
+            .values()
+            .map(|entry| {
+                let info = match &entry.value {
+                    Value::Folder(_) => Metadata::Folder,
+                    Value::Variable(Variable::Number(_), _) => Metadata::Number,
+                    Value::Variable(Variable::Text(_), _) => Metadata::Text,
+                    Value::Array(array) => Metadata::Array {
+                        element: array.samples().element_type(),
+                        shape: array.shape(),
+                        coordinates: array.coordinates().iter().map(Option::is_some).collect(),
+                    },
+                };
+                (entry.path.clone(), info)
+            })
+            .collect();
+        Index {
+            current: self.current.clone(),
+            entries,
+        }
     }
 
     /// Insert a whole file into the current folder. Column labels must be local
     /// names and unique within the file, even when replacing existing arrays.
     /// Nothing is written until all columns pass the checks.
-    pub fn insert_columns(
+    pub fn insert_columns<A: TryInto<Array>>(
         &mut self,
-        columns: impl IntoIterator<Item = (String, NumericArray)>,
+        columns: impl IntoIterator<Item = (String, A)>,
         policy: OnConflict,
-    ) -> Result<(), NameError> {
+    ) -> Result<(), WriteError>
+    where
+        A::Error: Into<WriteError>,
+    {
         let mut pending = BTreeMap::<String, Entry>::new();
         for (name, array) in columns {
             validate_name(&name)?;
@@ -224,7 +427,7 @@ impl Store {
                 key,
                 Entry {
                     path,
-                    value: Value::Array(Rc::new(array)),
+                    value: Value::Array(Box::new(array.try_into().map_err(Into::into)?)),
                 },
             );
         }

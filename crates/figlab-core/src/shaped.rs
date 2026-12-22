@@ -159,7 +159,7 @@ impl Array {
         Self::new(self.shape, values)
     }
 
-    fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.coordinates()
             .iter()
             .flatten()

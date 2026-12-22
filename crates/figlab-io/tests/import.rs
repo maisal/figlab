@@ -41,9 +41,9 @@ fn fixture(name: &str, bytes: &[u8], expected: &str) -> Store {
         );
         assert!(column["unit"].is_null());
         assert!(array.data_unit.is_empty());
-        assert!(array.coordinates.is_none());
+        assert!(array.coordinates().is_none());
         assert_eq!(
-            array.note,
+            *array.note,
             format!(
                 "file=\"{name}\" modified_ms=1700000123456 format=csv layout=columns encoding=utf8 \
              bom={} sep=comma decimal=point header=1 skip=0 comment=none missing=default",

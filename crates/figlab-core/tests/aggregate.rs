@@ -18,17 +18,17 @@ fn histogram_uses_data_values_and_units_and_keeps_empty_bins() {
         f64::NEG_INFINITY,
         4.0,
     ]);
-    input.data_unit = "meV".into();
-    input.coordinates = Some(Coordinates {
+    input.data_unit = String::from("meV").into();
+    input.set_coordinates(Some(Coordinates {
         start: 6.0,
         step: 0.5,
         unit: "s".into(),
-    });
+    }));
     let result = histogram(&input, 4).unwrap();
     assert_eq!(result.values(), &[1.0, 2.0, 0.0, 3.0]);
     assert_eq!(
-        result.coordinates,
-        Some(Coordinates {
+        result.coordinates(),
+        Some(&Coordinates {
             start: -3.0,
             step: 2.0,
             unit: "meV".into()
@@ -133,10 +133,10 @@ fn preserve_exact_labels_in_first_appearance_order_without_missing_samples() {
     let result = count(&input).unwrap();
     assert_eq!(result.values(), &[3.0, 2.0, 1.0, 1.0, 1.0]);
     assert_eq!(
-        result.dimension_labels.unwrap(),
+        result.dimension_labels.as_ref().unwrap().as_slice(),
         ["Ni", "Fe", "ni", " Fe ", ""]
     );
-    assert!(result.coordinates.is_none());
+    assert!(result.coordinates().is_none());
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn no_strings_give_an_empty_labeled_array() {
     for input in [vec![], vec![None, None]] {
         let result = count(&input).unwrap();
         assert!(result.is_empty());
-        assert_eq!(result.dimension_labels, Some(vec![]));
+        assert!(result.dimension_labels.unwrap().is_empty());
     }
 }
 

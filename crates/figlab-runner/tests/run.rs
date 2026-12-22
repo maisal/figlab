@@ -426,6 +426,40 @@ fn syntax_failures_stop_in_statement_order() {
 }
 
 #[test]
+fn source_registrations_are_independent_of_the_current_folder_and_its_names() {
+    use figlab_core::store::{Metadata, OnConflict::Reject, Variable};
+
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(&mut session, &mut host, b"source raw").unwrap();
+    session.store_mut().create_folder("raw", Reject).unwrap();
+    session.store_mut().change_folder("raw").unwrap();
+    session
+        .store_mut()
+        .insert_variable("raw", Variable::Number(3.), Reject)
+        .unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"source raw\nload \"utf8_bom.csv\" from=raw",
+    )
+    .unwrap();
+    assert_eq!(*host.events.borrow(), ["source", "read"]);
+    assert_eq!(session.sources().collect::<Vec<_>>(), ["raw"]);
+    let index = session.store().index();
+    assert_eq!(index.entries["root.raw"], Metadata::Folder);
+    assert_eq!(index.entries["root.raw.raw"], Metadata::Number);
+    assert_eq!(session.store().resolve("time").unwrap(), "root.raw.time");
+    assert_eq!(
+        run(&mut session, &mut host, b"source absent")
+            .unwrap_err()
+            .code,
+        "E5007"
+    );
+    assert_eq!(session.sources().collect::<Vec<_>>(), ["raw"]);
+}
+
+#[test]
 fn help_uses_only_the_current_session_and_stops_at_unknown_topics() {
     let mut session = Session::default();
     let mut host = TestHost::default();

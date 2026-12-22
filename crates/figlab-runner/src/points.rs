@@ -583,6 +583,39 @@ mod tests {
     }
 
     #[test]
+    fn assignment_invalidates_cached_order_and_lines_only_on_success() {
+        use figlab_core::shaped::{Array, Shape, Value};
+
+        let mut store = columns(&[("x", &[1., 2., 3.]), ("y", &[4., 5., 6.])]);
+        let mut cache = LineCache::default();
+        let screen = Resolution::Screen { columns: 16 };
+        let paths = [("x", "y")];
+        let original = cache.select(&store, &paths, screen, None, |_| 0.).unwrap();
+        let old = Rc::downgrade(&store.array("y").unwrap().array);
+        assert!(store.assign_numbers("y", &Value::Scalar(1.), 23).is_err());
+        assert_eq!(
+            cache.select(&store, &paths, screen, None, |_| 0.).unwrap(),
+            original
+        );
+        assert!(old.upgrade().is_some());
+
+        store.assign_numbers("y", &Value::Scalar(1.), 24).unwrap();
+        assert_eq!(
+            cache.select(&store, &paths, screen, None, |_| 0.).unwrap()[0],
+            [[1., 1.], [2., 1.], [3., 1.]]
+        );
+        assert!(old.upgrade().is_none());
+        let rhs = Array::new(Shape::Vector(3), vec![1., 3., 2.]).unwrap();
+        store.assign_numbers("x", &Value::Array(rhs), 24).unwrap();
+        assert_eq!(
+            cache
+                .select(&store, &paths, screen, None, |_| 0.)
+                .unwrap_err(),
+            SelectionError::Line(LineError::UnsortedX)
+        );
+    }
+
+    #[test]
     fn invalid_pairs_fail_before_rendering() {
         let store = columns(&[("time", &[2., 1.]), ("signal", &[1., 2.]), ("short", &[1.])]);
         for (pair, error) in [

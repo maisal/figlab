@@ -97,7 +97,7 @@ impl Samples {
                 .map_err(|_| bad("expected a numeric histogram column"))?;
             let counts = histogram(&source.array, bins)
                 .map_err(|_| bad("cannot represent these histogram bins"))?;
-            let width = counts.coordinates.as_ref().unwrap().step;
+            let width = counts.coordinates().unwrap().step;
             let points = counts
                 .values()
                 .iter()
@@ -174,8 +174,7 @@ impl Samples {
         order: &Value,
     ) -> Result<(Bars, Vec<Series>), &'static str> {
         let text = self
-            .text
-            .get(x)
+            .text_column(x)
             .ok_or("expected a string category column")?;
         let counts = count(text).map_err(|_| "category counts exceed the memory budget")?;
         let labels = counts.dimension_labels.as_ref().unwrap();

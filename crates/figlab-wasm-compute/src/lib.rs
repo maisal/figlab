@@ -7,8 +7,9 @@ mod overrides;
 use wasm_bindgen::prelude::*;
 
 use figlab_core::{
-    array::NumericArray,
+    data::{Array, Samples as Buffer},
     line::{HoverQuery, LineError, LineTrace, LogAxes, Resolution},
+    shaped::Shape,
     store::{OnConflict, Store},
 };
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
@@ -162,7 +163,6 @@ impl Samples {
             settings["missing"] = json!(markers);
         }
         let mut store = Store::default();
-        let mut text = BTreeMap::new();
         let mut origins = BTreeMap::new();
         let mut columns = Vec::new();
         for (name, column) in names.into_iter().zip(table.columns) {
@@ -170,55 +170,57 @@ impl Samples {
                 "name": name, "label": column.label, "unit": column.unit, "count": table.rows,
                 "missing": column.missing, "min": null, "max": null,
             });
-            let (kind, values) = match column.data {
-                ColumnData::Text(values) => {
-                    info["type"] = json!("string");
-                    text.insert(name, values);
-                    columns.push(info);
-                    continue;
-                }
-                ColumnData::Number(values) => ("number", values),
-                ColumnData::DateTime(values) => ("datetime", values),
+            let (kind, data) = match column.data {
+                ColumnData::Text(values) => ("string", Buffer::Text(values)),
+                ColumnData::Number(values) => ("number", Buffer::Float64(values)),
+                ColumnData::DateTime(values) => ("datetime", Buffer::DateTime(values)),
             };
-            let mut min = f64::INFINITY;
-            let mut max = f64::NEG_INFINITY;
-            let mut finite = false;
-            for &value in &values {
-                finite |= value.is_finite();
-                if !value.is_nan() {
-                    min = min.min(value);
-                    max = max.max(value);
+            info["type"] = json!(kind);
+            if let Buffer::Float64(values) | Buffer::DateTime(values) = &data {
+                let mut min = f64::INFINITY;
+                let mut max = f64::NEG_INFINITY;
+                let mut finite = false;
+                for &value in values {
+                    finite |= value.is_finite();
+                    if !value.is_nan() {
+                        min = min.min(value);
+                        max = max.max(value);
+                    }
+                }
+                info["hasFinite"] = json!(finite);
+                if min <= max {
+                    info["min"] = extreme(min);
+                    info["max"] = extreme(max);
+                }
+                // Plot elapsed seconds while keeping absolute timestamps.
+                if kind == "datetime"
+                    && let Some(&origin) = values.iter().find(|v| v.is_finite())
+                {
+                    info["origin"] = json!(origin);
+                    origins.insert(name.clone(), origin);
                 }
             }
-            info["type"] = json!(kind);
-            info["hasFinite"] = json!(finite);
-            if min <= max {
-                info["min"] = extreme(min);
-                info["max"] = extreme(max);
-            }
-            // Keep the absolute samples for the table. Plot elapsed seconds
-            // so zoom and fit can work in seconds relative to a nearby origin.
-            if kind == "datetime"
-                && let Some(&origin) = values.iter().find(|v| v.is_finite())
-            {
-                info["origin"] = json!(origin);
-                origins.insert(name.clone(), origin);
-            }
-            let mut array = NumericArray::new(values);
-            array.data_unit = if kind == "datetime" {
+            let mut array = Array::new(Shape::Vector(table.rows), data)
+                .map_err(|_| file_error(file, "invalid column size"))?;
+            array.set_unit(if kind == "datetime" {
                 "s".into()
             } else {
                 column.unit.unwrap_or_default()
-            };
-            array.note_preamble = Arc::clone(&preamble);
-            array.note = json!({
-                "file": file, "modified_ms": modified_ms, "settings": settings,
-                "label": column.label, "origin": info.get("origin")
-            })
-            .to_string();
+            });
+            array.set_note(
+                json!({
+                    "file": file, "modified_ms": modified_ms, "settings": settings,
+                    "label": column.label, "origin": info.get("origin")
+                })
+                .to_string(),
+                Arc::clone(&preamble),
+            );
             store
                 .insert_array(&name, array, OnConflict::Reject)
-                .map_err(name_error)?;
+                .map_err(|error| match error {
+                    figlab_core::data::WriteError::Name(error) => name_error(error),
+                    _ => file_error(file, "invalid column size"),
+                })?;
             columns.push(info);
         }
         Ok(Samples {
@@ -229,8 +231,6 @@ impl Samples {
             fit_budget,
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
-            text,
-            _metadata: preamble,
         })
     }
 }
@@ -288,12 +288,16 @@ pub struct Samples {
     fit_budget: usize,
     origins: BTreeMap<String, f64>,
     summary: String,
-    // Keep the original text for the table. Do not copy it into graph messages.
-    text: BTreeMap<String, Vec<Option<String>>>,
-    _metadata: Arc<[String]>,
 }
 
 impl Samples {
+    fn text_column(&self, name: &str) -> Option<&[Option<String>]> {
+        match self.store.data(name).ok()?.samples() {
+            Buffer::Text(values) => Some(values),
+            _ => None,
+        }
+    }
+
     fn selection_error(&self, error: SelectionError) -> JsError {
         match error {
             SelectionError::MissingArray(_) => JsError::new(&format!("E3001: {error}")),
@@ -379,7 +383,7 @@ impl Samples {
             if index > 0 {
                 data.push(b',');
             }
-            if let Some(values) = self.text.get(name) {
+            if let Some(values) = self.text_column(name) {
                 let cells = values.get(range.clone()).ok_or_else(invalid)?;
                 for value in cells.iter().flatten() {
                     text_left = text_left.checked_sub(value.len()).ok_or_else(|| {
@@ -596,6 +600,26 @@ impl Samples {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_and_plot_share_the_stored_text_and_absolute_timestamps() {
+        let bytes = b"time,category,value\n1970-01-01T00:01:00,low,1\n1970-01-01T00:01:01,,2\n1970-01-01T00:01:02,high,3\n";
+        let samples = CsvInput(bytes.to_vec()).finish("scan.csv", 42).unwrap();
+        let time = samples.store.data("time").unwrap();
+        let Buffer::DateTime(data) = time.samples() else {
+            panic!()
+        };
+        let plot = samples.store.array("time").unwrap().array;
+        assert_eq!(data.as_ptr(), plot.values().as_ptr());
+        assert_eq!(samples.origin("root.time"), 60.);
+        let text = samples.store.data("category").unwrap();
+        assert!(text.note_lines().next().unwrap().contains("scan.csv"));
+        let cells = samples
+            .cells(r#"["time","category","value"]"#, 1, 2)
+            .unwrap();
+        let table: serde_json::Value = serde_json::from_slice(&cells).unwrap();
+        assert_eq!(table, json!([[61., 62.], [null, "high"], [2., 3.]]));
+    }
 
     #[test]
     fn number_repeated_labels_without_taking_a_later_name() {

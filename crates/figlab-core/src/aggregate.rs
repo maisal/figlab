@@ -120,11 +120,11 @@ pub fn histogram(input: &NumericArray, bins: usize) -> Result<NumericArray, Aggr
         }
     }
     let mut result = NumericArray::new(counts);
-    result.coordinates = Some(Coordinates {
+    result.set_coordinates(Some(Coordinates {
         start,
         step,
         unit: copy_text(&input.data_unit)?,
-    });
+    }));
     Ok(result)
 }
 
@@ -156,6 +156,6 @@ pub fn count(input: &[Option<String>]) -> Result<NumericArray, AggregateError> {
         counts.push(1.0);
     }
     let mut result = NumericArray::new(counts);
-    result.dimension_labels = Some(labels);
+    result.dimension_labels = Some(labels.into());
     Ok(result)
 }
