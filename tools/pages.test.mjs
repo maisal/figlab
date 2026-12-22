@@ -123,6 +123,7 @@ test("Pages records public assets and refuses incomplete builds", async (t) => {
     "index.html",
     "wasm/compute_bg.wasm",
     "wasm/render_bg.wasm",
+    "wasm/lang_bg.wasm",
   ]) {
     const copy = { ...entries };
     delete copy[key];
@@ -131,17 +132,18 @@ test("Pages records public assets and refuses incomplete builds", async (t) => {
       err.message.includes("missing Vite manifest entry: " + key),
     );
   }
-  const worker = Object.keys(entries).find(
-    (key) => entries[key].src === "src/compute.worker.ts",
-  );
-  assert.ok(worker);
-  const withoutWorker = { ...entries };
-  delete withoutWorker[worker];
-  await writeFile(manifest, JSON.stringify(withoutWorker));
-  assert.throws(
-    prepare,
-    /missing Vite manifest entry: src\/compute\.worker\.ts/,
-  );
+  for (const source of ["src/compute.worker.ts", "src/language.worker.ts"]) {
+    const worker = Object.keys(entries).find(
+      (key) => entries[key].src === source,
+    );
+    assert.ok(worker);
+    const withoutWorker = { ...entries };
+    delete withoutWorker[worker];
+    await writeFile(manifest, JSON.stringify(withoutWorker));
+    assert.throws(prepare, (err) =>
+      err.message.includes("missing Vite manifest entry: " + source),
+    );
+  }
   await writeFile(manifest, JSON.stringify(entries));
   await rm(join(dist, notices));
   assert.throws(prepare, /missing Pages asset: THIRD-PARTY-NOTICES.html/);

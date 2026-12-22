@@ -206,6 +206,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "figlab-wasm-lang"
+version = "0.1.0"
+dependencies = [
+ "figlab-lang",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "figlab-wasm-render"
 version = "0.1.0"
 dependencies = [

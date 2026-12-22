@@ -1,7 +1,8 @@
-// Run Vite's production bridge and compute worker on separate Node threads.
+// Run the built language and compute workers on separate Node threads.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { checkLanguage } from "./check-language.mjs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const dist = new URL("../web/dist/", import.meta.url);
@@ -27,7 +28,7 @@ if (!isMainThread) {
   await import(workerData);
   parentPort.on("message", ({ data, name, lastModified }) => {
     // Node clones a File as a Blob. Restore the two File metadata fields.
-    if (data.kind === "open" || data.kind === "preview" || data.kind === "inspect") {
+    if ("file" in data) {
       data.file = new File([data.file], name, { lastModified });
       if (name === "oversized.csv") {
         Object.defineProperty(data.file, "size", {value: 500_000_001});
@@ -42,6 +43,10 @@ if (!isMainThread) {
     globalThis.onmessage({ data });
   });
 } else {
+  test("language service while a compute fit is pending", { timeout: 15000 }, async (t) => {
+    await checkLanguage(t, dist, import.meta.url);
+  });
+
   test("render wasm keeps trace boundaries and colors in the draw buffer and SVG", async (t) => {
     const manifest = JSON.parse(await readFile(new URL(".vite/manifest.json", dist)));
     const render = await import(new URL(manifest["wasm/render.js"].file, dist));

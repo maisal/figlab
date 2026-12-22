@@ -44,11 +44,13 @@ async function prepare() {
     "index.html",
     "wasm/compute_bg.wasm",
     "wasm/render_bg.wasm",
+    "wasm/lang_bg.wasm",
     "src/compute.worker.ts",
+    "src/language.worker.ts",
   ]) {
     // Vite keys worker entries by generated path. Their source name stays stable.
     const entry =
-      key === "src/compute.worker.ts"
+      key.endsWith(".worker.ts")
         ? Object.values(manifest).find((item) => item?.src === key)
         : manifest[key];
     assert.ok(

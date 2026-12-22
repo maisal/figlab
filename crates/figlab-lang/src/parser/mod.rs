@@ -12,7 +12,7 @@ use crate::lexer::{Diagnostic, Lexed, Position, Token, TokenKind, lex};
 pub use ast::*;
 pub use format::format;
 
-const COMMANDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/commands.rs"));
+pub(crate) const COMMANDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/commands.rs"));
 
 // Keep recursive expression parsing and the recursive statement tree safe
 // on native and wasm stacks. Each has its own counter.
@@ -41,7 +41,7 @@ pub fn parse(kind: FileKind, source: &[u8]) -> Parsed<'_> {
 }
 
 // The formatter also uses the tokens, including punctuation outside the tree.
-fn parse_lines<'a>(kind: FileKind, lexed: &mut Lexed<'a>) -> Parsed<'a> {
+pub(crate) fn parse_lines<'a>(kind: FileKind, lexed: &mut Lexed<'a>) -> Parsed<'a> {
     let mut result = Parsed {
         errors: std::mem::take(&mut lexed.layout_errors),
         ..Parsed::default()

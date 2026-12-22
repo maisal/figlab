@@ -16,6 +16,8 @@ export default defineConfig({
         "index.html",
         "reference.html",
         "src/bridge.ts",
+        "src/language-bridge.ts",
+        "wasm/lang.js",
         "wasm/compute.js",
         "wasm/render.js",
       ].map((file) => fileURLToPath(new URL(file, import.meta.url))),

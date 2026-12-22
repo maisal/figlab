@@ -27,8 +27,8 @@ the current tip of `main`. This rebuilds the artifact even if it has expired.
 1. **Build** runs `mise run check:web` with the same pinned tools as CI.
    It tests the production build in Chrome before uploading `web/dist/`.
    Vite uses relative paths, so the app loads from the project directory.
-   [The asset check](../tools/check-pages.mjs) finds the compute worker and
-   both wasm files in Vite's manifest. It records the full commit SHA and
+   [The asset check](../tools/check-pages.mjs) finds both workers and
+   all three wasm files in Vite's manifest. It records the full commit SHA and
    the SHA-256 of each public file in [revision.json](https://maisal.github.io/figlab/revision.json).
    The build also logs the SHA-256 of this record.
 2. **Deploy** publishes that artifact. Only this job has permission to deploy.

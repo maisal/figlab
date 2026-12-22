@@ -14,9 +14,6 @@ figlab-graph.workspace = true
 figlab-io.workspace = true
 figlab-lang.workspace = true
 
-[build-dependencies]
-serde_json = "1"
-
 [dev-dependencies]
 serde_json = "1"
 

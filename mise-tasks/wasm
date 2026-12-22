@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Build the compute and render modules for the browser"
+#MISE description="Build the compute, render and language service modules for the browser"
 set -euo pipefail
 
 # Let Cargo track the inputs, including build scripts and embedded files.
 target_dir="${CARGO_TARGET_DIR:-target}"
 
-for module in compute render; do
+for module in compute render lang; do
     profile=wasm
     if [[ "$module" == compute ]]; then
         profile=wasm-compute
