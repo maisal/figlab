@@ -49,16 +49,21 @@ the same color, with black inherited from the enclosing group.
 
 On the main thread, `Renderer.draw_lines` and `Renderer.export_svg_lines`
 take a graph as JSON, a `Float64Array` of consecutive x, y pairs, and a
-`Uint32Array` with one pair count per trace in graph order. Selections
+`Uint32Array` of pair counts. For a screen draw, send one count for each
+trace in the supplied screen graph. For export, keep the whole graph but
+send counts and points only for visible traces, in graph order. Selections
 can have different lengths. A count can be zero. The counts must cover
 the input exactly. Missing samples count as pairs, like any other sample.
 Select points at screen resolution for drawing and export resolution for SVG.
 
 [`layout`](../crates/figlab-render/src/layout.rs) takes one prepared xy
-array for each trace in graph order. The caller selects points before layout.
+array for each visible trace in graph order. Use the saved ranges and scales.
+Filter out traces with `visible=false` before point selection. Use the
+saved x interval at export resolution, in log10 units for log x. If hiding
+traces leaves no drawable pair, use 0 to 1 for automatic limits in plot units.
 A non-finite value in either column breaks the stroke. Only finite pairs
 contribute to either range. All traces share the same two ranges.
-The x range spans the data. The y range adds
+With automatic limits, the x range spans the data. The y range adds
 5% of the span at each end. For a constant coordinate, add 5% of its
 absolute value on each side, or 1 if that step rounds to zero.
 Clamp the ends to finite values. With no finite pair use 0 to 1 on both axes.

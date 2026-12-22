@@ -470,7 +470,7 @@ impl Samples {
         )
     }
 
-    /// Select unscaled screen pairs for the requested axes. For a log x
+    /// Select unscaled screen or export pairs for the requested axes. For a log x
     /// axis the limits are base-10 logarithms. Omit both for automatic bounds.
     #[allow(clippy::too_many_arguments)]
     pub fn scaled_points(
@@ -482,6 +482,7 @@ impl Samples {
         x_max: Option<f64>,
         log_x: bool,
         log_y: bool,
+        export_width_pt: Option<f64>,
     ) -> Result<Vec<f64>, JsError> {
         let range = match (x_min, x_max) {
             (Some(min), Some(max)) => Some([min, max]),
@@ -491,7 +492,7 @@ impl Samples {
         self.select(
             paths_json,
             counts,
-            Resolution::Screen { columns },
+            export_width_pt.map_or(Resolution::Screen { columns }, export_resolution),
             range,
             LogAxes { x: log_x, y: log_y },
         )

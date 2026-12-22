@@ -39,6 +39,7 @@ it("reports drops while busy and releases a connection made after unmount", asyn
     select: vi.fn(),
     dispose,
     draw: vi.fn(),
+    applyView: vi.fn(),
     svg: vi.fn(),
   });
   await connecting;

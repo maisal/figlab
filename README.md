@@ -22,7 +22,12 @@ Drag a box or use the wheel to zoom. Hold Space and drag to pan. Double-click to
 Use the legend to hide a line or double-click to isolate it. Press L over an axis to switch to a log scale.
 Move over a sample to read its values. Press H to compare lines at the same X.
 Click to pin a reading, use Ctrl+C or Command+C to copy it and press Escape to clear pins.
-These screen controls leave the saved SVG unchanged.
+When the view changes, **Save SVG** offers two choices.
+**Export as defined** uses the figure settings.
+**Export as shown** first saves the ranges, scales and visible series to the figure.
+**Apply view to figure** saves them without downloading a file.
+Use **Auto range** to clear saved limits, then apply the view again.
+Tooltips stay out of the SVG.
 
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.

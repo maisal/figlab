@@ -309,18 +309,16 @@ async function run(request: Request) {
   // Pack all traces at their shared resolution into one transferable buffer.
   const counts = new Uint32Array(paths.length);
   const json = JSON.stringify(paths);
-  const { buffer } =
-    target.kind === "svg"
-      ? table.samples.points(json, counts, 0, target.widthPt)
-      : table.samples.scaled_points(
-          json,
-          counts,
-          target.columns,
-          target.xRange?.[0],
-          target.xRange?.[1],
-          !!target.logX,
-          !!target.logY,
-        );
+  const { buffer } = table.samples.scaled_points(
+    json,
+    counts,
+    target.kind === "screen" ? target.columns : 0,
+    target.xRange?.[0],
+    target.xRange?.[1],
+    !!target.logX,
+    !!target.logY,
+    target.kind === "svg" ? target.widthPt : undefined,
+  );
   if (!(buffer instanceof ArrayBuffer))
     throw new Error("Expected a transferable buffer");
   send({ kind: "points", id, points: buffer, counts: [...counts] });
