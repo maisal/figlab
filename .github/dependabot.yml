@@ -17,6 +17,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: build
+    # typescript-eslint 8.72.2 does not support TypeScript 7.0 (#37).
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]
