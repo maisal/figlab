@@ -1,0 +1,5 @@
+{
+  "doc": "Parse SVG exports before and after applying the view, then two changes of column selection.",
+  "mode": "parse",
+  "errors": []
+}

@@ -1,0 +1,28 @@
+source raw
+load "pulse.csv" from=raw names=[x, rate, col3, col4, col5] into=root.scan1
+graph fig1 width=60mm height=45mm
+plot fig1 root.scan1.rate vs root.scan1.x color=black
+plot fig1 root.scan1.col3 vs root.scan1.x color=blue
+plot fig1 root.scan1.col4 vs root.scan1.x color=orange
+plot fig1 root.scan1.col5 vs root.scan1.x color=green
+axis fig1 left label="value"
+load "pulse.csv"
+    from=raw
+    format=csv
+    layout=columns
+    header=1
+    skip=0
+    sep=comma
+    decimal=point
+    comment=""
+    encoding=utf8
+    missing=["-1"]
+    names=[x, rate, col3, col4, col5]
+    into=root.scan1
+    replace=true
+graph fig1 width=60mm height=45mm replace=true
+plot fig1 root.scan1.rate vs root.scan1.x color=black
+plot fig1 root.scan1.col3 vs root.scan1.x color=blue
+plot fig1 root.scan1.col4 vs root.scan1.x color=orange
+plot fig1 root.scan1.col5 vs root.scan1.x color=green
+axis fig1 left label="value"

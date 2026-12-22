@@ -1,0 +1,5 @@
+{
+  "doc": "Parse a drop with repeated column labels and a correction to the missing marker.",
+  "mode": "parse",
+  "errors": []
+}

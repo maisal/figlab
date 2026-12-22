@@ -1,0 +1,5 @@
+{
+  "doc": "Parse a cell edit, a paste across two existing columns and a paste into an empty column.",
+  "mode": "parse",
+  "errors": []
+}
