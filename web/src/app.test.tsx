@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import { App } from "./app";
 import type { PlotBridge } from "./bridge";
 
@@ -89,7 +90,7 @@ it("shows a rejected file and allows another selection", async () => {
   expect(dispose).toHaveBeenCalledOnce();
 });
 
-it("opens a labelled About dialog with a project-relative notices link", () => {
+it("shows the app version and a project-relative notices link in About", () => {
   const root = document.createElement("main");
   document.body.append(root);
   try {
@@ -106,6 +107,7 @@ it("opens a labelled About dialog with a project-relative notices link", () => {
     expect(dialog?.querySelector("#about-title")?.textContent).toBe(
       "About figlab",
     );
+    expect(dialog?.textContent).toContain(`Version ${version}`);
     const link = dialog?.querySelector("a");
     expect(link?.textContent).toBe("Third-party notices");
     expect(link?.getAttribute("href")).toBe("./THIRD-PARTY-NOTICES.html");

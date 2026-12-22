@@ -15,5 +15,4 @@ figlab is maintained by one person, so a reply may take a few days.
 
 ## Supported versions
 
-There are no releases yet.
-After the first release, only the latest release gets security fixes.
+Only the latest release gets security fixes.

@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-core",
  "figlab-graph",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libm",
  "nalgebra",
@@ -138,11 +138,11 @@ dependencies = [
 
 [[package]]
 name = "figlab-draw"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "figlab-graph"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-io"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "csv",
  "encoding_rs",
@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-lang"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-core",
  "serde_json",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-render"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-core",
  "figlab-draw",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-runner"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-core",
  "figlab-graph",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-wasm-compute"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-core",
  "figlab-graph",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "figlab-wasm-render"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "figlab-draw",
  "figlab-graph",
