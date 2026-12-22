@@ -35,3 +35,40 @@ The import dialog test corrects a missing marker and column names in a rejected 
 
 The time-axis check compares calendar labels with elapsed seconds, switches
 columns, resizes the graph, and exports a series that crosses midnight.
+
+## Measure Quick Plot
+
+Run the [benchmark](bench.mjs) from the repository root with Chrome installed.
+
+```sh
+mise run check:web
+BROWSER_CHANNEL=chrome mise exec node -- node web/e2e/bench.mjs
+```
+
+For Playwright's bundled Chromium, run `pnpm exec playwright install chromium`
+and omit `BROWSER_CHANNEL`. The script serves the production build on localhost.
+It writes the browser channel and individual times in milliseconds to `target/bench.json`.
+[bench.yml](../../.github/workflows/bench.yml) runs on pushes to main and on
+manual requests. Each run adds a table to the job summary and keeps the JSON
+for 30 days. Compare runs on similar hardware and browser versions. Hosted
+runner load varies, so the workflow has no speed thresholds. The script stops
+with an error if a requested drawing does not finish within 90 seconds.
+
+Each case opens a new page at 1440 × 920 CSS pixels with device scale 1.
+The page generates a CSV with 100,000 or 10 million rows (over 100 MB for
+the larger file). Both files have an ascending index and two repeating
+staircase signals. File generation and page startup finish before the drop.
+
+- For the single drop, **first** marks the first glyph drawn after the preview
+  lines. **Exact** marks the full plot.
+- Repeat each interaction seven times, waiting for the last plot to finish
+  before the next action. Start at wheel input, release of a zoom box, one
+  pointer move during a Space drag, a reset double-click or a click.
+  **Hide** and **show** use the legend. **Remove** and **add** use the Y checkbox.
+- **First** marks the first update of the main canvas after input. It can
+  use a transformed image. **Exact** marks the update after the matching
+  compute worker reply. Both use the browser clock when the app finishes
+  issuing Canvas commands. They exclude physical display latency.
+
+This covers part of [the speed targets](../../docs/spec.md#13-non-functional-requirements).
+It does not measure continuous frame rates, data with many gaps or Quick Fit.
