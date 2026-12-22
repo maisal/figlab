@@ -25,5 +25,14 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
 
+# Compile the CLI's conformance checker into a separate test module.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen.workspace = true
+
+[[example]]
+name = "conformance_wasm"
+path = "src/conformance_wasm.rs"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

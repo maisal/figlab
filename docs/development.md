@@ -217,6 +217,7 @@ Run with `mise run <task>`. A task always uses the tool versions pinned in 3.1. 
 | `mise run fix` | Runs `jj fix` with `tools/jj-repo-config.toml` to format every change in the stack (4.1) |
 | `mise run wasm` | Builds the compute, render and language service modules in `web/wasm/` |
 | `mise run check:web` | Builds the production app, loads all three wasm modules, checks types and formatting, runs lint and tests |
+| `mise run conformance` | Runs the same language fixtures with the native CLI and a wasm test module |
 | `mise run dev` | Builds all three wasm modules and starts the web app locally |
 | `mise run install:web` | Installs the npm packages from `pnpm-lock.yaml`. `check:lang`, `check:web`, `check:deps`, and `dev` run it first |
 | `mise run e2e` | End-to-end tests in browsers (Playwright) |
@@ -257,6 +258,11 @@ Vite keeps the loaders and both bridges as separate entries.
 It checks graph replies, recovery after an error, point transfers and direct reads of draw data without shared memory.
 [The language test](../tools/check-language.mjs) runs both workers. It holds a fit reply while it requests completion.
 It checks stale messages, cancellation, index replacement and Unicode positions.
+
+`check:web` also runs [the language conformance suite](../tests/lang/README.md#running-the-same-cases-on-wasm).
+The CLI and the wasm example check the same expected diagnostics, array and variable values, and output paths.
+Only the test module uses the copy of the font embedded in wasm.
+The generated files stay under the Cargo target directory.
 
 `mise-tasks/wasm` builds the three `cdylib` packages for `wasm32-unknown-unknown`.
 Render and the language service use the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
@@ -428,7 +434,7 @@ CI jobs (`ci.yml`):
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
 | determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, ARM64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
 | numeric | Comparison with the certified values of NIST StRD |
-| web | Production build and wasm smoke test, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
+| web | Production build, wasm smoke test, language conformance on native and wasm, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
 | e2e | Playwright. All features in Chromium; Quick Plot and export in Firefox and WebKit. Includes graph interactions (zoom, tooltips, showing/hiding series from the legend, the view-state export dialog) |
 | figures | Runs the [M2 figure comparison](../tests/figures/m2/README.md) on Linux ARM64 for PRs and pushes to main. Manual runs use macOS ARM64 in a separate concurrency group. The web job runs the comparison on Linux x86_64 and wasm. It compares Chrome and Firefox downloads to the Linux CLI. Both jobs keep actual files and any SVG diffs for seven days. M5 adds the five publication figures and image diffs |
 
@@ -594,7 +600,7 @@ Third-party notices:
 | Kind | Location | What it checks | How to run |
 |---|---|---|---|
 | Unit tests | Each crate, web/src | Single functions and components | `mise run check`, CI |
-| Language conformance tests | tests/lang | Grammar, semantics, error codes (language.md 10.4) | `figlab test tests/lang` for [parsing and M2 execution](../tests/lang/README.md) |
+| Language conformance tests | tests/lang | Grammar, semantics, error codes (language.md 10.4) | `mise run conformance` for [parsing and M2 execution](../tests/lang/README.md) |
 | Numerical verification | tests/numeric | Correctness of built-in functions and fitting | CI |
 | Import tests | tests/import | Automatic CSV detection (spec.md 10.1) | CI |
 | Figure comparison | tests/figures | The acceptance figures have not changed | `mise run figures`, CI |
