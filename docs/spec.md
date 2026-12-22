@@ -173,7 +173,9 @@ flowchart LR
 | Dimension labels | Labels for each row/column (optional) |
 | Note | Free text. The source file name and import settings are recorded automatically |
 
-- Missing values are represented by floating-point NaN. Integer types have no missing values.
+- When coordinates are set, point 0 is at `start`. Each later point `i` is at `start + i * step`. Setting a start of 0 and a step of 1 still counts as setting coordinates.
+- The data unit and the coordinate unit are independent. For example, a spectrum can have values in counts and coordinates in meV.
+- Missing values are represented by floating-point NaN. They keep their positions in the array. Integer types have no missing values.
 - NaN points are not drawn, and lines break there (an option connects across them instead).
 
 ### 5.2 Folders and variables

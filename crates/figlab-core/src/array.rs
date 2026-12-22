@@ -1,0 +1,136 @@
+//! One-dimensional numeric arrays and their coordinates (spec.md 5.1).
+
+/// Evenly spaced coordinates along one dimension.
+#[derive(Debug, PartialEq)]
+pub struct Coordinates {
+    /// The coordinate of point zero.
+    pub start: f64,
+    /// The difference between successive coordinates.
+    pub step: f64,
+    /// The coordinate unit, or an empty string for no unit.
+    pub unit: String,
+}
+
+/// A column of samples in their original order. A NaN marks a missing sample.
+#[derive(Debug)]
+pub struct NumericArray {
+    values: Vec<f64>,
+    /// The unit of the samples, or an empty string for no unit.
+    pub data_unit: String,
+    /// `None` means unset. An explicit start of 0 and step of 1 use `Some`.
+    pub coordinates: Option<Coordinates>,
+}
+
+impl NumericArray {
+    /// Take ownership of the samples with no units or coordinates set.
+    pub fn new(values: Vec<f64>) -> Self {
+        Self {
+            values,
+            data_unit: String::new(),
+            coordinates: None,
+        }
+    }
+
+    /// Borrow the samples, including any NaNs.
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+
+    /// The number of samples, including missing ones.
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    /// Whether the array contains no samples.
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    /// Return the coordinate at a zero-based index.
+    /// Return `None` if coordinates are unset or the index is out of range.
+    pub fn coordinate_at(&self, index: usize) -> Option<f64> {
+        let axis = self.coordinates.as_ref()?;
+        if index >= self.len() {
+            return None;
+        }
+        // Keep the exact start, including the sign of zero.
+        if index == 0 {
+            return Some(axis.start);
+        }
+        Some(axis.start + index as f64 * axis.step)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_array_has_no_points_even_with_coordinates() {
+        let mut array = NumericArray::new(vec![]);
+        array.coordinates = Some(Coordinates {
+            start: 5.0,
+            step: 0.5,
+            unit: "s".into(),
+        });
+        assert!(array.is_empty());
+        assert_eq!(array.len(), 0);
+        assert_eq!(array.coordinate_at(0), None);
+    }
+
+    #[test]
+    fn explicit_index_coordinates_are_distinct_from_unset() {
+        let mut array = NumericArray::new(vec![-2.0]);
+        assert!(!array.is_empty());
+        assert_eq!(array.len(), 1);
+        assert_eq!(array.values(), &[-2.0]);
+        assert!(array.data_unit.is_empty());
+        assert_eq!(array.coordinates, None);
+        assert_eq!(array.coordinate_at(0), None);
+
+        array.coordinates = Some(Coordinates {
+            start: 0.0,
+            step: 1.0,
+            unit: String::new(),
+        });
+        assert_eq!(array.coordinate_at(0), Some(0.0));
+        assert_eq!(array.coordinate_at(1), None);
+    }
+
+    #[test]
+    fn first_coordinate_keeps_the_sign_of_zero() {
+        let mut array = NumericArray::new(vec![3.0, 2.0]);
+        array.coordinates = Some(Coordinates {
+            start: -0.0,
+            step: 0.5,
+            unit: String::new(),
+        });
+        assert_eq!(
+            array.coordinate_at(0).unwrap().to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        assert_eq!(array.coordinate_at(1), Some(0.5));
+    }
+
+    #[test]
+    fn missing_samples_keep_their_coordinates() {
+        let mut array = NumericArray::new(vec![4.0, f64::NAN, -1.5, 6.0]);
+        array.data_unit = "counts".into();
+        array.coordinates = Some(Coordinates {
+            start: -1.0,
+            step: 0.25,
+            unit: "meV".into(),
+        });
+
+        assert_eq!(array.data_unit, "counts");
+        assert_eq!(array.coordinates.as_ref().unwrap().unit, "meV");
+        assert_eq!(array.len(), 4);
+        assert_eq!(array.values()[0], 4.0);
+        assert!(array.values()[1].is_nan());
+        assert_eq!(&array.values()[2..], &[-1.5, 6.0]);
+        assert_eq!(array.coordinate_at(0), Some(-1.0));
+        assert_eq!(array.coordinate_at(1), Some(-0.75));
+        assert_eq!(array.coordinate_at(3), Some(-0.25));
+        assert_eq!(array.coordinate_at(4), None);
+    }
+}
