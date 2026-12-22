@@ -1,3 +1,6 @@
+import { FitPanel } from "./fit-panel";
+import { FitRange, dataX, type Interval } from "./fit-range";
+import type { FitResult } from "./fit";
 import { definedView, differs } from "./view";
 import type { View } from "./bridge";
 import { version } from "../../package.json";
@@ -42,6 +45,11 @@ export function App({
   const canvas = useRef<HTMLCanvasElement>(null);
   const navigation = useRef<Navigation | null>(null);
   const redraw = useRef<(() => void) | null>(null);
+  const generation = useSignal(0);
+  const interval = useSignal<Interval | null>(null);
+  const visibleX = useSignal<Interval | null>(null);
+  const fit = useRef<FitResult | null>(null);
+  const paintedFit = useRef<FitResult | null>(null);
   const hoverFrame = useSignal(0);
   const unified = useSignal(false);
   const hidden = useSignal<string[]>([]);
@@ -110,7 +118,24 @@ export function App({
     [unified],
   );
 
+  const onRange = useCallback(
+    (selected: Interval) => {
+      interval.value = selected;
+    },
+    [interval],
+  );
+  const onFit = useCallback((result: FitResult | null) => {
+    if (fit.current === result) return;
+    fit.current = result;
+    redraw.current?.();
+  }, []);
+
   function resetPlot() {
+    generation.value++;
+    fit.current = null;
+    paintedFit.current = null;
+    interval.value = null;
+    visibleX.value = null;
     hidden.value = [];
     logX.value = false;
     logY.value = false;
@@ -121,10 +146,21 @@ export function App({
     const session = bridge.current;
     if (!plot || !node || !session) return;
     const brush = (painter.current ??= new Painter());
+    // One draw runs at a time. Hover must use the curve in the painted frame.
+    let drawing: FitResult | null = null;
     const queue = frames(
-      (frame, paint) => session.draw(frame.width, paint, frame),
+      (frame, paint) => {
+        drawing = fit.current;
+        return session.draw(frame.width, paint, frame, drawing);
+      },
       (data, effective, requested) => {
         nav.paint(data, effective, requested);
+        paintedFit.current = drawing;
+        const previous = visibleX.peek();
+        const lo = dataX(effective[0], xScale);
+        const hi = dataX(effective[1], xScale);
+        if (lo !== previous?.[0] || hi !== previous[1])
+          visibleX.value = [lo, hi];
         hoverFrame.value++;
       },
       (reason) => {
@@ -187,6 +223,7 @@ export function App({
     logY,
     toggle,
     hoverFrame,
+    visibleX,
   ]);
 
   async function openFile(
@@ -292,7 +329,7 @@ export function App({
         const graph = await session.applyView(view);
         current.value = { ...plot, graph };
       }
-      if (exportSvg) download(await session.svg(), plot.graph.id);
+      if (exportSvg) download(await session.svg(fit.current), plot.graph.id);
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -488,12 +525,25 @@ export function App({
                   />
                   {hoverFrame.value > 0 &&
                     canvas.current &&
+                    !bars &&
+                    !importing.value && (
+                      <FitRange
+                        canvas={canvas.current}
+                        frame={hoverFrame.value}
+                        geometry={geometry}
+                        range={interval.value}
+                        onRange={onRange}
+                      />
+                    )}
+                  {hoverFrame.value > 0 &&
+                    canvas.current &&
                     bridge.current &&
                     !importing.value && (
                       <Hover
                         key={hoverFrame.value}
                         canvas={canvas.current}
                         plot={plot}
+                        fit={paintedFit.current}
                         hidden={hidden.value}
                         unified={unified.value}
                         onMode={onMode}
@@ -598,29 +648,49 @@ export function App({
                   </span>
                 </div>
               </div>
-              <ColumnPanel
-                columns={plot.columns}
-                summary={plot.summary}
-                onEdit={() => {
-                  editing.value = plot.source;
-                }}
-                labels={
-                  bars && bars.kind !== "histogram" ? bars.labels : undefined
-                }
-                selection={plot.selection}
-                colors={
-                  new Map(
-                    plot.graph.traces.map((trace) => [
-                      trace.id,
-                      trace.style.color,
-                    ]),
-                  )
-                }
-                disabled={!!busy.value}
-                onSelect={(next) => {
-                  void select(next);
-                }}
-              />
+              <div class="quick-panel">
+                <ColumnPanel
+                  columns={plot.columns}
+                  summary={plot.summary}
+                  onEdit={() => {
+                    editing.value = plot.source;
+                  }}
+                  labels={
+                    bars && bars.kind !== "histogram" ? bars.labels : undefined
+                  }
+                  selection={plot.selection}
+                  colors={
+                    new Map(
+                      plot.graph.traces.map((trace) => [
+                        trace.id,
+                        trace.style.color,
+                      ]),
+                    )
+                  }
+                  disabled={!!busy.value}
+                  onSelect={(next) => {
+                    void select(next);
+                  }}
+                />
+                {!bars && bridge.current && (
+                  <FitPanel
+                    key={generation.value}
+                    columns={plot.columns}
+                    x={plot.selection.x}
+                    series={plot.graph.traces
+                      .filter((t) => !hidden.value.includes(t.id))
+                      .map((t) => t.id)}
+                    range={interval.value ?? visibleX.value}
+                    selected={!!interval.value}
+                    onClear={() => {
+                      interval.value = null;
+                    }}
+                    request={bridge.current.fit}
+                    onResult={onFit}
+                    disabled={!!busy.value}
+                  />
+                )}
+              </div>
             </div>
           </div>
         ) : (

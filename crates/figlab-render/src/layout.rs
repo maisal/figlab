@@ -19,6 +19,15 @@ pub fn layout(
     lines: &[&[[f64; 2]]],
     shaper: &TextShaper,
 ) -> Result<Figure, RenderError> {
+    layout_defined(graph, lines, shaper).map(|(figure, _)| figure)
+}
+
+/// Return the stored figure and the effective limits used to place fit curves.
+pub fn layout_defined(
+    graph: &Graph,
+    lines: &[&[[f64; 2]]],
+    shaper: &TextShaper,
+) -> Result<(Figure, [f64; 4]), RenderError> {
     let visible = graph.visible_only();
     let logs = graph.axes.logs();
     let bounds = graph.axes.bounds();
@@ -40,12 +49,12 @@ pub fn layout(
             {
                 // Category ticks stay in place when no bars are visible.
                 let empty = vec![&[][..]; lines.len()];
-                layout_scaled(&visible, &empty, shaper, &[], logs).map(|v| v.0)
+                layout_scaled(&visible, &empty, shaper, &[], logs)
             } else {
-                layout_scaled(&visible, lines, shaper, &[0., 1., 0., 1.], logs).map(|v| v.0)
+                layout_scaled(&visible, lines, shaper, &[0., 1., 0., 1.], logs)
             }
         }
-        other => other.map(|v| v.0),
+        other => other,
     }
 }
 

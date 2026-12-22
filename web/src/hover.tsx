@@ -1,6 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Plot } from "./bridge";
+import type { FitResult } from "./fit";
 import type { Trace } from "./graph";
 import type { Bounds } from "./navigation";
 import "./hover.css";
@@ -32,6 +33,7 @@ type Geometry = Omit<HoverQuery, "x" | "y" | "unified"> & {
 type Props = {
   canvas: HTMLCanvasElement;
   plot: Plot;
+  fit?: FitResult | null;
   hidden: readonly string[];
   unified: boolean;
   onMode: (unified: boolean) => void;
@@ -43,7 +45,68 @@ type Props = {
 };
 
 type Request = { options: HoverQuery; pin: boolean };
-type Reading = { options: HoverQuery; left: number; top: number; hits: Hit[] };
+type ModelHit = Omit<Hit, "index"> & { model: string };
+type Reading = {
+  options: HoverQuery;
+  left: number;
+  top: number;
+  hits: (Hit | ModelHit)[];
+};
+
+// Match the fit stroke in figlab-render/src/fit.rs.
+const fitColor = "#be3050";
+
+function fraction(value: number, lo: number, hi: number) {
+  const span = hi - lo;
+  return Number.isFinite(span)
+    ? (value - lo) / span
+    : (value / 2 - lo / 2) / (hi / 2 - lo / 2);
+}
+
+// Read the model values sampled by Rust. Interpolating between samples
+// would report a value that the model never evaluated.
+function withFit(hits: Hit[], q: HoverQuery, fit: FitResult, series: number) {
+  const [x0, x1, y0, y1] = q.bounds;
+  const { curve, model } = fit;
+  function valid(i: number) {
+    const x = curve[i],
+      y = curve[i + 1];
+    return (
+      x != null &&
+      y != null &&
+      Number.isFinite(x) &&
+      Number.isFinite(y) &&
+      (!q.logX || x > 0) &&
+      (!q.logY || y > 0)
+    );
+  }
+  const original = hits[0];
+  let distance =
+    original && !q.unified
+      ? Math.hypot(original.px - q.x, original.py - q.y)
+      : Infinity;
+  let nearest: ModelHit | undefined;
+  for (let i = 0; i < curve.length; i += 2) {
+    const x = curve[i],
+      y = curve[i + 1];
+    // The renderer skips isolated samples between gaps.
+    if (x == null || y == null || !valid(i) || !(valid(i - 2) || valid(i + 2)))
+      continue;
+    const u = q.logX ? Math.log10(x) : x;
+    const v = q.logY ? Math.log10(y) : y;
+    if (u < x0 || u > x1 || v < y0 || v > y1) continue;
+    const px = fraction(u, x0, x1) * q.width;
+    const py = (1 - fraction(v, y0, y1)) * q.height;
+    const d = q.unified ? Math.abs(px - q.x) : Math.hypot(px - q.x, py - q.y);
+    // Allow for roundoff between the worker and browser projections.
+    if ((d <= 8 || (q.unified && original)) && d + 1e-9 < distance) {
+      distance = d;
+      nearest = { series, model, x, y, px, py };
+    }
+  }
+  if (!nearest) return hits;
+  return q.unified ? [...hits, nearest] : [nearest];
+}
 
 function raw(value: number) {
   return Object.is(value, -0) ? "-0" : String(value);
@@ -63,6 +126,15 @@ function date(seconds: number) {
     : "—";
 }
 
+// Fit x values are elapsed seconds and can fall between timestamp rows.
+function timestamp(hit: Hit | ModelHit, origin?: number) {
+  if (!("model" in hit) || origin === undefined) return date(hit.x);
+  const whole = Math.floor(hit.x);
+  const fraction = (hit.x - whole).toFixed(6);
+  const time = date(origin + whole + (fraction.startsWith("1") ? 1 : 0));
+  return time === "—" ? time : time + fraction.slice(1).replace(/\.?0+$/, "");
+}
+
 function coordinate(min: number, max: number, fraction: number, log: boolean) {
   const value = min * (1 - fraction) + max * fraction;
   return log ? 10 ** value : value;
@@ -78,7 +150,11 @@ function sameView(query: HoverQuery, view: Geometry) {
   );
 }
 
-function describe(plot: Plot, hidden: readonly string[]) {
+function describe(
+  plot: Plot,
+  hidden: readonly string[],
+  fit?: FitResult | null,
+) {
   const columns = new Map(
     plot.columns.map((column) => ["root." + column.name, column]),
   );
@@ -91,6 +167,8 @@ function describe(plot: Plot, hidden: readonly string[]) {
   return {
     traces,
     paths,
+    fit: bars || fit?.preview ? null : fit,
+    fitted: traces.findIndex((trace) => trace.id === fit?.series),
     columns,
     x: columns.get("root." + plot.selection.x),
     bars,
@@ -170,13 +248,14 @@ function Tooltip({
         )
         .map((hit) => (
           <span
-            key={hit.series}
+            key={"model" in hit ? "fit" : hit.series}
             class="plot-highlight"
             aria-hidden="true"
             style={{
               left: left + hit.px,
               top: top + hit.py,
-              backgroundColor: traces[hit.series]?.style.color,
+              backgroundColor:
+                "model" in hit ? fitColor : traces[hit.series]?.style.color,
             }}
           />
         ))}
@@ -190,25 +269,32 @@ function Tooltip({
           if (!trace) return null;
           const y = counts ? undefined : columns.get(trace.y);
           const label =
-            y?.label && y.label !== trace.id
-              ? y.label + " (" + trace.id + ")"
-              : trace.id;
+            "model" in hit
+              ? hit.model
+              : y?.label && y.label !== trace.id
+                ? y.label + " (" + trace.id + ")"
+                : trace.id;
           return (
             <div
-              key={hit.series}
+              key={"model" in hit ? "fit" : hit.series}
               class="plot-value"
-              style={{ borderColor: trace.style.color }}
+              style={{
+                borderColor: "model" in hit ? fitColor : trace.style.color,
+              }}
             >
               <strong>{label}</strong>{" "}
-              {!info.bars && <small>point {hit.index}</small>}
+              {!info.bars && "index" in hit && <small>point {hit.index}</small>}
               <div>
                 {x?.label || "x"} ={" "}
                 {categories
                   ? categories[hit.x]
                   : x?.type === "datetime"
                     ? elapsed && x.origin !== undefined
-                      ? number(hit.x - x.origin) + " s (" + date(hit.x) + ")"
-                      : date(hit.x)
+                      ? number("model" in hit ? hit.x : hit.x - x.origin) +
+                        " s (" +
+                        timestamp(hit, x.origin) +
+                        ")"
+                      : timestamp(hit, x.origin)
                     : number(hit.x) + (x?.unit ? " " + x.unit : "")}
               </div>
               <div>
@@ -224,14 +310,14 @@ function Tooltip({
 }
 
 export function Hover(props: Props) {
-  const { canvas, plot, hidden, unified } = props;
+  const { canvas, plot, hidden, unified, fit } = props;
   const layer = useRef<HTMLDivElement>(null);
   const handlers = useRef(props);
   const refresh = useRef<() => void>();
   const current = useSignal<Reading | null>(null);
   const pins = useSignal<Reading[]>([]);
   const error = useSignal("");
-  const info = useMemo(() => describe(plot, hidden), [plot, hidden]);
+  const info = useMemo(() => describe(plot, hidden, fit), [plot, hidden, fit]);
 
   useLayoutEffect(() => {
     handlers.current = props;
@@ -290,11 +376,15 @@ export function Hover(props: Props) {
         if (!box || !view || !sameView(options, view)) continue;
         const result = {
           options,
-          hits,
+          hits:
+            info.fit && info.fitted >= 0
+              ? withFit(hits, options, info.fit, info.fitted)
+              : hits,
           left: view.left - box.left,
           top: view.top - box.top,
         };
-        if (request.pin && hits.length) pins.value = [...pins.peek(), result];
+        if (request.pin && result.hits.length)
+          pins.value = [...pins.peek(), result];
         else if (request === latest) current.value = result;
       }
       running = false;
@@ -421,11 +511,11 @@ export function Hover(props: Props) {
           const text = reading.hits
             .map((hit) =>
               [
-                traces[hit.series]?.id,
+                "model" in hit ? hit.model : traces[hit.series]?.id,
                 info.categories?.[hit.x] ??
-                  (datetime ? date(hit.x) : raw(hit.x)),
+                  (datetime ? timestamp(hit, info.x?.origin) : raw(hit.x)),
                 raw(hit.y),
-                hit.index,
+                ...("index" in hit ? [hit.index] : []),
               ].join("\t"),
             )
             .join("\n");

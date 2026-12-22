@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import figure from "../../tests/graph/figure.json";
+import type { FitResult } from "./fit";
 import type { Graph, Trace } from "./graph";
 import type { Plot } from "./bridge";
 import type { Bounds } from "./navigation";
@@ -23,7 +24,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(hidden: string[] = [], calendar = false, elapsed = false) {
+function setup(
+  hidden: string[] = [],
+  calendar = false,
+  elapsed = false,
+  fit?: FitResult,
+) {
   const canvas = document.createElement("canvas");
   const graph = structuredClone(figure) as Graph;
   const first = graph.traces[0];
@@ -71,6 +77,7 @@ function setup(hidden: string[] = [], calendar = false, elapsed = false) {
       <Hover
         canvas={canvas}
         plot={plot}
+        fit={fit}
         hidden={hidden}
         unified={unified}
         query={query}
@@ -274,4 +281,148 @@ it("clears pins when the plot consumes a wheel gesture", async () => {
     await Promise.resolve();
   });
   expect(root.querySelectorAll(".pinned")).toHaveLength(0);
+});
+
+function fitted(curve: FitResult["curve"]): FitResult {
+  return {
+    series: "signal",
+    model: "gauss",
+    curve,
+    initial: [],
+    parameters: [],
+    derived: [],
+    range: [0, 2],
+    chisqRed: 1,
+    iterations: 2,
+    npts: 500,
+    converged: true,
+  };
+}
+
+it("reads and copies the sampled fit without inventing a row number", async () => {
+  const { query, pointer } = setup(
+    [],
+    false,
+    false,
+    fitted([0, 1, 1, 2, 2, 3]),
+  );
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  query.mockResolvedValue([{ ...sample, px: 107, py: 50 }]);
+  await act(async () => {
+    pointer("pointermove", 100, 50);
+    await Promise.resolve();
+  });
+  expect(root.textContent).toContain("gauss");
+  expect(root.textContent).toContain("Time = 1 ms");
+  expect(root.textContent).toContain("y = 2 counts");
+  expect(root.textContent).not.toContain("point");
+  await act(async () => {
+    pointer("click", 100, 50);
+    pointer("pointerleave");
+    await Promise.resolve();
+  });
+  expect(root.querySelector(".pinned")).toBeTruthy();
+  expect(key("c", { ctrlKey: true })).toBe(false);
+  expect(copy).toHaveBeenCalledWith("gauss\t1\t2");
+});
+
+it("prefers original data on ties and includes the visible fit in unified mode", async () => {
+  const { query, pointer, mount } = setup(
+    [],
+    false,
+    false,
+    fitted([0, 1, 1, 2, 2, 3]),
+  );
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  query.mockResolvedValue([{ ...sample, px: 100, py: 50, x: 1, y: 2 }]);
+  await act(async () => {
+    pointer("pointermove", 100, 50);
+    await Promise.resolve();
+  });
+  expect(root.textContent).toContain("point 238");
+  expect(root.textContent).not.toContain("gauss");
+  await act(async () => {
+    mount(true);
+    pointer("pointermove", 100, 94);
+    await Promise.resolve();
+  });
+  expect(root.querySelectorAll(".plot-value")).toHaveLength(2);
+  expect(key("c", { metaKey: true })).toBe(false);
+  expect(copy).toHaveBeenCalledWith("signal\t1\t2\t238\ngauss\t1\t2");
+});
+
+it("uses log coordinates, elapsed seconds and the original date-time origin for fit values", async () => {
+  const { query, pointer, view } = setup(
+    [],
+    true,
+    true,
+    fitted([0, 2, 1, 3, 10, 100, 11, 200]),
+  );
+  view.logX = true;
+  view.logY = true;
+  query.mockResolvedValue([]);
+  await act(async () => {
+    pointer("pointermove", 100, 50);
+    await Promise.resolve();
+  });
+  expect(root.textContent).toContain("10 s (1970-01-01T00:00:09)");
+  expect(root.textContent).toContain("y = 100 counts");
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const other = setup([], true, false, fitted([0, 1, 1.25, 2, 2, 3]));
+  other.query.mockResolvedValue([]);
+  await act(async () => {
+    other.pointer("pointermove", 125, 50);
+    await Promise.resolve();
+  });
+  expect(root.textContent).toContain("1970-01-01T00:00:00.25");
+  expect(key("c", { ctrlKey: true })).toBe(false);
+  expect(copy).toHaveBeenCalledWith("gauss\t1970-01-01T00:00:00.25\t2");
+});
+
+it("ignores hidden, preview, isolated and clipped fit samples", async () => {
+  const line = fitted([0, 1, 1, 2, 2, 3]);
+  for (const [hidden, fit] of [
+    [["signal"], line],
+    [[], { ...line, preview: true }],
+    [[], fitted([0, null, 1, 2, 2, null])],
+    [[], fitted([0, 1, 1, 4.02, 2, 1])],
+  ] as const) {
+    const { pointer, query } = setup([...hidden], false, false, fit);
+    query.mockResolvedValue([]);
+    for (const y of [50, 0]) {
+      await act(async () => {
+        pointer("pointermove", 100, y);
+        await Promise.resolve();
+      });
+      expect(root.querySelector(".plot-value")).toBeNull();
+    }
+  }
+});
+
+it("uses an eight-pixel trigger and finds the nearest fit X for a unified data reading", async () => {
+  const { pointer, query, mount } = setup(
+    [],
+    false,
+    false,
+    fitted([0, 1, 1, 2, 2, 3]),
+  );
+  query.mockResolvedValue([]);
+  await act(async () => {
+    pointer("pointermove", 109, 50);
+    await Promise.resolve();
+  });
+  expect(root.querySelector(".plot-value")).toBeNull();
+  await act(async () => {
+    pointer("pointermove", 108, 50);
+    await Promise.resolve();
+  });
+  expect(root.textContent).toContain("gauss");
+  query.mockResolvedValue([{ ...sample, px: 114, py: 50, x: 1.14, y: 2 }]);
+  await act(async () => {
+    mount(true);
+    pointer("pointermove", 114, 50);
+    await Promise.resolve();
+  });
+  expect(root.querySelectorAll(".plot-value")).toHaveLength(2);
+  expect(root.textContent).toContain("Time = 1 ms");
 });

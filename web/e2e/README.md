@@ -44,6 +44,11 @@ the bar centers and colors from SVG and compares them with canvas pixels.
 It checks both export choices for a hidden series on log Y and a zoomed histogram.
 Set `FIGLAB_BARS_SCREENSHOT` to save the grouped bars.
 
+The Quick Fit test builds a 401-point Gaussian with a known center.
+It checks the fitted curve, errors and units, TSV copy, F-drag selection,
+edge adjustment, weights, invalid starts, preview, retry and series changes.
+Set `FIGLAB_FIT_SCREENSHOT` to capture the selected range and fitted values.
+
 ## Measure Quick Plot
 
 Run the [benchmark](bench.mjs) from the repository root with Chrome installed.

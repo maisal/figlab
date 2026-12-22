@@ -104,6 +104,13 @@ the pair from both ranges. If no usable pair remains, automatic log ranges
 fail and the previous draw stays available. Explicit ranges can show an
 empty plot. A constant log coordinate gets half a decade on each side.
 
+`Renderer.draw_scaled` and `Renderer.export_svg_lines` take one more
+optional argument for Quick Fit. Pass a flat array of at most 1,025 xy pairs
+in the original units. A missing model value becomes NaN and breaks the line.
+Draw this curve after the data as a 1.25 pt trace in #be3050. Use the same
+scales and clip to the plot. The fit does not affect automatic bounds.
+Omit the curve if its series is hidden. Omit initial-value previews on export.
+
 Log tick labels show the original values. Use powers of ten when at least
 two are visible. For narrower views, choose ticks in the original units
 and space them by their logarithms.

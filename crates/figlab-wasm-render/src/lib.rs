@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use figlab_graph::Graph;
-use figlab_render::{TextShaper, layout, layout_scaled, svg};
+use figlab_render::{TextShaper, draw_fit, layout_defined, layout_scaled, svg};
 
 /// Identify the loaded module when checking a production build.
 #[wasm_bindgen]
@@ -74,11 +74,12 @@ impl Renderer {
         counts: &[u32],
         bounds: &[f64],
     ) -> Result<usize, JsError> {
-        self.draw_scaled(graph, points, counts, bounds, false, false)
+        self.draw_scaled(graph, points, counts, bounds, false, false, None)
     }
 
     /// Draw unscaled points with optional log axes. Bounds use log10 units
     /// on each log axis, including the values returned by `view_bounds`.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_scaled(
         &mut self,
         graph: &str,
@@ -87,11 +88,15 @@ impl Renderer {
         bounds: &[f64],
         log_x: bool,
         log_y: bool,
+        fit: Option<Vec<f64>>,
     ) -> Result<usize, JsError> {
         let graph: Graph = serde_json::from_str(graph)?;
         let lines = unpack(&points, counts)?;
-        let (figure, effective) =
+        let (mut figure, effective) =
             layout_scaled(&graph, &lines, &self.shaper, bounds, [log_x, log_y])?;
+        if let Some(curve) = fit {
+            draw_fit(&mut figure, &curve, effective, [log_x, log_y])?;
+        }
         self.draw = figure.encode()?;
         self.bounds = Some(effective);
         Ok(self.draw.as_ptr() as usize)
@@ -110,7 +115,7 @@ impl Renderer {
     /// Export from a fresh point selection at SVG resolution.
     pub fn export_svg(&self, graph: &str, points: Vec<f64>) -> Result<String, JsError> {
         let count = u32::try_from(points.len() / 2)?;
-        self.export_svg_lines(graph, points, &[count])
+        self.export_svg_lines(graph, points, &[count], None)
     }
 
     /// Export packed xy pairs selected at SVG resolution, in visible trace order.
@@ -119,10 +124,14 @@ impl Renderer {
         graph: &str,
         points: Vec<f64>,
         counts: &[u32],
+        fit: Option<Vec<f64>>,
     ) -> Result<String, JsError> {
         let graph: Graph = serde_json::from_str(graph)?;
         let lines = unpack(&points, counts)?;
-        let figure = layout(&graph, &lines, &self.shaper)?;
+        let (mut figure, bounds) = layout_defined(&graph, &lines, &self.shaper)?;
+        if let Some(curve) = fit {
+            draw_fit(&mut figure, &curve, bounds, graph.axes.logs())?;
+        }
         Ok(svg(&figure)?)
     }
 }
@@ -153,6 +162,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fit_uses_saved_log_scales_for_export_and_breaks_at_gaps() {
+        let graph = include_str!("../../../tests/graph/figure.json")
+            .replace("\"linear\"", "\"log\"")
+            .replace("\"auto\", \"label\"", "[0,2], \"label\"");
+        let font = include_bytes!("../../../web/public/fonts/Arimo-Regular.ttf");
+        let mut renderer = Renderer::new(font.to_vec()).unwrap();
+        let data = vec![1., 1., 100., 100.];
+        let curve = vec![
+            0.1,
+            1.,
+            10.,
+            1.,
+            20.,
+            0.,
+            30.,
+            f64::NAN,
+            50.,
+            10.,
+            1000.,
+            10.,
+        ];
+        let view = [0., 1., 0., 1.];
+        renderer
+            .draw_scaled(
+                &graph,
+                data.clone(),
+                &[2],
+                &view,
+                true,
+                true,
+                Some(curve.clone()),
+            )
+            .unwrap();
+        let export = |points| {
+            renderer
+                .export_svg_lines(&graph, data.clone(), &[2], Some(points))
+                .unwrap()
+        };
+        let svg = export(curve);
+        assert_eq!(svg.matches("#be3050").count(), 2);
+        assert_eq!(
+            svg,
+            export(vec![1., 1., 10., 1., 20., f64::NAN, 50., 10., 100., 10.])
+        );
+        assert_eq!(renderer.view_bounds(), view);
+    }
+
+    #[test]
     fn screen_bounds_follow_draws_and_survive_export() {
         let graph = include_str!("../../../tests/graph/figure.json");
         let font = include_bytes!("../../../web/public/fonts/Arimo-Regular.ttf");
@@ -169,7 +226,7 @@ mod tests {
         assert_eq!(renderer.export_svg(graph, points.clone()).unwrap(), svg);
         assert_eq!(renderer.view_bounds(), view);
         renderer
-            .draw_scaled(graph, points.clone(), &[2], &[], true, false)
+            .draw_scaled(graph, points.clone(), &[2], &[], true, false, None)
             .unwrap();
         assert_eq!(renderer.view_bounds(), [0.5, 1.5, 19., 21.]);
         assert_eq!(renderer.export_svg(graph, points.clone()).unwrap(), svg);

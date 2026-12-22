@@ -1,0 +1,36 @@
+.plot-navigation.fit-select {
+  cursor: col-resize;
+}
+.fit-band {
+  pointer-events: none;
+  position: absolute;
+  border-inline: 1px solid #be3050;
+  background-color: #be30500a;
+}
+.fit-band button {
+  position: absolute;
+  top: 18%;
+  width: 13px;
+  height: 31px;
+  margin-left: -6.5px;
+  border-radius: 5px;
+  padding: 0;
+  background: #be3050;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #be3050;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.fit-band button:first-child {
+  left: 0;
+}
+.fit-band button:last-child {
+  left: 100%;
+}
+.quick-panel {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
