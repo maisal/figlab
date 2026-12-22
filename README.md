@@ -59,6 +59,8 @@ mise run dev       # start the web app locally
 
 ## Documents
 
+- [Commands, functions and fit models](https://maisal.github.io/figlab/reference.html)
+
 - [Requirements](docs/draft.md)
 - [Specification](docs/spec.md)
 - [Command language](docs/language.md)

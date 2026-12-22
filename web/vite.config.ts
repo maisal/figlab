@@ -14,6 +14,7 @@ export default defineConfig({
     rolldownOptions: {
       input: [
         "index.html",
+        "reference.html",
         "src/bridge.ts",
         "wasm/compute.js",
         "wasm/render.js",

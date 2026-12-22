@@ -33,6 +33,7 @@ async function prepare() {
   }
   for (const name of [
     "index.html",
+    "reference.html",
     "THIRD-PARTY-NOTICES.html",
     "fonts/Arimo-Regular.ttf",
     "fonts/OFL.txt",
