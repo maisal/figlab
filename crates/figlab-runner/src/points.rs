@@ -81,8 +81,7 @@ impl LineCache {
         query: &HoverQuery,
         origin: impl Fn(&str) -> f64,
     ) -> Result<Vec<(usize, HoverPoint)>, SelectionError> {
-        let mut hits = Vec::new();
-        for (series, &(x_path, y_path)) in paths.iter().enumerate() {
+        let mut find = |(x_path, y_path): (&str, &str), wide: bool| -> Result<_, SelectionError> {
             let (x, y) = (array(store, x_path)?, array(store, y_path)?);
             let key = (Rc::as_ptr(&x), Rc::as_ptr(&y));
             let temporary;
@@ -98,23 +97,37 @@ impl LineCache {
                 .get(&key)
                 .is_some_and(|(view, start)| *start == offset && view.same_view(query))
             {
-                continue;
+                return Ok(None);
             }
-            let wide = query.unified() && paths.len() > 1;
             let hit = if wide {
                 trace.hover(query, offset)
             } else {
                 trace.hover_nearby(query, offset)
             };
-            if let Some(hit) = hit {
-                hits.push((series, hit));
-            } else if wide && self.active.contains_key(&key) {
+            if hit.is_none() && wide && self.active.contains_key(&key) {
                 self.empty_views.insert(key, (*query, offset));
             }
+            Ok(hit)
+        };
+        let mut hits = Vec::new();
+        for (series, &path) in paths.iter().enumerate() {
+            // Search only inside the trigger radius until a sample
+            // qualifies. A local miss cannot prove the whole view empty.
+            let Some(hit) = find(path, query.unified() && !hits.is_empty())? else {
+                continue;
+            };
+            if query.unified() && hits.is_empty() {
+                // The first hit triggers readings on all series. Revisit
+                // the earlier misses in order, now without the radius.
+                for (i, &earlier) in paths[..series].iter().enumerate() {
+                    if let Some(point) = find(earlier, true)? {
+                        hits.push((i, point));
+                    }
+                }
+            }
+            hits.push((series, hit));
         }
-        if !hits.iter().any(|(_, hit)| hit.nearby()) {
-            hits.clear();
-        } else if !query.unified() {
+        if hits.len() > 1 && !query.unified() {
             let best = hits
                 .iter()
                 .min_by(|a, b| a.1.distance_squared.total_cmp(&b.1.distance_squared))
@@ -348,6 +361,67 @@ mod tests {
             .unwrap();
         assert_eq!(original[0][0], [0., 1.]);
         assert_eq!(original[1].last(), Some(&[1e9 - 100., 0.]));
+    }
+
+    #[test]
+    fn unified_hover_waits_for_a_trigger_before_searching_the_full_range() {
+        let xs: Vec<_> = (0..=1024).map(f64::from).collect();
+        let zigzag: Vec<_> = (0..=1024).map(|i| f64::from(i % 2)).collect();
+        let mut first = zigzag.clone();
+        first[40] = 0.5;
+        let mut second = zigzag.clone();
+        second[512] = 0.5;
+        let store = columns(&[
+            ("x", &xs),
+            ("empty", &zigzag),
+            ("early", &first),
+            ("late", &second),
+        ]);
+        let paths = [
+            ("x", "empty"),
+            ("x", "early"),
+            ("x", "late"),
+            ("x", "early"),
+        ];
+        let mut cache = LineCache::default();
+        cache
+            .select(
+                &store,
+                &paths,
+                Resolution::Screen { columns: 4 },
+                None,
+                |_| 0.,
+            )
+            .unwrap();
+        let query = |px| {
+            HoverQuery::new(
+                [0., 1024., 0.4, 0.6],
+                [1024., 100.],
+                [px, 50.],
+                LogAxes::default(),
+                true,
+            )
+            .unwrap()
+        };
+        assert!(
+            cache
+                .hover(&store, &paths, &query(503.), |_| 0.)
+                .unwrap()
+                .is_empty()
+        );
+        // No series was searched outside the trigger radius.
+        assert!(cache.empty_views.is_empty());
+        for px in [504., 520., 40.] {
+            let hits = cache.hover(&store, &paths, &query(px), |_| 0.).unwrap();
+            assert_eq!(
+                hits.into_iter()
+                    .map(|(s, p)| (s, p.index))
+                    .collect::<Vec<_>>(),
+                [(1, 40), (2, 512), (3, 40)]
+            );
+            // Only the full search can cache the empty trace.
+            assert_eq!(cache.empty_views.len(), 1);
+        }
     }
 
     #[test]

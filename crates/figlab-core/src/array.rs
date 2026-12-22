@@ -13,12 +13,19 @@ pub struct Coordinates {
     pub unit: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Order {
+    Ascending,
+    AscendingWithGaps,
+    Unsorted,
+}
+
 /// A column of samples in their original order. A NaN marks a missing sample.
 #[derive(Debug)]
 pub struct NumericArray {
     values: Vec<f64>,
     // The samples are immutable. All lines using this x array share one check.
-    ascending: OnceLock<bool>,
+    order: OnceLock<Order>,
     /// The unit of the samples, or an empty string for no unit.
     pub data_unit: String,
     /// `None` means unset. An explicit start of 0 and step of 1 use `Some`.
@@ -36,7 +43,7 @@ impl NumericArray {
     pub fn new(values: Vec<f64>) -> Self {
         Self {
             values,
-            ascending: OnceLock::new(),
+            order: OnceLock::new(),
             data_unit: String::new(),
             coordinates: None,
             dimension_labels: None,
@@ -55,10 +62,21 @@ impl NumericArray {
         &self.values
     }
 
-    pub(crate) fn is_ascending(&self) -> bool {
-        *self
-            .ascending
-            .get_or_init(|| self.values.iter().filter(|v| !v.is_nan()).is_sorted())
+    pub(crate) fn order(&self) -> Order {
+        *self.order.get_or_init(|| {
+            let mut previous = f64::NEG_INFINITY;
+            let mut order = Order::Ascending;
+            for &x in &self.values {
+                if x.is_nan() {
+                    order = Order::AscendingWithGaps;
+                } else if x < previous {
+                    return Order::Unsorted;
+                } else {
+                    previous = x;
+                }
+            }
+            order
+        })
     }
 
     /// The number of samples, including missing ones.

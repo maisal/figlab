@@ -3,7 +3,7 @@
 //! The same M4 rules apply to a scan and to a query of the min/max pyramid
 //! (ADR 0011). All indices refer to the original samples.
 
-use crate::array::NumericArray;
+use crate::array::{NumericArray, Order};
 use std::ops::{Deref, Range};
 
 mod hover;
@@ -109,7 +109,7 @@ impl<A: Deref<Target = NumericArray>> LineTrace<A> {
         if x.len() != y.len() {
             return Err(LineError::LengthMismatch);
         }
-        if !x.is_ascending() {
+        if x.order() == Order::Unsorted {
             return Err(LineError::UnsortedX);
         }
         Ok(Self {
@@ -174,7 +174,7 @@ impl<A: Deref<Target = NumericArray>> LineTrace<A> {
             middle: None,
             points: Vec::new(),
         };
-        let levels = self.pyramid.get_or_insert_with(|| build(x, y));
+        let levels = self.pyramid.get_or_insert_with(|| build(&self.x, y));
         if levels.is_empty() {
             selection.scan(start..end);
         } else {
@@ -238,23 +238,68 @@ const BLOCK: usize = 16;
 // because the original values are available throughout the trace's lifetime.
 type Pyramid = Vec<Vec<Option<Extrema>>>;
 
-fn build(x: &[f64], y: &[f64]) -> Pyramid {
-    if x.len() < BLOCK {
+// Keep the current values as well as their indices. Looking them up
+// after every comparison makes each load depend on the previous one.
+#[inline]
+fn leaf(y: &[f64], start: usize) -> Option<Extrema> {
+    let mut low = y[0];
+    let mut high = y[0];
+    let mut indices = Extrema::sample(start);
+    if low.is_nan() {
+        return None;
+    }
+    for (i, &v) in y.iter().enumerate().skip(1) {
+        if v.is_nan() {
+            return None;
+        }
+        if v < low {
+            low = v;
+            indices.low = start + i;
+        } else if v > high {
+            high = v;
+            indices.high = start + i;
+        }
+    }
+    Some(indices)
+}
+
+fn build(x: &NumericArray, y: &[f64]) -> Pyramid {
+    if y.len() < BLOCK {
         return Vec::new();
     }
-    let leaves: Vec<_> = (0..x.len())
-        .step_by(BLOCK)
-        .map(|start| {
-            let mut extremes = Extrema::sample(start);
-            for i in start..(start + BLOCK).min(x.len()) {
-                if x[i].is_nan() || y[i].is_nan() {
-                    return None;
-                }
-                extremes.append(Extrema::sample(i), y);
+    // The order check has already visited every x. A gap-free x column
+    // need not be read again when another y series becomes visible.
+    let leaves: Vec<_> = if x.order() == Order::Ascending {
+        let (full, tail) = y.as_chunks::<BLOCK>();
+        let mut out = Vec::with_capacity(y.len().div_ceil(BLOCK));
+        for (i, ys) in full.iter().enumerate() {
+            let start = i * BLOCK;
+            // Flat runs need only the first index. NaN never equals
+            // itself, so a break anywhere takes the regular path.
+            if ys[1..].iter().all(|&v| v == ys[0]) {
+                out.push(Some(Extrema::sample(start)));
+            } else {
+                out.push(leaf(ys, start));
             }
-            Some(extremes)
-        })
-        .collect();
+        }
+        if !tail.is_empty() {
+            out.push(leaf(tail, full.len() * BLOCK));
+        }
+        out
+    } else {
+        x.values()
+            .chunks(BLOCK)
+            .zip(y.chunks(BLOCK))
+            .enumerate()
+            .map(|(i, (xs, ys))| {
+                if xs.iter().any(|v| v.is_nan()) {
+                    None
+                } else {
+                    leaf(ys, i * BLOCK)
+                }
+            })
+            .collect()
+    };
     // Scan the visible range when most leaves contain a break.
     if leaves.iter().filter(|b| b.is_none()).count() > leaves.len() / 2 {
         return Vec::new();

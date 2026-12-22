@@ -440,3 +440,61 @@ fn a_selector_keeps_the_original_arrays_between_requests() {
         LineError::LengthMismatch
     );
 }
+
+#[test]
+fn rebuilt_pyramids_match_a_scan_for_flat_and_irregular_blocks() {
+    for tail in 0..BLOCK {
+        let n = BLOCK * 47 + tail;
+        // Uneven increments include both repeated and widely spaced x.
+        let mut t = 0.;
+        let samples: Vec<f64> = (0..n)
+            .map(|i| {
+                t += match i % 7 {
+                    0 | 1 => 0.,
+                    2 => 5.,
+                    _ => 0.125,
+                };
+                t
+            })
+            .collect();
+        for gaps in [false, true] {
+            let mut xs = samples.clone();
+            if gaps {
+                xs[0] = f64::NAN;
+                xs[BLOCK..2 * BLOCK].fill(f64::NAN);
+                xs[n - 1] = f64::NAN;
+            }
+            let x = NumericArray::new(xs);
+            let mut ys = Vec::with_capacity(n);
+            for i in 0..n {
+                let value = match (i / BLOCK) % 7 {
+                    0 if i % 2 == 0 => -0.,
+                    0 => 0.,
+                    1 => f64::INFINITY,
+                    2 => -7.,
+                    3 if i % BLOCK == tail => f64::NAN,
+                    4 => f64::NAN,
+                    5 if i % BLOCK == 0 => f64::NEG_INFINITY,
+                    _ => ((i * 7429) % 511) as f64 - 256.,
+                };
+                ys.push(value);
+            }
+            let y = NumericArray::new(ys);
+            let mut scan = LineTrace::new(&x, &y).unwrap();
+            scan.pyramid = Some(Vec::new());
+            for width in [1, 13, 373] {
+                for (min, max) in [(0., t), (2., t - 5.), (20.1, 64.)] {
+                    let mut trace = LineTrace::new(&x, &y).unwrap();
+                    let indexed = trace.select(min, max, screen(width)).unwrap();
+                    assert!(!trace.pyramid.unwrap().is_empty());
+                    let direct = scan.select(min, max, screen(width)).unwrap();
+                    assert_eq!(
+                        bits(indexed),
+                        bits(direct),
+                        "tail={tail} gaps={gaps} width={width}"
+                    );
+                }
+            }
+        }
+    }
+}
