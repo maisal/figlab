@@ -15,20 +15,24 @@ globalThis.fetch = async (url) => {
 
 if (!isMainThread) {
   globalThis.postMessage = (data, { transfer }) => {
-    if (data.kind === "points") {
+    if (data.kind === "points" || data.kind === "preview") {
       assert.equal(transfer.length, 1);
       assert.equal(transfer[0], data.points);
     }
     if (data.kind === "cells") assert.deepEqual(transfer, [data.cells]);
     parentPort.postMessage(data, transfer);
     if (data.kind === "cells") assert.equal(data.cells.byteLength, 0);
-    if (data.kind === "points") assert.equal(data.points.byteLength, 0);
+    if ("points" in data) assert.equal(data.points.byteLength, 0);
   };
   await import(workerData);
   parentPort.on("message", ({ data, name, lastModified }) => {
     // Node clones a File as a Blob. Restore the two File metadata fields.
-    if (data.kind === "open") {
+    if (data.kind === "open" || data.kind === "preview") {
       data.file = new File([data.file], name, { lastModified });
+      if (name === "oversized.csv") {
+        Object.defineProperty(data.file, "size", {value: 500_000_001});
+        data.file.slice = () => { throw new Error("unexpected read"); };
+      }
       if (name === "unreadable.csv") {
         data.file.slice = () => {
           throw new Error("file is no longer available");
@@ -98,6 +102,7 @@ if (!isMainThread) {
     let checkOrder = true;
     let invalidResolution = false;
     let workerFailure = false;
+    let abortApply;
 
     globalThis.Worker = class {
       constructor(url, options) {
@@ -117,6 +122,10 @@ if (!isMainThread) {
           }
           if (data.kind === "apply") {
             events.push(data.operation.kind);
+            if (data.id === abortApply?.id) {
+              abortApply.controller.abort();
+              abortApply = undefined;
+            }
             if (rejectTrace && data.operation.kind === "addTrace") {
               data.operation.graph = "missing";
             }
@@ -132,9 +141,10 @@ if (!isMainThread) {
           this.onerror({});
           return;
         }
-        if (data.kind === "open") {
+        if (data.kind === "open" || data.kind === "preview") {
           assert.ok(data.file instanceof File);
           const { name, lastModified } = data.file;
+          if (data.kind === "open" && name === "abort.csv") abortApply.id = data.id;
           this.thread.postMessage({ data, name, lastModified });
           return;
         }
@@ -332,6 +342,48 @@ if (!isMainThread) {
     assert.equal(sizes.at(-1), 2);
     assert.equal(lastY, 1);
     assert.deepEqual(await bridge.cells({row:262144, rows:1, column:0, columns:2}), [[1],[1]]);
+    const complete = await bridge.svg();
+    await assert.rejects(bridge.open(new File(["v,v\n", rows], "wide.csv")), /E3008: name exists/);
+    assert.equal(await bridge.svg(), complete);
+    let previews = 0;
+    const options = {
+      signal: new AbortController().signal,
+      preview(view, count) {
+        paint(view);
+        assert.ok(count > 0 && count < 262144);
+        ++previews;
+      },
+    };
+    const large = new File(["t,v\n", rows, "1,1\n"], "large.csv");
+    const finished = await bridge.open(large, options);
+    assert.equal(previews, 1);
+    assert.equal(finished.columns[0].count, 262145);
+    assert.equal(await bridge.svg(), complete);
+    await assert.rejects(bridge.open(new File(["x,y\n0,1"], "oversized.csv")), /import memory budget/);
+    const stopped = new AbortController();
+    abortApply = {controller: stopped};
+    await assert.rejects(bridge.open(
+      new File(["x,z\n", rows, "1,99\n"], "abort.csv"),
+      { signal: stopped.signal, preview() {} }
+    ), /cancelled/);
+    assert.equal(stopped.signal.aborted, true);
+    assert.equal(await bridge.svg(), complete);
+    assert.deepEqual(await bridge.cells({row:262144, rows:1, column:0, columns:2}), [[1],[1]]);
+    await bridge.open(large);
+    const cancel = new AbortController();
+    await assert.rejects(bridge.open(large, {
+      signal: cancel.signal,
+      preview() { cancel.abort(); },
+    }), /cancelled/);
+    assert.equal(await bridge.svg(), complete);
+    await assert.rejects(bridge.open(
+      new File(["t,v\n",rows,"1,broken\n"], "late.csv"), options
+    ), /E5007/);
+    assert.equal(previews, 2);
+    assert.equal(await bridge.svg(), complete);
+    const fallback = await bridge.open(new File(["t;v\n", "2;3\n".repeat(262145)], "values.txt"),options);
+    assert.match(fallback.summary,/semicolon-separated/);
+    assert.equal(fallback.columns[1].count,262145);
     bridge.dispose();
     await assert.rejects(bridge.svg(), /closed/);
     workerFailure = true;

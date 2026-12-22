@@ -799,7 +799,9 @@ Cancelling an import also discards the unpublished columns.
 
 - The result of detection is shown on one line in the Quick Plot panel (e.g. `UTF-8 · comma-separated · 12 metadata lines skipped · header row · unit row`).
 - Detection is tested with files actually produced by measurement instruments.
-- The compute worker reads large files in parts. Plotting starts before reading finishes.
+- For files over 1 MiB, the browser requests a separate preview of complete lines within the first 256 KiB. Draw it before the full read if those lines form a plottable table. Skip the preview when the prefix is ambiguous or incomplete. The preview can differ from the final graph.
+- Reject files over 500,000,000 bytes before allocating the input. The worker estimate counts at least four bytes per input byte against the 2 GB budget. Read in 1 MiB chunks. Feed numeric CSV to the incremental reader. If it requests full detection, discard its columns and read the file again with the general reader. Other formats can still need a contiguous copy.
+- A preview never changes the saved graph. Allow cancellation between chunks and before committing graph operations. On cancellation or a late error, discard the new data and keep the previous plot. Enable export only after the import ends.
 
 ## 11. Project storage format
 

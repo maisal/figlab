@@ -10,7 +10,7 @@ use figlab_core::{
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
 use figlab_io::{
     ImportError, column_names,
-    detect::{ColumnData, detect_table},
+    detect::{ColumnData, NumericStream, Table, detect_table},
 };
 use figlab_runner::{
     error_summary,
@@ -63,6 +63,49 @@ impl CsvInput {
         })?;
         let input_size = self.0.len();
         drop(self);
+        Samples::from_table(table, input_size, file, modified_ms)
+    }
+}
+
+/// An incremental numeric CSV import. Free it to discard uncommitted rows.
+#[wasm_bindgen]
+pub struct CsvStream {
+    reader: NumericStream,
+    size: usize,
+}
+
+#[wasm_bindgen]
+impl CsvStream {
+    /// Start a file. The general reader handles other table formats.
+    #[wasm_bindgen(constructor)]
+    pub fn new(size: usize) -> Self {
+        Self {
+            reader: NumericStream::new(size),
+            size,
+        }
+    }
+
+    /// False means the caller must reopen this file with the general reader.
+    pub fn push(&mut self, bytes: &[u8]) -> bool {
+        self.reader.push(bytes)
+    }
+
+    /// Consume the reader. An incomplete or ambiguous table requests a fallback.
+    pub fn finish(self, file: &str, modified_ms: i64) -> Result<Option<Samples>, JsError> {
+        self.reader
+            .finish()
+            .map(|table| Samples::from_table(table, self.size, file, modified_ms))
+            .transpose()
+    }
+}
+
+impl Samples {
+    fn from_table(
+        table: Table,
+        input_size: usize,
+        file: &str,
+        modified_ms: i64,
+    ) -> Result<Self, JsError> {
         if !fits_worker(&table, input_size, file.len()) {
             return Err(file_error(
                 file,

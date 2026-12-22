@@ -29,6 +29,9 @@ export function App({
   const input = useRef<HTMLInputElement>(null);
   const about = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const draftCanvas = useRef<HTMLCanvasElement>(null);
+  const importing = useSignal<AbortController | null>(null);
+  const previewRows = useSignal(0);
   const bridge = useRef<PlotBridge | null>(null);
   const disposed = useRef(false);
   const painter = useRef<Painter | null>(null);
@@ -56,6 +59,7 @@ export function App({
     const resize = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        if (!node.clientWidth) return;
         const width = Math.max(
           1,
           Math.round(node.clientWidth * devicePixelRatio),
@@ -87,6 +91,9 @@ export function App({
     skipped.value = "";
     busy.value = "Reading " + file.name;
     error.value = "";
+    const controller = file.size > 1024 * 1024 ? new AbortController() : null;
+    importing.value = controller;
+    previewRows.value = 0;
     try {
       const session = bridge.current ?? (await connect());
       if (disposed.current) {
@@ -94,11 +101,26 @@ export function App({
         return;
       }
       bridge.current = session;
-      const next = await session.open(file);
+      const next = await session.open(
+        file,
+        controller
+          ? {
+              signal: controller.signal,
+              preview: (view, rows) => {
+                const node = draftCanvas.current;
+                if (!node || disposed.current) return;
+                (painter.current ??= new Painter()).paint(node, view);
+                previewRows.value = rows;
+              },
+            }
+          : undefined,
+      );
       current.value = { file: file.name, ...next };
     } catch (reason) {
-      error.value = statusMessage(reason);
+      if (!controller?.signal.aborted) error.value = statusMessage(reason);
     } finally {
+      importing.value = null;
+      previewRows.value = 0;
       busy.value = "";
     }
   }
@@ -208,8 +230,30 @@ export function App({
         </form>
       </dialog>
       <div class="stage">
+        {importing.value && (
+          <section class="importing" aria-label="Import in progress">
+            <div class="toolbar">
+              <strong>
+                {previewRows.value
+                  ? "Preview · first " +
+                    previewRows.value.toLocaleString("en-US") +
+                    " rows"
+                  : "Reading data…"}
+              </strong>
+              <button
+                class="secondary"
+                onClick={() => importing.value?.abort()}
+              >
+                Cancel
+              </button>
+            </div>
+            <div class={previewRows.value ? "page" : "page waiting"}>
+              <canvas ref={draftCanvas} aria-label="Partial plot" role="img" />
+            </div>
+          </section>
+        )}
         {plot ? (
-          <div class="result">
+          <div class="result" hidden={!!importing.value}>
             <div class="toolbar">
               <div class="file">
                 <h1 title={plot.file}>{plot.file}</h1>
@@ -275,7 +319,7 @@ export function App({
             </div>
           </div>
         ) : (
-          <section class="drop">
+          <section class="drop" hidden={!!importing.value}>
             <svg
               class="example"
               viewBox="0 0 164 78"
