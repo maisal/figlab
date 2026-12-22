@@ -6,6 +6,9 @@
 use crate::array::NumericArray;
 use std::ops::{Deref, Range};
 
+mod hover;
+pub use hover::{HoverPoint, HoverQuery};
+
 /// Screen axes drawn on a base-10 log scale. Both are linear by default.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct LogAxes {
@@ -29,13 +32,17 @@ impl LogAxes {
     // Assign the nonpositive prefix a common key below any valid window
     // so the binary search still works on the original sorted column.
     fn position(self, x: f64) -> f64 {
-        if !self.x {
-            x
-        } else if x > 0. {
-            crate::math::log10(x)
-        } else {
-            f64::NEG_INFINITY
-        }
+        scaled(x, self.x)
+    }
+}
+
+fn scaled(value: f64, log: bool) -> f64 {
+    if !log {
+        value
+    } else if value > 0. {
+        crate::math::log10(value)
+    } else {
+        f64::NEG_INFINITY
     }
 }
 

@@ -157,6 +157,21 @@ export class Navigation {
     return this.desired && [...this.desired];
   }
 
+  /** Hit testing uses the same CSS rectangle as gestures. */
+  geometry() {
+    const box = this.clientPlot();
+    const bounds = this.ranges ?? this.automatic;
+    if (!bounds || !box || this.drag || box.width <= 0 || box.height <= 0)
+      return null;
+    return {
+      left: box.x,
+      top: box.y,
+      width: box.width,
+      height: box.height,
+      bounds,
+    };
+  }
+
   /** Read the borrowed wasm data now. A late reply gets the current transform. */
   paint(data: DataView, effective: Bounds, requested?: Bounds | null) {
     if (this.events.signal.aborted || !valid(effective)) return;

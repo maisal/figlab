@@ -267,3 +267,7 @@ canvas {
   background: #006957;
   color: white;
 }
+
+.chart .page {
+  position: relative;
+}

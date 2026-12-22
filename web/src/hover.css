@@ -1,0 +1,54 @@
+.plot-hover {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.plot-highlight {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid white;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #142b2980;
+}
+.plot-tip,
+.plot-cursor {
+  position: absolute;
+  max-width: calc(100% - 4px);
+  background: #fffffffa;
+  border: 1px solid #bad0c8;
+  border-radius: 6px;
+  padding: 6px 9px;
+  overflow-wrap: anywhere;
+}
+.plot-tip {
+  width: max-content;
+  max-width: min(24rem, calc(100% - 4px));
+  max-height: calc(100% - 4px);
+  overflow: auto;
+  box-shadow: 0 3px 12px #142b2926;
+}
+.plot-tip.pinned {
+  background: #f0faf6;
+  border-color: #006957;
+}
+.plot-value {
+  border-left: 3px solid;
+  padding-left: 8px;
+}
+.plot-value + .plot-value {
+  margin-top: 6px;
+}
+.plot-value small {
+  color: #48605b;
+  font-size: 0.75rem;
+}
+.plot-cursor {
+  color: #385650;
+  padding: 3px 6px;
+}

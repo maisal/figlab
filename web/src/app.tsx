@@ -2,6 +2,7 @@ import { maxFileSize } from "./messages";
 import { useSignal } from "@preact/signals";
 import { useCallback, useEffect, useRef, useLayoutEffect } from "preact/hooks";
 import { Navigation, type Bounds } from "./navigation";
+import { Hover } from "./hover";
 import { Legend } from "./legend";
 import { frames } from "./frames";
 import { Painter } from "./canvas";
@@ -36,6 +37,8 @@ export function App({
   const canvas = useRef<HTMLCanvasElement>(null);
   const navigation = useRef<Navigation | null>(null);
   const redraw = useRef<(() => void) | null>(null);
+  const hoverFrame = useSignal(0);
+  const unified = useSignal(false);
   const hidden = useSignal<string[]>([]);
   const logX = useSignal(false);
   const logY = useSignal(false);
@@ -85,6 +88,17 @@ export function App({
     [plot, busy, hidden, error, logX, logY],
   );
 
+  const geometry = useCallback(() => {
+    const box = navigation.current?.geometry();
+    return box ? { ...box, logX: xScale, logY: yScale } : null;
+  }, [xScale, yScale]);
+  const onMode = useCallback(
+    (next: boolean) => {
+      unified.value = next;
+    },
+    [unified],
+  );
+
   function resetPlot() {
     hidden.value = [];
     logX.value = false;
@@ -100,6 +114,7 @@ export function App({
       (frame, paint) => session.draw(frame.width, paint, frame),
       (data, effective, requested) => {
         nav.paint(data, effective, requested);
+        hoverFrame.value++;
       },
       (reason) => {
         error.value = statusMessage(reason);
@@ -135,7 +150,7 @@ export function App({
       queue.dispose();
       nav.dispose();
     };
-  }, [plot, xScale, yScale, error, hidden, logX, logY, toggle]);
+  }, [plot, xScale, yScale, error, hidden, logX, logY, toggle, hoverFrame]);
 
   async function openFile(
     file: File | undefined,
@@ -370,6 +385,21 @@ export function App({
                       plot.graph.axes.bottom.label
                     }
                   />
+                  {hoverFrame.value > 0 &&
+                    canvas.current &&
+                    bridge.current &&
+                    !importing.value && (
+                      <Hover
+                        key={hoverFrame.value}
+                        canvas={canvas.current}
+                        plot={plot}
+                        hidden={hidden.value}
+                        unified={unified.value}
+                        onMode={onMode}
+                        geometry={geometry}
+                        query={bridge.current.hover}
+                      />
+                    )}
                 </div>
                 <Legend
                   traces={plot.graph.traces}
@@ -405,6 +435,17 @@ export function App({
                       Log {axis.toUpperCase()}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    class="secondary"
+                    aria-pressed={unified.value}
+                    title="Show all visible series at the nearest X (H)"
+                    onClick={() => {
+                      onMode(!unified.value);
+                    }}
+                  >
+                    Unified hover
+                  </button>
                   <span>
                     Drag or scroll to zoom · Space + drag to pan · L over an
                     axis for log

@@ -1,3 +1,4 @@
+import type { Hit, HoverQuery } from "./hover";
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import type { Bounds } from "./navigation";
 import type { Graph } from "./graph";
@@ -5,6 +6,7 @@ import type { Selection } from "./selection";
 import type {
   Overrides,
   ImportSample,
+  HoverPaths,
   Applied,
   Request,
   Target,
@@ -40,6 +42,8 @@ export interface PlotBridge {
   inspect(file: File, overrides: Overrides): Promise<Sample>;
   /** Plot different columns from the same in-memory table. */
   select(selection: Selection): Promise<Plot>;
+  /** Find original samples in the current plot, even between decimated points. */
+  hover: (paths: HoverPaths, options: HoverQuery) => Promise<Hit[]>;
   /** Read a small window in source column order. */
   cells(range: TableRange): Promise<TableCells>;
   /** Supply the plot width in device pixels. Read the view only during paint. */
@@ -110,7 +114,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     const cancel = () => {
       worker.postMessage({ kind: "cancel", id: message.id });
     };
-    return new Promise<Plot | Lines | Cells | ImportSample>(
+    return new Promise<Plot | Lines | Cells | ImportSample | { hits: Hit[] }>(
       (resolve, reject) => {
         options?.signal.throwIfAborted();
         options?.signal.addEventListener("abort", cancel, { once: true });
@@ -159,6 +163,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             }
           } else if (data.kind === "failed") reject(new Error(data.error));
           else if (
+            data.kind === "hover" ||
             data.kind === "points" ||
             data.kind === "cells" ||
             data.kind === "inspected"
@@ -244,6 +249,18 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     },
     select(selection) {
       return update({ kind: "select", id: ++counter, selection });
+    },
+    hover(paths, options) {
+      return schedule(async () => {
+        const data = await request({
+          kind: "hover",
+          id: ++counter,
+          paths,
+          options,
+        });
+        if (!("hits" in data)) throw new Error("Missing point query result");
+        return data.hits;
+      });
     },
     cells(range) {
       return schedule(async () => {

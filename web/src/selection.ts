@@ -10,6 +10,8 @@ export type Column = {
   count: number;
   missing: number;
   hasFinite?: boolean;
+  /** First finite timestamp, in whole seconds since 1970. */
+  origin?: number;
 };
 
 export type Selection = { x: string; y: string[]; elapsed?: boolean };

@@ -310,6 +310,21 @@ if (!isMainThread) {
     assert.deepEqual(effective, bounds);
     await assert.rejects(bridge.draw(640, capture, { ...view, bounds:[2,1,0,1] }), /invalid x range/);
     assert.equal(await bridge.svg(), overlay);
+    // Choose a point skipped by first/min/max/last selection. Query the
+    // original column, preserving row indices and visible trace order.
+    await bridge.draw(1,paint);
+    const query = { bounds:[0,3,0,15],width:300,height:150,x:100,y:40,logX:false,logY:false,unified:false };
+    const pairs = [["root.t","root.col2"],["root.t","root.signal"]];
+    const exactHit = await bridge.hover(pairs,query);
+    assert.equal(exactHit.length,1);
+    assert.equal(exactHit[0].index,1);
+    assert.equal(exactHit[0].series,1);
+    assert.equal(exactHit[0].y,11);
+    assert.deepEqual(await bridge.hover(pairs.slice(0,1),query),[]);
+    const hits = await bridge.hover(pairs,{...query,unified:true});
+    assert.deepEqual(hits.map(p=>[p.index,p.x,p.y]),[[1,1,3],[1,1,11]]);
+    await assert.rejects(bridge.hover(pairs,{...query,width:0}),/E5007/);
+    assert.equal(await bridge.svg(),overlay);
     const changed = await bridge.select({x:"signal",y:["col2"]});
     assert.equal(changed.graph.axes.bottom.label, "signal");
     assert.doesNotMatch(await bridge.svg(), /#1f77b4/);
@@ -332,6 +347,7 @@ if (!isMainThread) {
     assert.match(calendar, /00:00:00/);
     const elapsed = await bridge.select({ ...dated.selection, elapsed: true });
     assert.equal(elapsed.graph.axes.xTimeOrigin, undefined);
+    assert.equal(elapsed.columns[0].origin, Date.UTC(2026, 2, 1) / 1000);
     assert.match(await bridge.svg(), /elapsed s/);
     await bridge.select(dated.selection);
     assert.equal(await bridge.svg(), calendar);
@@ -354,6 +370,10 @@ if (!isMainThread) {
       "time,signal\n1969-12-31 23:59:59,1\n1970-01-01T00:00:00,2\n"
     ], "midnight.csv"));
     assert.equal(await bridge.svg(), (await fixture("figures/m3/midnight.svg")).toString());
+    const original = await bridge.hover([["root.time","root.signal"]],{
+      ...query,bounds:[0,1,0,3],x:0,y:100
+    });
+    assert.deepEqual(original.map(p=>[p.x,p.y,p.index]),[[-1,1,0]]);
     const exact = new File(["step,signal,mode\n0,-0,a\n1,1.2345678901234567,b\n2,inf,c\n3,-inf,\n"], "exact.csv");
     await bridge.open(exact);
     assert.deepEqual(await bridge.cells({row:0, rows:4, column:1, columns:2}), [

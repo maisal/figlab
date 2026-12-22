@@ -1016,6 +1016,9 @@ point 238
 - **Pinning**: clicking pins the tooltip in place (several can be pinned). `Esc` clears them. Pinned tooltips are part of the view state and are not part of the figure. In v1, a pinned tooltip can be converted into an annotation (a tag, 8.5) to keep it in the figure.
 - **Copy**: pressing ⌘C while a tooltip is shown copies the values as tab-separated text.
 - Hidden series (12.3.3) are excluded.
+- In Quick Plot, search the visible part of the original ascending X array. Use CSS pixels for distances. The closest point must be within 8 pixels. Unified mode needs a visible sample within 8 horizontal pixels. Then find the nearest visible X in each series. Skip missing samples and nonpositive values on log axes.
+- Number samples from zero. For date-time columns, keep the original timestamp when copying a point. In elapsed mode, show seconds and the original timestamp together. Changing the plot or its view clears pinned points. Invalid hover geometry gives E5007.
+- For a single series, stop the search at the trigger radius. A unified search across several series can prove an entire trace lies outside the view. Reuse that result for the same bounds, scales and time origin until the next screen request.
 
 #### 12.3.3 Showing and hiding series
 
