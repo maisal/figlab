@@ -7,13 +7,15 @@ use expressions::{literal_number, ungroup};
 impl Checker {
     pub(super) fn block(&mut self, file: &Parsed<'_>, statements_in_block: &[Statement<'_>]) {
         for statement in statements_in_block {
+            self.capture(statement.start.line);
             if let StatementKind::For {
                 variable,
                 iterable,
                 body,
+                end_line,
             } = &statement.kind
             {
-                self.for_body(file, *variable, *iterable, body);
+                self.for_body(file, *variable, *iterable, body, *end_line);
                 continue;
             }
             let before = self.errors.len();
@@ -214,6 +216,7 @@ impl Checker {
         variable: Token<'_>,
         iterable: ExprId,
         body: &[Statement<'_>],
+        end_line: usize,
     ) {
         let name = variable.text;
         let header = self.errors.len();
@@ -312,6 +315,9 @@ impl Checker {
             self.locals.insert(name.into(), binding);
             let before = self.errors.len();
             self.block(file, body);
+            // A trailing incomplete statement has no node. Its cursor still
+            // needs this iteration's names before the loop scope is restored.
+            self.capture(end_line - 1);
             let mut body_errors = self.errors.split_off(before);
             body_errors.retain(|e| seen.insert((e.at, e.code, e.message.clone())));
             self.errors.extend(body_errors);

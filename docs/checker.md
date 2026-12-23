@@ -54,8 +54,10 @@ Pass `Some(&project)` to resolve names against a snapshot. Build a
 `semantic::Project` from a core store index with `Project::from(&index)`.
 Use `set_functions` with the checked help catalog. Source and graph maps are
 optional. An omitted map defers unknown names. An empty map means no names
-are registered. The language worker supplies names, types, dimensions,
-coordinate flags and function signatures. It never receives sample buffers.
+are registered. The [language worker](development.md#23-language-service-in-m4)
+supplies names, types, dimensions, coordinate flags and function signatures.
+It also accepts source names and the trace names of each graph.
+It never receives sample buffers.
 
 Successful declarations update a local copy in script order. A load with
 explicit names can declare arrays without reading a file. When the file

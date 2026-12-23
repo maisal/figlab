@@ -127,10 +127,11 @@ impl Checker {
                 }
             }
             "source" => {
-                if let Some(sources) = &mut self.project.sources
-                    && let Some(name) = word(file, first)
-                {
-                    sources.insert(name.into());
+                if let Some(name) = word(file, first) {
+                    self.project
+                        .sources
+                        .get_or_insert_with(BTreeSet::new)
+                        .insert(name.into());
                 }
             }
             "load" => self.load(file, first, options, replace),
@@ -255,10 +256,12 @@ impl Checker {
                             .as_ref()
                             .is_some_and(|graphs| !graphs.contains_key(key))
                 } else {
-                    self.project
-                        .sources
-                        .as_ref()
-                        .is_some_and(|s| !s.contains(key))
+                    self.known_sources
+                        && self
+                            .project
+                            .sources
+                            .as_ref()
+                            .is_some_and(|s| !s.contains(key))
                 };
                 if missing {
                     self.error("E3001", at);

@@ -1,5 +1,7 @@
 //! Language worker entry point. This module has no array store or interpreter.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use figlab_lang::{
     checker::semantic::{Dimensions, Element, Entry, Project, Signature},
     parser::FileKind,
@@ -36,6 +38,14 @@ struct Diagnostic {
 struct Analysis<'a> {
     tokens: Vec<Token<'a>>,
     diagnostics: Vec<Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    registries: Option<Registries>,
+}
+
+#[derive(Serialize)]
+struct Registries {
+    sources: BTreeSet<String>,
+    graphs: BTreeMap<String, BTreeSet<String>>,
 }
 
 // The worker owns a versioned NameIndex. Ignore display metadata such as help.
@@ -43,6 +53,8 @@ struct Analysis<'a> {
 struct Index {
     folder: String,
     entries: Vec<Item>,
+    sources: Option<BTreeSet<String>>,
+    graphs: Option<BTreeMap<String, BTreeSet<String>>>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +94,8 @@ impl From<Index> for Project {
     fn from(index: Index) -> Self {
         let mut project = Self {
             current: index.folder,
+            sources: index.sources,
+            graphs: index.graphs,
             ..Self::default()
         };
         for item in index.entries {
@@ -120,7 +134,12 @@ impl From<Index> for Project {
 
 /// Return lexical spans and checker diagnostics at physical source positions.
 #[wasm_bindgen]
-pub fn analyze(source: &str, functions: bool, index: Option<String>) -> Result<String, JsError> {
+pub fn analyze(
+    source: &str,
+    functions: bool,
+    index: Option<String>,
+    cursor_line: Option<usize>,
+) -> Result<String, JsError> {
     let kind = if functions {
         FileKind::Function
     } else {
@@ -131,7 +150,11 @@ pub fn analyze(source: &str, functions: bool, index: Option<String>) -> Result<S
         .map(serde_json::from_str::<Index>)
         .transpose()?
         .map(Project::from);
-    let (spans, errors) = service::analyze_with_project(kind, source, project.as_ref());
+    let service::Analysis {
+        spans,
+        errors,
+        registries,
+    } = service::analyze_at(kind, source, project.as_ref(), cursor_line);
     let tokens = spans
         .into_iter()
         .map(|span| Token {
@@ -155,5 +178,9 @@ pub fn analyze(source: &str, functions: bool, index: Option<String>) -> Result<S
     Ok(serde_json::to_string(&Analysis {
         tokens,
         diagnostics,
+        registries: registries.map(|names| Registries {
+            graphs: names.graphs,
+            sources: names.sources,
+        }),
     })?)
 }

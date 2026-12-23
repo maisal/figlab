@@ -29,9 +29,14 @@ export async function checkLanguage(t, dist, host) {
       });
     }
     postMessage(data) {
-      if (data.kind === "index") {
+      if (data.kind === "index" && data.index) {
         for (const entry of data.index.entries)
           assert.ok(!("samples" in entry));
+        for (const names of [
+          data.index.sources ?? [],
+          ...Object.values(data.index.graphs ?? {}),
+        ])
+          assert.ok(!("samples" in names));
       }
       if (data.kind === "inspect") this.last = data;
       this.thread.postMessage({
@@ -115,7 +120,7 @@ export async function checkLanguage(t, dist, host) {
   };
   assert.equal(language.replaceIndex(1, index), true);
   const query = (source, kind = "figc") => {
-    const lines = source.split("\n");
+    const lines = source.replace(/^\uFEFF/, "").split("\n");
     return {
       kind,
       source,
@@ -131,7 +136,11 @@ export async function checkLanguage(t, dist, host) {
     new AbortController().signal,
   );
   await started.promise;
+  const interrupted = assert.rejects(language.inspect(query("plot g m")), {
+    name: "AbortError",
+  });
   assert.deepEqual(await labels("plot g "), ["x", "y", "scans"]);
+  await interrupted;
   release.resolve();
   assert.equal((await fit).npts, 4);
   assert.deepEqual(await labels("pl"), ["plot"]);
@@ -144,9 +153,27 @@ export async function checkLanguage(t, dist, host) {
     "both",
   ]);
   assert.deepEqual(await labels("axis g bottom time=ca"), ["calendar"]);
+  assert.deepEqual(await labels("axis g bottom scale=log time="), ["elapsed"]);
+  assert.deepEqual(await labels("axis g bottom time=calendar scale="), ["linear"]);
+  assert.deepEqual(await labels("axis g left time="), []);
+  assert.deepEqual(await labels("axis g both xscale=linear "), [
+    "yscale", "xlimits", "ylimits", "hidden",
+  ]);
+  const left = await labels("axis g left ");
+  assert.ok(left.includes("scale") && !left.includes("xscale") && !left.includes("time"));
+  assert.ok((await labels("axis g bottom ")).includes("time"));
   assert.deepEqual(await labels("plot g y style=bars barmode=hi"), [
     "histogram",
   ]);
+  assert.deepEqual(await labels("plot g y style=bars barmode="), [
+    "count", "histogram",
+  ]);
+  assert.deepEqual(await labels("plot g y vs x style=bars barmode="), [
+    "group", "stack",
+  ]);
+  assert.ok(!(await labels("plot g y vs x style=bars ")).includes("bins"));
+  assert.ok(!(await labels("style g signal[1] ")).includes("overlay"));
+  assert.ok((await labels("style g signal ")).includes("overlay"));
   assert.deepEqual(await labels("plot g y style=ma"), ["markers"]);
   assert.deepEqual(await labels("graph g height=5m"), ["mm"]);
   assert.deepEqual(await labels("plot g y vs root.scans.run."), ["signal"]);
@@ -164,6 +191,9 @@ export async function checkLanguage(t, dist, host) {
   );
   const options = await labels("plot g y style=markers\r\n    ");
   assert.ok(options.includes("color") && !options.includes("style"));
+  assert.ok(!options.includes("barmode") && !options.includes("bins"));
+  assert.ok((await labels("plot g y style=bars barmode=histogram ")).includes("bins"));
+  assert.ok(!(await labels("plot g y style=bars barmode=count ")).includes("bins"));
   assert.ok((await labels("array a = ")).includes("ordinary"));
   const body = await labels("fn f(n) = ", "figf");
   assert.ok(body.includes("n") && !body.includes("matrix"));
@@ -188,6 +218,14 @@ export async function checkLanguage(t, dist, host) {
   });
   assert.equal(replacement.completion.from, 16);
   assert.equal(replacement.completion.to, 20);
+  const key = await language.inspect({
+    kind: "figc",
+    source: "plot g y style=line size=1mm",
+    cursor: { line: 1, column: 11 },
+  });
+  assert.deepEqual(key.completion.items.map((i) => i.label), ["style"]);
+  assert.equal(key.completion.from, 10);
+  assert.equal(key.completion.to, 15);
   assert.equal(
     (await hover("fit y model=line init=(a=1)", 24)).kind,
     "parameter",
@@ -346,6 +384,134 @@ export async function checkLanguage(t, dist, host) {
     /dimensions/,
   );
   assert.deepEqual(await labels("plot g "), ["newdata"]);
+
+  // A rejected update leaves both the current index and its request intact.
+  const valid = labels("plot g ");
+  for (const bad of [
+    { graphs: new Float64Array(2) },
+    { graphs: { g: [new Float64Array(2)] } },
+    { sources: new Array(1) },
+    { entries: [{ ...vector("root.bad"), shape: new Array(1) }] },
+  ])
+    assert.throws(() => language.replaceIndex(4, { ...index, ...bad }), TypeError);
+  assert.deepEqual(await valid, ["newdata"]);
+
+  const { sources, graphs, cases } = JSON.parse(
+    await readFile(new URL("registries.json", fixture)),
+  );
+  sources.samples = new Float64Array(2);
+  graphs.g.samples = new Float64Array(2);
+  assert.equal(language.replaceIndex(4, { ...index, sources, graphs }), true);
+  sources.length = 0;
+  graphs.g.length = 0;
+  for (const { kind, source, errors } of cases) {
+    const checked = await language.inspect({ kind, source });
+    assert.deepEqual(
+      checked.diagnostics.map((d) => [d.code, d.line, d.column, d.message]),
+      errors,
+      source,
+    );
+  }
+  assert.deepEqual(await labels("plot "), ["g", "x"]);
+  assert.deepEqual(await labels("style g "), ["signal", "more"]);
+  assert.deepEqual(await labels("unplot x "), ["matrix"]);
+  assert.deepEqual(await labels("style constructor "), []);
+  assert.deepEqual(await hover("plot x y", 6), { label: "x", kind: "graph" });
+  assert.equal(await hover("plot y x", 6), undefined);
+  assert.equal(await hover("graph x", 7), undefined);
+  assert.equal(await hover("source x", 8), undefined);
+  assert.deepEqual(await hover("style x matrix", 9), { label: "matrix", kind: "trace" });
+  assert.equal(await hover("style g matrix", 9), undefined);
+  // Use the same statement order as the checker, including a command
+  // that failed to parse and a valid command after the cursor.
+  const inspectLast = (source) => {
+    const document = query(source);
+    document.cursor.column--;
+    return language.inspect(document);
+  };
+  const removed = await inspectLast("unplot g signal\nstyle g signal");
+  assert.deepEqual(removed.diagnostics.map((d) => d.code), ["E3001"]);
+  assert.equal(removed.hover, undefined);
+  assert.deepEqual(await labels("unplot g signal\nstyle g "), ["more"]);
+  assert.deepEqual(await labels("unplot g signal[\nstyle g s"), ["signal"]);
+  assert.deepEqual(await labels("graph g replace=true\nstyle g "), []);
+  assert.deepEqual(await labels("graph g\nstyle g s"), ["signal"]);
+  const localGraph = "graph localGraph\nplot localGraph y\n";
+  assert.deepEqual(await labels(localGraph + "plot loc"), ["localGraph"]);
+  assert.deepEqual(await labels(localGraph + "style localGraph "), ["y"]);
+  const created = await inspectLast(localGraph + "style localGraph y");
+  assert.deepEqual(created.diagnostics, []);
+  assert.deepEqual(created.hover, { label: "y", kind: "trace" });
+  assert.deepEqual(
+    await labels('plot g absent as="newTrace"\nstyle g n'),
+    [],
+  );
+  assert.deepEqual(
+    await labels('plot g y as="newTrace"\nstyle g n'),
+    ["newTrace"],
+  );
+  const middle = await language.inspect({
+    kind: "figc",
+    source: "source local\nunplot g\n    signal\ngraph g replace=true",
+    cursor: { line: 3, column: 6 },
+  });
+  assert.deepEqual(middle.hover, { label: "signal", kind: "trace" });
+  const localSource = 'source local\nload "a.csv" from=';
+  assert.deepEqual(await labels(localSource + "loc"), ["local"]);
+  const unfinished = 'for i in 1..2 do\n    source local\n    load "a" from=l';
+  const editing = await language.inspect(query(unfinished));
+  assert.deepEqual(editing.completion.items.map((item) => item.label), ["local"]);
+  assert.deepEqual(editing.diagnostics.map((d) => d.code), ["E1010"]);
+  assert.deepEqual((await inspectLast(unfinished + "ocal")).hover, {
+    label: "local", kind: "source",
+  });
+  // Even the last incomplete statement belongs to the body. Empty and
+  // invalid loops discard its declarations once the cursor passes end.
+  for (const iterable of ["folders(root.scans.run)", "3..2", "folders(absent)"]) {
+    const header = "for d in " + iterable + " do\n    source local\n";
+    for (const prefix of ["", "l"]) {
+      const input = header + '    load "a" from=' + prefix;
+      const result = await language.inspect({ ...query(input), source: input + "\nend" });
+      assert.deepEqual(
+        result.completion.items.map((item) => item.label),
+        prefix ? ["local"] : ["local", "raw"],
+        iterable,
+      );
+    }
+    assert.deepEqual(
+      await labels(header + '    load "a" from=\nend\nload "b" from='),
+      ["raw"],
+    );
+  }
+  assert.deepEqual((await inspectLast(localSource + "local")).hover, {
+    label: "local", kind: "source",
+  });
+  assert.deepEqual(await labels('load "a.csv" from='), ["raw"]);
+  assert.deepEqual(await labels("style g s"), ["signal"]);
+  const partial = await language.inspect(query('\uFEFFload "🚀.csv" from=ra'));
+  assert.deepEqual(partial.completion, {
+    from: 19, to: 21, items: [{ label: "raw", kind: "source" }],
+  });
+  assert.deepEqual(await hover('\uFEFFload "🚀.csv" from=raw', 19), {
+    label: "raw", kind: "source",
+  });
+  const known = query('load "🚀.csv" from=raw\nstyle g signal color=red');
+  assert.deepEqual((await language.inspect(known)).diagnostics, []);
+  assert.equal(language.replaceIndex(5, { ...index, sources: [], graphs: {} }), true);
+  assert.deepEqual(
+    (await language.inspect(known)).diagnostics.map((d) => [d.code, d.line]),
+    [["E3001", 1], ["E3001", 2]],
+  );
+  assert.deepEqual(await labels("plot "), []);
+  const obsolete = language.inspect(known);
+  assert.equal(language.replaceIndex(6, undefined), true);
+  await assert.rejects(obsolete, { name: "AbortError" });
+  assert.equal(language.replaceIndex(5, index), false);
+  assert.deepEqual((await language.inspect(known)).diagnostics, []);
+  assert.deepEqual(await labels("plot g "), []);
+  assert.deepEqual(await labels("pl"), ["plot"]);
+  assert.deepEqual(await labels(localSource), ["local"]);
+  assert.deepEqual(await labels(localGraph + "style localGraph "), ["y"]);
   const pending = language.inspect(query("let "));
   language.dispose();
   await assert.rejects(pending, /closed/);

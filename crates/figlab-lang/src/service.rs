@@ -7,7 +7,7 @@ use crate::{
     },
     functions,
     lexer::{Position, TokenKind, lex_with_comments},
-    parser::{COMMANDS, FileKind, Parsed, parse_lines},
+    parser::{COMMANDS, FileKind, Parsed, parse_lines_at},
 };
 
 /// A physical span. The start and exclusive end count Unicode code points.
@@ -36,6 +36,27 @@ pub fn analyze_with_project<'a>(
     source: &'a str,
     project: Option<&Project>,
 ) -> (Vec<Span<'a>>, Vec<CommandError>) {
+    let analysis = analyze_at(kind, source, project, None);
+    (analysis.spans, analysis.errors)
+}
+
+/// Analysis of the whole file plus names at one cursor position.
+pub struct Analysis<'a> {
+    /// Physical spans for highlighting.
+    pub spans: Vec<Span<'a>>,
+    /// Parser and checker diagnostics.
+    pub errors: Vec<CommandError>,
+    /// Source, graph and trace names before the active command.
+    pub registries: Option<semantic::Registries>,
+}
+
+/// Use a one-based physical cursor line to request the active command's names.
+pub fn analyze_at<'a>(
+    kind: FileKind,
+    source: &'a str,
+    project: Option<&Project>,
+    cursor_line: Option<usize>,
+) -> Analysis<'a> {
     let mut spans = Vec::new();
     let mut lines = lex_with_comments(source.as_bytes(), |start, text| {
         spans.push(Span {
@@ -86,8 +107,23 @@ pub fn analyze_with_project<'a>(
         }
     }
     spans.sort_by_key(|span| span.start);
-    let parsed = parse_lines(kind, &mut lines);
-    (spans, diagnostics(kind, &parsed, project))
+    let (parsed, unfinished) = parse_lines_at(kind, &mut lines, cursor_line);
+    let (errors, registries) = match (kind, cursor_line) {
+        (FileKind::Command, Some(line)) => {
+            // A continuation line belongs to the statement that started it.
+            let statement = spans
+                .iter()
+                .find(|span| span.start.line == line && span.statement != 0)
+                .map_or(line, |span| span.statement);
+            semantic::check_at(&parsed, project, Some(statement), unfinished.as_ref())
+        }
+        _ => (diagnostics(kind, &parsed, project), None),
+    };
+    Analysis {
+        spans,
+        errors,
+        registries,
+    }
 }
 
 /// Check a parsed command or function file without lexing it again.

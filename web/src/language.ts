@@ -157,6 +157,17 @@ function nextArgument(before: Token[], command: Topic) {
 
 function values(field: Field, index: NameIndex, before: Token[]): Suggestion[] {
   const types = [field.type].flat();
+  if (field.type === "source") return items(index.sources ?? [], "source");
+  if (field.type === "graph")
+    return items(Object.keys(index.graphs ?? {}), "graph");
+  if (field.type === "trace") {
+    const graph = before[1]?.text;
+    const traces =
+      index.graphs && graph && Object.hasOwn(index.graphs, graph)
+        ? index.graphs[graph]
+        : undefined;
+    return items(traces ?? [], "trace");
+  }
   if (types.includes("topic")) return topicsFor(index, "topic");
   if (types.includes("model")) return topicsFor(index, "model");
   if (types.includes("color")) return items(Object.keys(colors), "color");
@@ -241,12 +252,72 @@ function needsOperand(token: Token | undefined) {
   );
 }
 
+function optionState(line: Token[]) {
+  const used = new Map<string, string | undefined>();
+  let vs = false;
+  for (const [i, token] of line.entries()) {
+    if (token.role === "option") used.set(token.text, line[i + 2]?.text);
+    else if (used.size === 0 && i >= 3 && token.text === "vs") vs = true;
+  }
+  return { used, vs };
+}
+
+// Apply the same combinations as checker/replay.rs. Include options on
+// either side of the cursor when replacing a value in an existing command.
+function optionValues(
+  field: Field,
+  index: NameIndex,
+  before: Token[],
+  line: Token[],
+) {
+  const choices = values(field, index, before);
+  if (!field.values) return choices;
+  const { used, vs } = optionState(line);
+  if (line[0]?.text === "plot") {
+    if (field.name === "style" && (used.has("barmode") || used.has("bins")))
+      return choices.filter((item) => item.label === "bars");
+    if (field.name === "barmode") {
+      if (used.has("style") && used.get("style") !== "bars") return [];
+      return choices.filter(
+        ({ label }) =>
+          vs === (label === "group" || label === "stack") &&
+          (!used.has("bins") || label === "histogram"),
+      );
+    }
+  }
+  if (line[0]?.text === "axis") {
+    if (field.name === "time") {
+      if (line[2]?.text !== "bottom") return [];
+      if (used.get("scale") === "log")
+        return choices.filter((item) => item.label !== "calendar");
+    }
+    if (field.name === "scale" && used.get("time") === "calendar")
+      return choices.filter((item) => item.label !== "log");
+  }
+  return choices;
+}
+
 function unusedOptions(command: Topic, line: Token[]) {
+  const { used, vs } = optionState(line);
   return (command.options ?? [])
-    .filter(
-      (field) =>
-        !line.some((t) => t.role === "option" && t.text === field.name),
-    )
+    .filter(({ name }) => {
+      if (used.has(name)) return false;
+      if (command.name === "axis") {
+        const position = line[2]?.text;
+        if (name === "time") return position === "bottom";
+        const view = ["xscale", "yscale", "xlimits", "ylimits", "hidden"];
+        return view.includes(name) === (position === "both");
+      }
+      if (command.name === "plot" && (name === "barmode" || name === "bins")) {
+        if (used.has("style") && used.get("style") !== "bars") return false;
+        if (name === "bins" && vs) return false;
+        if (name === "bins" && used.has("barmode"))
+          return used.get("barmode") === "histogram";
+      }
+      if (command.name === "style" && name === "overlay")
+        return line[3]?.text !== "[";
+      return true;
+    })
     .map((field) => ({ label: field.name, kind: "option", field }));
 }
 
@@ -303,7 +374,7 @@ function candidates(
       !value.length ||
       (field.type === "length" && value.length === 1 && last?.role === "number")
     )
-      return values(field, index, before);
+      return optionValues(field, index, before, line);
     if (parameter)
       return parameters(line, index).filter((p) => !used.has(p.label));
     if (depth > 0 || needsOperand(last))
@@ -348,6 +419,18 @@ function help(
       : (option?.field ?? nextArgument(before, command));
     if (field && (field.type === "topic" || field.type === "model"))
       return topicsFor(index, field.type).find((t) => t.label === token.text);
+    // Graph and source declarations cannot refer to an array of the same name.
+    if (
+      field?.type === "name" &&
+      (command.name === "graph" || command.name === "source")
+    )
+      return;
+    if (
+      field?.type === "graph" ||
+      field?.type === "trace" ||
+      field?.type === "source"
+    )
+      return values(field, index, before).find((t) => t.label === token.text);
     if (
       field &&
       (field.type === "color" || field.values?.includes(token.text))
@@ -439,7 +522,16 @@ export function inspect(
       before.pop();
     }
   }
-  const options = candidates(before, current, prior, index, kind === "figf");
+  // Keep later options in scope, but let the user replace the current key.
+  const lineForCompletion =
+    word?.role === "option" ? current.filter((t) => t !== word) : current;
+  const options = candidates(
+    before,
+    lineForCompletion,
+    prior,
+    index,
+    kind === "figf",
+  );
   return {
     ...analysis,
     hover,

@@ -53,6 +53,8 @@ impl<'a> Parser<'_, 'a> {
                     variable,
                     iterable,
                     body: Vec::new(),
+                    // parse_lines fills in the body and its closing line together.
+                    end_line: self.end.line,
                 })
             }
             name if COMMANDS.contains(&name) => self.command(),

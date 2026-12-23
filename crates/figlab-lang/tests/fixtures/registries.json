@@ -1,0 +1,54 @@
+{
+  "sources": [
+    "raw"
+  ],
+  "graphs": {
+    "g": [
+      "signal",
+      "more"
+    ],
+    "x": [
+      "matrix"
+    ]
+  },
+  "cases": [
+    {
+      "kind": "figc",
+      "source": "\uFEFFload \"🚀.csv\" from=missing\r\nplot missing y\r\nstyle g wrong color=red\r\nlet a =",
+      "errors": [
+        ["E3001", 1, 19, "undefined name"],
+        ["E3001", 2, 6, "undefined name"],
+        ["E3001", 3, 9, "undefined name"],
+        ["E2001", 4, 8, "unexpected token"]
+      ]
+    },
+    {
+      "kind": "figc",
+      "source": "load \"🚀.csv\" from=raw\nstyle g signal color=red\nplot g y as=\"signal\"\nunplot g signal\nstyle g signal color=blue",
+      "errors": [
+        ["E3008", 3, 13, "name exists"],
+        ["E3001", 5, 9, "undefined name"]
+      ]
+    },
+    {
+      "kind": "figc",
+      "source": "axis g both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[\"signal\",\"other\"]",
+      "errors": [
+        ["E3001", 1, 84, "undefined trace 'other' in 'g'"]
+      ]
+    },
+    {
+      "kind": "figc",
+      "source": "source local\nload \"🚀.csv\" from=local\ngraph localGraph\nplot localGraph y\nstyle localGraph y color=blue",
+      "errors": []
+    },
+    {
+      "kind": "figf",
+      "source": "fn scale(x) = custom(x) + y",
+      "errors": [
+        ["E4010", 1, 15, "wrong function arguments"],
+        ["E3012", 1, 27, "'y' is outside the inputs and parameters of 'scale'"]
+      ]
+    }
+  ]
+}
