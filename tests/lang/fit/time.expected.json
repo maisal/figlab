@@ -1,0 +1,14 @@
+{
+  "doc": "Use elapsed time from the first valid timestamp, even when its Y is missing. Keep absolute times.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "log": ["// peak: line, npts=3, chisq=0, a=1 ± 0, b=2 ± 0", "3", "2", "4"],
+  "arrays": {
+    "root.scan.time": {"type": "datetime", "shape": [6], "coordinates": [null], "unit": "s", "values": ["nan", 1735775999, 1735776001, 1735776002, 1735776003, 1735776004]},
+    "root.scan.signal": {"type": "float64", "shape": [6], "coordinates": [null], "unit": "", "values": [0, "nan", 5, 7, 9, 11]},
+    "root.peak.curve": {"type": "float64", "shape": [6], "coordinates": [null], "unit": "", "values": ["nan", 1, 5, 7, 9, 11]},
+    "root.peak.resid": {"type": "float64", "shape": [6], "coordinates": [null], "unit": "", "values": ["nan", "nan", 0, 0, 0, "nan"]},
+    "root.peak.covar": {"type": "float64", "shape": [2, 2], "coordinates": [null, null], "unit": "", "values": [0, 0, 0, 0]}
+  }
+}

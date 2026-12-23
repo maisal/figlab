@@ -466,6 +466,7 @@
     {
       "code": "E5014",
       "name": "invalid_fit_input",
+      "at": "the fit command name",
       "message": "invalid fit input: {reason}",
       "doc": "Check the data, parameter count, weights, model at the starting values, iteration limit and memory budget.",
       "section": "spec.md 6.5"

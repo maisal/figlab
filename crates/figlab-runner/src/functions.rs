@@ -122,6 +122,7 @@ pub(super) struct Definition<'a> {
     pub file: usize,
     pub filename: &'a str,
     pub slots: BTreeMap<&'a str, usize>,
+    pub is_model: bool,
     pub body: ExprId,
 }
 
@@ -171,6 +172,7 @@ impl<'a> Functions<'a> {
                         file,
                         filename,
                         slots,
+                        is_model: inputs.len() == 1 && !parameters.is_empty(),
                         body: *body,
                     },
                 );

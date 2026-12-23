@@ -267,6 +267,24 @@ impl Store {
         Ok(())
     }
 
+    /// Publish a complete result folder. Validate the destination and its
+    /// conflict policy before replacing anything. All names below the new
+    /// folder are already valid and unique in the staging store.
+    pub fn publish_folder(
+        &mut self,
+        path: &str,
+        staged: Store,
+        policy: OnConflict,
+    ) -> Result<(), NameError> {
+        let destination = self.destination(path)?;
+        self.create_folder(&destination, policy)?;
+        for mut entry in staged.entries.into_values() {
+            entry.path = format!("{destination}{}", &entry.path["root".len()..]);
+            self.entries.insert(entry.path.to_ascii_lowercase(), entry);
+        }
+        Ok(())
+    }
+
     fn insert(&mut self, path: &str, value: Value, policy: OnConflict) -> Result<(), NameError> {
         let path = self.destination(path)?;
         let key = path.to_ascii_lowercase();

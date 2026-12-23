@@ -7,7 +7,13 @@ use super::*;
 // substituted for the entire range, list or enum in both checker modes.
 pub(super) fn wrong_form(command: &str, rule: &Rule, kind: &ExprKind<'_>) -> bool {
     match (command, rule.name) {
-        ("axis", "hidden") => !matches!(kind, ExprKind::List(_)),
+        ("fit", "init" | "bounds") => !matches!(kind, ExprKind::Record(_)),
+        ("fit", "range" | "points") => !matches!(kind, ExprKind::Range { .. }),
+        ("fit", "replace") => {
+            !matches!(kind, ExprKind::Literal(t) if matches!(t.text, "true" | "false"))
+        }
+        ("fit", "model" | "into") => !matches!(kind, ExprKind::Ref(_)),
+        ("fit", "fix") | ("axis", "hidden") => !matches!(kind, ExprKind::List(_)),
         ("axis", "xlimits" | "ylimits") => {
             !matches!(kind, ExprKind::Ref(_) | ExprKind::Range { .. })
         }

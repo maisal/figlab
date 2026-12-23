@@ -4,7 +4,8 @@ This is the recording contract and test plan for [#126](https://github.com/maisa
 It covers the actions in the M3 browser and the table edits planned for M4.
 [The command table](../spec/commands.json) and [language.md](language.md) define the language.
 The checker validates the [replay options](language.md#recording-quick-plot-commands).
-The current runner executes expressions and [a subset of the graph commands](spec.md#671-csv-to-svg-in-m2).
+The current runner executes expressions, [built-in fits](fit-models.md#running-a-fit-command)
+and [a subset of the graph commands](spec.md#671-csv-to-svg-in-m2).
 Graph execution, recording and end-to-end replay are tracked in #133, #134 and #135.
 
 ## How to test a recording

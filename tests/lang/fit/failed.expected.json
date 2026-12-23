@@ -1,0 +1,21 @@
+{
+  "doc": "Reject the new fit when an included sample has zero sigma. Keep the old result and summary.",
+  "mode": "run",
+  "errors": [{"code": "E5014", "line": 5, "column": 1}],
+  "outputs": [],
+  "log": ["// out: line, npts=4, chisq=0, a=1 ± 0, b=2 ± 0"],
+  "variables": {
+    "root.out.a": {"type": "number", "value": 1},
+    "root.out.b": {"type": "number", "value": 2},
+    "root.out.err.a": {"type": "number", "value": 0},
+    "root.out.err.b": {"type": "number", "value": 0},
+    "root.out.model_name": {"type": "string", "value": "line"},
+    "root.out.range_min": {"type": "number", "value": 0},
+    "root.out.range_max": {"type": "number", "value": 3},
+    "root.out.chisq": {"type": "number", "value": 0},
+    "root.out.chisq_red": {"type": "number", "value": 0},
+    "root.out.npts": {"type": "number", "value": 4},
+    "root.out.iterations": {"type": "number", "value": 0},
+    "root.out.converged": {"type": "number", "value": 1}
+  }
+}

@@ -63,7 +63,7 @@ impl Evaluated {
     }
 }
 
-fn failure(at: Position, error: impl Into<WriteError>) -> RunError {
+pub(super) fn failure(at: Position, error: impl Into<WriteError>) -> RunError {
     let Some(code) = error.into().code() else {
         return limit(at);
     };
@@ -74,7 +74,7 @@ fn mismatch(at: Position) -> RunError {
     failure(at, WriteError::TypeMismatch)
 }
 
-fn path(parts: &[Token<'_>]) -> String {
+pub(super) fn path(parts: &[Token<'_>]) -> String {
     parts
         .iter()
         .map(|part| part.text)
@@ -84,7 +84,7 @@ fn path(parts: &[Token<'_>]) -> String {
 
 // The store uses complete paths. Only a failed lookup needs a search for
 // the first missing component, which can be on a continuation line.
-fn missing(store: &Store, parts: &[Token<'_>], assignment: bool) -> RunError {
+pub(super) fn missing(store: &Store, parts: &[Token<'_>], assignment: bool) -> RunError {
     let mut prefix = String::new();
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -418,7 +418,7 @@ impl Frame<'_> {
     }
 }
 
-fn evaluate(
+pub(super) fn evaluate(
     store: &Store,
     functions: &Functions<'_>,
     file: &Parsed<'_>,

@@ -5,6 +5,7 @@
 
 mod builtin;
 mod eval;
+mod fitting;
 mod functions;
 mod imports;
 pub use functions::FunctionErrors;
@@ -180,7 +181,11 @@ impl Session {
             {
                 return Err(error.into());
             }
-            if matches!(statement.kind, StatementKind::Command { .. }) {
+            if let StatementKind::Command { name, .. } = &statement.kind
+                && name.text == "fit"
+            {
+                fitting::run(&mut self.store, &functions, &file, statement, host)?;
+            } else if matches!(statement.kind, StatementKind::Command { .. }) {
                 let action = prepare::prepare(&file, statement)?;
                 self.execute(host, action).await?;
             } else {

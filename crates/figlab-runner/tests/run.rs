@@ -1123,3 +1123,396 @@ fn reject_retained_note_capacity_before_commit() {
     assert!(session.store().resolve("x").is_err());
     assert_eq!(session.procedure_budget(), before);
 }
+
+fn fit_number(session: &Session, path: &str) -> f64 {
+    let figlab_core::store::Variable::Number(n) = session.store().variable(path).unwrap() else {
+        panic!("expected a numeric variable at {path}")
+    };
+    *n
+}
+
+#[test]
+fn fit_publishes_named_results_and_replaces_the_whole_folder() {
+    use figlab_core::{
+        shaped::Shape,
+        store::{OnConflict, Variable},
+    };
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let example = include_str!("../../../tests/lang/syntax/accept/m4-replay-fit.figc");
+    let mut fits = example.lines().filter(|s| s.starts_with("fit "));
+    run(
+        &mut session,
+        &mut host,
+        example.split("graph ").next().unwrap().as_bytes(),
+    )
+    .unwrap();
+    let first = fits.next().unwrap();
+    run(&mut session, &mut host, first.as_bytes()).unwrap();
+    for (key, value) in [
+        ("a", 2.),
+        ("b", 3.),
+        ("npts", 4.),
+        ("range_min", 0.),
+        ("range_max", 3.),
+        ("converged", 1.),
+        ("chisq", 0.),
+        ("chisq_red", 0.),
+        ("err.a", 0.),
+        ("err.b", 0.),
+    ] {
+        assert!(
+            (fit_number(&session, &format!("fit1.{key}")) - value).abs() < 1e-12,
+            "{key}"
+        );
+    }
+    assert_eq!(
+        session.store().variable("fit1.model_name").unwrap(),
+        &Variable::Text("line".into())
+    );
+    let covar = session.store().data("fit1.covar").unwrap();
+    assert_eq!(
+        covar.shape(),
+        Shape::Matrix {
+            rows: 2,
+            columns: 2
+        }
+    );
+    for labels in covar.labels() {
+        assert_eq!(labels.as_ref().unwrap().as_slice(), ["a", "b"]);
+    }
+    let curve = session.store().array("fit1.curve").unwrap();
+    assert!((curve.array.values()[4] - 14.).abs() < 1e-12);
+    let resid = session.store().array("fit1.resid").unwrap();
+    assert!(resid.array.values()[4].is_nan());
+    assert!(resid.array.values()[..4].iter().all(|v| v.abs() < 1e-12));
+    assert!(host.log[0].starts_with("// fit1: line"));
+    assert_eq!(
+        run(&mut session, &mut host, first.as_bytes())
+            .unwrap_err()
+            .code,
+        "E3008"
+    );
+    session
+        .store_mut()
+        .insert_variable("fit1.old", Variable::Number(42.), OnConflict::Reject)
+        .unwrap();
+    run(&mut session, &mut host, fits.next().unwrap().as_bytes()).unwrap();
+    assert!(session.store().variable("fit1.old").is_err());
+    assert_eq!(fit_number(&session, "fit1.range_min"), 1.);
+    assert!(session.store().array("fit1.resid").unwrap().array.values()[0].is_nan());
+    assert_eq!(host.log.len(), 2);
+}
+
+#[test]
+fn fit_rejects_bad_inputs_before_replacing_results() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2]
+array y = [2, 5, 8]
+array err = [0, 1, 1]
+array short = [1, 2]
+fit y vs x model=line into=out",
+    )
+    .unwrap();
+    for (options, expected) in [
+        ("sigma=err", "E5014"),
+        ("sigma=short", "E5003"),
+        ("range=8..9", "E5014"),
+        ("bounds=(b=1..1)", "E5012"),
+        ("fix=[b] bounds=(b=1..2) init=(b=3)", "E5013"),
+        ("init=(nonexistent=1)", "E4005"),
+        ("points=0..3", "E5001"),
+    ] {
+        let script = format!("fit y vs x model=line into=out replace=true {options}");
+        assert_eq!(
+            run(&mut session, &mut host, script.as_bytes())
+                .unwrap_err()
+                .code,
+            expected,
+            "{options}"
+        );
+        assert_eq!(fit_number(&session, "out.npts"), 3.);
+    }
+    assert_eq!(
+        run(
+            &mut session,
+            &mut host,
+            b"fit out.curve vs x model=line into=out replace=true"
+        )
+        .unwrap_err()
+        .code,
+        "E4005"
+    );
+    assert_eq!(
+        session.store().array("y").unwrap().array.values(),
+        [2., 5., 8.]
+    );
+    assert_eq!(host.log.len(), 1);
+}
+
+#[test]
+fn fit_uses_elapsed_time_and_keeps_the_original_timestamp_column() {
+    use figlab_core::{
+        data::{Array, Samples},
+        shaped::Shape,
+        store::OnConflict,
+    };
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let t = 1735775999.;
+    let times = vec![f64::NAN, t, t + 2., t + 3., t + 4., t + 5., t + 6.];
+    session
+        .store_mut()
+        .insert_array(
+            "time",
+            Array::new(Shape::Vector(7), Samples::DateTime(times)).unwrap(),
+            OnConflict::Reject,
+        )
+        .unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"array signal = [0, nan, 1, 4, 7, 4, 1]
+fit signal vs time model=gauss range=2.. init=(x0=4.25) into=peak",
+    )
+    .unwrap();
+    assert_eq!(fit_number(&session, "peak.npts"), 5.);
+    assert_eq!(fit_number(&session, "peak.range_max"), 6.);
+    assert!((fit_number(&session, "peak.x0") - 4.).abs() < 1e-8);
+    assert!(fit_number(&session, "peak.fwhm") > 0.);
+    assert!(fit_number(&session, "peak.area") > 0.);
+    assert!(session.store().array("peak.curve").unwrap().array.values()[0].is_nan());
+    assert_eq!(session.store().array("time").unwrap().array.values()[1], t);
+}
+
+#[test]
+fn fit_uses_coordinates_and_keeps_a_nonconverged_result() {
+    use figlab_core::array::Coordinates;
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(&mut session, &mut host, b"array y = [2, 5, 8, 11, 14]").unwrap();
+    session
+        .store_mut()
+        .set_coordinates(
+            "y",
+            0,
+            Some(Coordinates {
+                start: 0.,
+                step: 1.,
+                unit: "s".into(),
+            }),
+        )
+        .unwrap();
+    session.store_mut().set_unit("y", "m".into()).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"let start = 1\nfit y model=line init=(a=start+1,b=3) fix=[a,b] points=1.. into=out",
+    )
+    .unwrap();
+    assert_eq!(fit_number(&session, "out.iterations"), 0.);
+    assert_eq!(fit_number(&session, "out.range_min"), 1.);
+    assert_eq!(fit_number(&session, "out.range_max"), 4.);
+    let curve = session.store().data("out.curve").unwrap();
+    assert_eq!(curve.unit(), "m");
+    assert_eq!(curve.coordinates()[0].as_ref().unwrap().unit, "s");
+    run(
+        &mut session,
+        &mut host,
+        b"fit y model=line init=(a=0,b=0) maxiter=1 into=limited",
+    )
+    .unwrap();
+    assert_eq!(fit_number(&session, "limited.converged"), 0.);
+    assert!(host.log.last().unwrap().contains("did not converge"));
+}
+
+#[test]
+fn fit_weights_change_the_solution_and_residuals_keep_the_original_unit() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2, 3]
+array y = [0, 2, 8, nan]
+array err = [1, 1, 2, 0]
+fit y vs x model=line init=(a=0) fix=[a] sigma=err into=weighted",
+    )
+    .unwrap();
+    // The two nonzero predictors contribute equal weight to the slope.
+    assert_eq!(fit_number(&session, "weighted.npts"), 3.);
+    assert!((fit_number(&session, "weighted.b") - 3.).abs() < 1e-12);
+    assert!((fit_number(&session, "weighted.chisq") - 2.).abs() < 1e-12);
+    let resid = session.store().array("weighted.resid").unwrap();
+    assert!((resid.array.values()[2] - 2.).abs() < 1e-12);
+    assert!(resid.array.values()[3].is_nan());
+    run(
+        &mut session,
+        &mut host,
+        b"fit y vs x model=line init=(a=0) fix=[a] bounds=(b=0..2) into=limited",
+    )
+    .unwrap();
+    assert_eq!(fit_number(&session, "limited.b"), 2.);
+    assert_eq!(fit_number(&session, "limited.err.b"), 0.);
+}
+
+#[test]
+fn fit_rejects_a_category_axis_and_non_model_builtins() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1]\narray y = [1, 2]\narray labels = [\"a\", \"b\"]",
+    )
+    .unwrap();
+    for (script, expected) in [
+        ("fit y vs labels model=line into=out", "E5010"),
+        ("fit y vs x model=sin into=out", "E4011"),
+        ("fit y vs x model=nosuchmodel into=out", "E3001"),
+        ("fit y vs x model=line sigma=labels into=out", "E5014"),
+    ] {
+        assert_eq!(
+            run(&mut session, &mut host, script.as_bytes())
+                .unwrap_err()
+                .code,
+            expected
+        );
+    }
+    assert!(session.store().resolve("out").is_err());
+    assert!(host.log.is_empty());
+}
+
+#[test]
+fn fit_resolves_relative_destinations_once_and_preserves_conflicting_names() {
+    use figlab_core::store::OnConflict;
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    session
+        .store_mut()
+        .create_folder("measurements", OnConflict::Reject)
+        .unwrap();
+    session.store_mut().change_folder("measurements").unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2]
+array y = [1, 3, 5]
+fit y vs x model=line into=out",
+    )
+    .unwrap();
+    for (target, expected) in [
+        ("root.measurements.out", "E3008"),
+        ("Out replace=true", "E3003"),
+        ("x replace=true", "E3002"),
+        ("root.measurements replace=true", "E4005"),
+    ] {
+        let script = format!("fit y vs x model=line into={target}");
+        assert_eq!(
+            run(&mut session, &mut host, script.as_bytes())
+                .unwrap_err()
+                .code,
+            expected
+        );
+    }
+    assert_eq!(fit_number(&session, "root.measurements.out.b"), 2.);
+    assert_eq!(
+        session.store().array("x").unwrap().array.values(),
+        [0., 1., 2.]
+    );
+    assert_eq!(host.log.len(), 1);
+}
+
+#[test]
+fn fit_rejects_wrong_option_types_instead_of_using_defaults() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2]\narray y = [1, 3, 5]",
+    )
+    .unwrap();
+    for option in [
+        "init=missing",
+        "bounds=missing",
+        "fix=missing",
+        "replace=missing",
+        "init=somefoo(12)",
+        "bounds=foo()",
+        "fix=x+1",
+        "replace=x+1",
+    ] {
+        let script = format!("fit y vs x model=line {option} into=out");
+        let value = option.split_once('=').unwrap().1;
+        let column = script.find(value).unwrap() + 1;
+        let file = parse(FileKind::Command, script.as_bytes());
+        let errors = check_commands(&file);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.code == "E4004" && e.at.column == column),
+            "{script}: {errors:?}"
+        );
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), ("E4004", column), "{script}");
+        assert!(session.store().resolve("out").is_err());
+    }
+    assert!(host.log.is_empty());
+}
+
+#[test]
+fn fit_rejects_unsupported_forms_before_lookup_and_checks_the_model_signature() {
+    let mut session = Session::default();
+    session
+        .replace_functions(
+            [(
+                "models.figf".into(),
+                b"fn plus(x, y) = x + y\nfn baseline(x | a) = a*x".to_vec(),
+            )]
+            .into(),
+        )
+        .unwrap();
+    let mut host = TestHost::default();
+    for (script, code, column) in [
+        ("fit y vs x model=line sigma=x+1 into=out", "E5011", 23),
+        ("fit y vs x model=baseline into=out", "E5011", 12),
+        ("fit y vs x model=plus into=out", "E4011", 18),
+        ("fit y vs x sigma=x+1 model=baseline into=out", "E5011", 12),
+        ("fit y vs x model=baseline sigma=x+1 into=out", "E5011", 12),
+        ("fit (y + 1) vs x model=line into=out", "E5011", 1),
+    ] {
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (code, column), "{script}");
+    }
+    assert!(host.log.is_empty());
+}
+
+#[test]
+fn fit_points_at_the_missing_folder_or_the_conflicting_name() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2]\narray y = [1, 3, 5]\nfit y vs x model=line into=out",
+    )
+    .unwrap();
+    for (script, code, column) in [
+        ("fit y vs x model=line into=root.missing.out", "E3001", 33),
+        ("fit y vs x model=line into=root.out", "E3008", 33),
+        (
+            "fit y vs x model=line into=root.out.missing.out",
+            "E3001",
+            37,
+        ),
+    ] {
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (code, column), "{script}");
+    }
+    assert_eq!(host.log.len(), 1);
+}
