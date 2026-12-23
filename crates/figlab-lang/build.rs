@@ -21,6 +21,7 @@ fn main() {
     fs::write(output.join("help.rs"), help::generate(&table)).unwrap();
     fs::write(output.join("commands.rs"), format!("&{commands:?}")).unwrap();
     fs::write(output.join("rules.rs"), rules_table(&table)).unwrap();
+    messages(&output);
 }
 
 fn rules(entry: &Value, field: &str) -> String {
@@ -81,4 +82,18 @@ fn rules_table(table: &Value) -> String {
     }
     code.push_str("];\n");
     code
+}
+
+fn messages(out: &std::path::Path) {
+    let source = "../../spec/errors.json";
+    println!("cargo::rerun-if-changed={source}");
+    let errors: serde_json::Value = serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+    let mut code = String::from("const MESSAGES: &[(&str, &str)] = &[\n");
+    for error in errors["errors"].as_array().unwrap() {
+        let id = error["code"].as_str().unwrap();
+        let summary = error["name"].as_str().unwrap().replace('_', " ");
+        writeln!(code, "({id:?}, {summary:?}),").unwrap();
+    }
+    code.push_str("];\n");
+    fs::write(out.join("messages.rs"), code).unwrap();
 }

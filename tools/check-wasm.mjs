@@ -6,7 +6,7 @@ const dist = new URL("../web/dist/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL(".vite/manifest.json", dist), "utf8"));
 const memories = new Set();
 
-for (const name of ["compute", "render"]) {
+for (const name of ["compute", "render", "lang"]) {
   const loader = new URL(manifest[`wasm/${name}.js`].file, dist);
   const wasm = new URL(manifest[`wasm/${name}_bg.wasm`].file, dist);
   // Node cannot fetch file: URLs. Serve only the expected file to the loader.
@@ -90,5 +90,5 @@ for (const name of ["compute", "render"]) {
   }
 }
 
-assert.equal(memories.size, 2, "the two modules must have separate memories");
-console.log("compute and render wasm modules loaded");
+assert.equal(memories.size, 3, "the three modules must have separate memories");
+console.log("compute, render and language service wasm modules loaded");

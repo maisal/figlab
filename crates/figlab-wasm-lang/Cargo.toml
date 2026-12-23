@@ -1,0 +1,21 @@
+[package]
+name = "figlab-wasm-lang"
+description = "Browser boundary for the language service worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+figlab-lang.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

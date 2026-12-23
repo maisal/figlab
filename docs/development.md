@@ -97,7 +97,7 @@ figlab/
 
   - The [draw data types](draw-data.md) are in `figlab-draw`, which has no font libraries. So the export modules do not link the shaping libraries.
   - `figlab-render` pins harfrust and skrifa. `mise run check:rust` checks the resolved features on native and wasm. Both libraries and read-fonts must use only `libm` (ADR 0010).
-  - M2 builds the compute and render packages. Each package links the crates in its row as their features land.
+  - M2 builds compute and render. M4 adds the language service. Each package links the crates in its row as their features land.
 - The JSON files in `spec/` are read by the parser, completion, help, and the web reference. Changing them updates everything.
 
 ### 2.1 Web UI
@@ -147,6 +147,39 @@ The browser reports E5007 with the dropped file name and the reason for a read o
 This also covers files with fewer than two columns, descending x values, invalid plot resolutions and invalid horizontal view ranges.
 A missing array gives E3001. A mismatch between the x and y lengths gives E5003.
 
+### 2.3 Language service in M4
+
+Call [`createLanguageBridge()`](../web/src/language-bridge.ts) for the active editor.
+The bridge starts [a separate worker](../web/src/language.worker.ts) with `figlab-wasm-lang`.
+Quick Plot can run without the bridge. The editor and the automatic feed of index updates are separate work.
+
+- Use `replaceIndex(revision, index)` after a change of project or folder.
+  Start at revision 1. Send a complete snapshot and increase the revision even when switching back to an earlier project.
+  Older revisions and duplicates have no effect.
+  Use absolute paths such as `root.scan.signal` and the current folder path.
+  Include one size and one flag for set coordinates per dimension.
+  User functions have global names and ordered lists of input and parameter names.
+  The bridge copies only the [metadata fields](../web/src/language-messages.ts) before posting the snapshot.
+- Use `inspect({kind, source, cursor}, signal)` for the active document.
+  Set `kind` to `figc` or `figf`. Omit the cursor for highlighting and diagnostics alone.
+  Cursor positions, tokens, diagnostics and completion ranges use one-based physical lines and Unicode code points.
+  Skip the initial BOM. End columns are exclusive. Completion replaces the range on the cursor line.
+- A new inspection, a newer index or an aborted signal rejects the pending request with `AbortError`.
+  A synchronous wasm call can finish in the worker. The bridge checks the request ID and index revision before accepting a reply.
+  Call `dispose()` to close this bridge. The compute worker keeps running.
+
+[Editor analysis](../crates/figlab-lang/src/service.rs) retains tokens and comments even on broken lines.
+It passes the same logical lines to the parser and then runs the [command checker](checker.md).
+The worker uses the [web catalog](../web/src/catalog.ts) and the index for completion and hover.
+It resolves nested folder loops from the outer loop inward.
+Only the outer keys of `init` and `bounds` and the names in `fix` refer to fit parameters.
+A call inside a parameter value can use an array with the same name.
+Array options accept both functions and matching names.
+After `points=10..`, completion offers an upper bound or the next unused option.
+The `help` command also lists indexed user functions.
+The checker does not yet resolve project names or infer expression types.
+The external LSP server is planned for v1.
+
 ## 3. Development environment
 
 ### 3.1 Pinned tool versions (mise)
@@ -181,9 +214,9 @@ Run with `mise run <task>`. A task always uses the tool versions pinned in 3.1. 
 |---|---|
 | `mise run check` | Must pass before opening a PR. Rust format check, clippy, tests; language conformance tests; English-only check (6.4); license check of dependencies (6.6); production web build, wasm smoke test, web type check, lint, unit tests |
 | `mise run fix` | Runs `jj fix` with `tools/jj-repo-config.toml` to format every change in the stack (4.1) |
-| `mise run wasm` | Builds the compute and render modules in `web/wasm/` |
-| `mise run check:web` | Builds the production app, loads both wasm modules, checks types and formatting, runs lint and tests |
-| `mise run dev` | Builds both wasm modules and starts the web app locally |
+| `mise run wasm` | Builds the compute, render and language service modules in `web/wasm/` |
+| `mise run check:web` | Builds the production app, loads all three wasm modules, checks types and formatting, runs lint and tests |
+| `mise run dev` | Builds all three wasm modules and starts the web app locally |
 | `mise run install:web` | Installs the npm packages from `pnpm-lock.yaml`. `check:lang`, `check:web`, `check:deps`, and `dev` run it first |
 | `mise run e2e` | End-to-end tests in browsers (Playwright) |
 | `mise run figures` | Runs the [M2 comparison](../tests/figures/m2/README.md) with the release CLI. Included in `mise run check` |
@@ -216,19 +249,21 @@ run = "cargo deny --locked check licenses bans sources"
 
 **Building the browser modules.** After `mise install`, run `mise run check:web` from a clean checkout.
 This installs the locked npm packages and runs `pnpm run build` to build the wasm modules and the Vite site in `web/dist/`.
-The production check uses Vite's manifest to find both loaders.
+The production check uses Vite's manifest to find all three loaders.
 Node runs their default initializers and checks the asset URLs, package names and separate memories.
-Vite keeps the loaders and [plot bridge](../web/src/bridge.ts) as separate entries.
+Vite keeps the loaders and both bridges as separate entries.
 [The worker test](../tools/check-worker.mjs) loads the production bridge and starts the built compute worker on another Node thread.
 It checks graph replies, recovery after an error, point transfers and direct reads of draw data without shared memory.
+[The language test](../tools/check-language.mjs) runs both workers. It holds a fit reply while it requests completion.
+It checks stale messages, cancellation, index replacement and Unicode positions.
 
-`mise-tasks/wasm` builds the two `cdylib` packages for `wasm32-unknown-unknown`.
-Render uses the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
+`mise-tasks/wasm` builds the three `cdylib` packages for `wasm32-unknown-unknown`.
+Render and the language service use the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
 Compute uses `wasm-compute`, which inherits those settings and changes opt-level to 3 for the whole module ([ADR 0017](adr/0017-compute-wasm-optimization.md)).
 The native CLI keeps release opt-level 3.
 Keep the wasm-bindgen crate and CLI at the same version. When Dependabot updates the crate, update the CLI pin in `mise.toml` in the same PR.
 The script runs `wasm-bindgen --target web` and then `wasm-opt -Oz` for each module.
-It writes `compute.js` and `render.js` next to their TypeScript declarations and wasm files.
+It writes `compute.js`, `render.js` and `lang.js` next to their TypeScript declarations and wasm files.
 While the dev server is running, repeat `mise run wasm` after Rust edits. Cargo tracks which inputs changed.
 
 - Short tasks go in `[tasks]` in `mise.toml`; longer ones (such as `push`) go in `mise-tasks/` as scripts. A description and arguments written in the comments at the top of a script appear in the `mise tasks` list and in completion.

@@ -28,6 +28,7 @@ pub(super) fn tokens<'a>(
     mut rest: &'a str,
     mut start: Position,
     truncated: Option<Diagnostic>,
+    comment: &mut impl FnMut(Position, &'a str),
 ) -> LogicalLine<'a> {
     let mut line = LogicalLine {
         indent: start.column - 1,
@@ -50,6 +51,9 @@ pub(super) fn tokens<'a>(
         start = token.end();
         start.column += tail.len() - rest.len();
         line.tokens.push(token);
+    }
+    if !rest.is_empty() {
+        comment(start, rest);
     }
     line.error = line.error.or(truncated);
     line

@@ -5,7 +5,7 @@
 
 pub mod points;
 mod prepare;
-include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+pub use figlab_lang::error_summary;
 
 use figlab_core::store::{OnConflict, Store};
 use figlab_graph::{GraphError, Operation};
@@ -17,14 +17,6 @@ use figlab_lang::{
 };
 use prepare::Action;
 use std::collections::BTreeSet;
-
-/// Return the same short diagnostic for a CLI command and a dropped CSV.
-pub fn error_summary(code: &str) -> &'static str {
-    MESSAGES
-        .iter()
-        .find(|(id, _)| *id == code)
-        .map_or("command failed", |(_, text)| text)
-}
 
 /// A file read by the host. The command supplies its original name.
 pub struct Input {

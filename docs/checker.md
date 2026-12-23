@@ -1,8 +1,8 @@
 # Checking commands without running them
 
 Parse a command file with `figlab_lang::parser::parse`, then pass the result
-to `figlab_lang::checker::check_commands`. This is a library step for the
-future language service and `figlab check`.
+to `figlab_lang::checker::check_commands`. The [language worker](development.md#23-language-service-in-m4) uses this step.
+The same checks will be available through `figlab check`.
 
 The parser recognizes command names from [the catalog](../spec/commands.json).
 A different first word can start an assignment or expression

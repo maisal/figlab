@@ -110,6 +110,14 @@ struct Block {
 
 /// Tokenize a file without changing line endings or replacing invalid bytes.
 pub fn lex(source: &[u8]) -> Lexed<'_> {
+    lex_with_comments(source, |_, _| {})
+}
+
+// The editor needs comment spans. Other consumers can discard them.
+pub(crate) fn lex_with_comments<'a>(
+    source: &'a [u8],
+    mut comment: impl FnMut(Position, &'a str),
+) -> Lexed<'a> {
     let source = source.strip_prefix(b"\xef\xbb\xbf").unwrap_or(source);
     let mut result = Lexed::default();
     let mut blocks: Vec<Block> = Vec::new();
@@ -141,6 +149,9 @@ pub fn lex(source: &[u8]) -> Lexed<'_> {
         // A line starting with a bad byte has no text, but is not blank.
         let blank = body.is_empty() && error.is_none();
         if blank || body.starts_with("//") {
+            if !blank {
+                comment(start, body);
+            }
             result.layout_errors.extend(tab);
             result.layout_errors.extend(error);
             if tab.is_none() && error.is_none() && body.starts_with("///") {
@@ -154,7 +165,7 @@ pub fn lex(source: &[u8]) -> Lexed<'_> {
             continue;
         }
 
-        let mut line = scan::tokens(body, start, error);
+        let mut line = scan::tokens(body, start, error, &mut comment);
         let opens = line.first() == Some("for");
         let closes = line.first() == Some("end");
         // A bad byte, bare CR or unclosed string can hide the final "do".

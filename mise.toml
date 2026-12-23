@@ -93,7 +93,7 @@ depends = ["install:web"]
 run = "jj --config-file tools/jj-repo-config.toml fix -s 'roots(trunk()..@)'"
 
 [tasks.dev]
-description = "Build both wasm modules and start the web app locally"
+description = "Build the three wasm modules and start the web app locally"
 depends = ["install:web", "wasm"]
 run = "pnpm run dev"
 
