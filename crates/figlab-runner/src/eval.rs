@@ -5,9 +5,10 @@ mod log;
 mod operations;
 
 use super::{
-    Host, RunError,
+    Host, LIMIT, RunError,
     builtin::{self, Argument},
     error_summary,
+    functions::{Definition, Functions},
 };
 use figlab_core::{
     data::{Array, ElementType, Stored, StoredPoint, TextValue, WriteError},
@@ -20,7 +21,6 @@ use figlab_lang::{
     parser::{ExprId, ExprKind, Parsed, Selection, Statement, StatementKind},
 };
 
-const LIMIT: usize = 2_000_000_000;
 type Result<T> = std::result::Result<T, RunError>;
 
 #[derive(Debug, Clone)]
@@ -146,14 +146,18 @@ fn check_definition(
 
 pub(super) fn statement(
     store: &mut Store,
+    functions: &Functions<'_>,
     file: &Parsed<'_>,
     statement: &Statement<'_>,
     host: &mut impl Host,
 ) -> Result<()> {
-    let mut budget = LIMIT.saturating_sub(store.value_bytes());
+    let available = LIMIT
+        .saturating_sub(store.value_bytes())
+        .saturating_sub(functions.bytes);
+    let mut budget = available;
     match &statement.kind {
         StatementKind::Evaluate(id) => {
-            host.log(&evaluate(store, file, *id, budget)?);
+            host.log(&evaluate(store, functions, file, *id, budget)?);
             Ok(())
         }
         StatementKind::Define {
@@ -168,7 +172,7 @@ pub(super) fn statement(
                 validate_name(part.text).map_err(|error| failure(part.start, error))?;
             }
             let key = path(target);
-            let rhs = evaluate(store, file, *value, budget)?;
+            let rhs = evaluate(store, functions, file, *value, budget)?;
             let policy = OnConflict::Replace;
             let result = match (keyword.text, rhs) {
                 ("let", Value::Number(n)) => store
@@ -206,7 +210,7 @@ pub(super) fn statement(
                 return Err(mismatch(at));
             }
             let indices = selection
-                .map(|s| selectors(file, s, |id| evaluate(store, file, id, budget)))
+                .map(|s| selectors(file, s, |id| evaluate(store, functions, file, id, budget)))
                 .transpose()?;
             // Read a compound target once. Its indices and all operands see
             // the same snapshot, even if two slices overlap.
@@ -226,7 +230,7 @@ pub(super) fn statement(
                     .ok_or_else(|| limit(at))?;
                 Some(old.value(at)?)
             };
-            let rhs = operand(store, file, *value, budget)?;
+            let rhs = operand(store, functions, file, *value, budget)?;
             budget = budget
                 .checked_sub(rhs.temporary_bytes())
                 .ok_or_else(|| limit(at))?;
@@ -244,9 +248,7 @@ pub(super) fn statement(
             };
             if let Some(left) = left {
                 rhs = left.binary(*op, rhs, budget)?;
-                budget = LIMIT
-                    .saturating_sub(store.value_bytes())
-                    .saturating_sub(rhs.bytes());
+                budget = available.saturating_sub(rhs.bytes());
             }
             let result = match (element, indices, rhs) {
                 (None, _, Value::Number(n)) => store.assign_variable(&key, Variable::Number(n)),
@@ -334,6 +336,7 @@ fn selectors(
 // a scalar or an array. The collection functions require loop execution.
 fn object_call(
     store: &Store,
+    locals: Option<(&Frame<'_>, &[Operand])>,
     file: &Parsed<'_>,
     name: Token<'_>,
     args: &[ExprId],
@@ -357,6 +360,13 @@ fn object_call(
     let ExprKind::Ref(parts) = &file[id].kind else {
         return Err(bad());
     };
+    if let Some((frame, values)) = locals {
+        let index = frame.slot(parts)?;
+        if !matches!(values[index].0, Value::Array(_)) {
+            return Err(mismatch(file[id].start));
+        }
+        return Ok(Value::Text(parts[0].text.into()));
+    }
     let key = path(parts);
     store
         .resolve(&key)
@@ -369,6 +379,7 @@ fn object_call(
 
 enum Work {
     Visit(ExprId),
+    Return,
     Apply {
         id: ExprId,
         base: usize,
@@ -376,36 +387,108 @@ enum Work {
     },
 }
 
-fn evaluate(store: &Store, file: &Parsed<'_>, root: ExprId, budget: usize) -> Result<Value> {
-    operand(store, file, root, budget)?.value(file[root].start)
+// A sample buffer can belong to the store or to an active function call.
+// A temporary result with no owner pays for its own storage.
+#[derive(Clone, Copy, PartialEq)]
+enum Owner {
+    Store,
+    Call(usize),
+}
+
+type Operand = (Value, Option<Owner>);
+
+struct Frame<'a> {
+    def: &'a Definition<'a>,
+    base: usize,
+    before: usize,
+}
+
+impl Frame<'_> {
+    fn slot(&self, parts: &[Token<'_>]) -> Result<usize> {
+        if let [name] = parts
+            && let Some(slot) = self.def.slots.get(name.text)
+        {
+            return Ok(self.base + slot);
+        }
+        Err(RunError::new(
+            "E3012",
+            parts[0].start,
+            error_summary("E3012"),
+        ))
+    }
+}
+
+fn evaluate(
+    store: &Store,
+    functions: &Functions<'_>,
+    file: &Parsed<'_>,
+    root: ExprId,
+    budget: usize,
+) -> Result<Value> {
+    operand(store, functions, file, root, budget)?.value(file[root].start)
+}
+
+fn operand(
+    store: &Store,
+    functions: &Functions<'_>,
+    file: &Parsed<'_>,
+    root: ExprId,
+    budget: usize,
+) -> Result<Evaluated> {
+    let mut frames = Vec::new();
+    walk(store, functions, file, root, budget, &mut frames).map_err(|mut e| {
+        e.procedure = frames.last().map(|f| f.def.filename.to_owned());
+        e
+    })
 }
 
 // Visit children from left to right, then replace their values by one
 // result. Flat operator and else-if chains never use the native call stack.
-fn operand(
+fn walk<'a>(
     store: &Store,
-    file: &Parsed<'_>,
+    functions: &'a Functions<'a>,
+    script: &Parsed<'_>,
     mut root: ExprId,
     mut budget: usize,
+    frames: &mut Vec<Frame<'a>>,
 ) -> Result<Evaluated> {
     use Work::{Apply, Visit};
-    while let ExprKind::Group(inner) = file[root].kind {
+    while let ExprKind::Group(inner) = script[root].kind {
         root = inner;
     }
     let mut work = vec![Visit(root)];
-    // The flag records whether the store already accounts for the samples.
-    let mut values: Vec<(Value, bool)> = Vec::new();
+    let mut values: Vec<Operand> = Vec::new();
     while let Some(task) = work.pop() {
+        let file = frames
+            .last()
+            .map_or(script, |f| &functions.files[f.def.file]);
         let (at, result) = match task {
+            Work::Return => {
+                let depth = frames.len();
+                let (result, owner) = values.pop().expect("function body returned a value");
+                let frame = frames.pop().expect("active function");
+                values.truncate(frame.base);
+                budget = frame.before;
+                if owner.is_some() && owner != Some(Owner::Call(depth)) {
+                    values.push((result, owner));
+                    continue;
+                }
+                (file[frame.def.body].start, result)
+            }
             Visit(id) => {
                 let expr = &file[id];
                 let value = match &expr.kind {
                     ExprKind::Literal(t) => Value::literal(*t),
+                    ExprKind::Ref(parts) if let Some(frame) = frames.last() => {
+                        let (value, owner) = &values[frame.slot(parts)?];
+                        let owner = owner.or(Some(Owner::Call(frames.len())));
+                        values.push((value.clone(), owner));
+                        continue;
+                    }
                     ExprKind::Ref(parts) => match reference(store, parts, budget)? {
                         // The store budget already includes this shared buffer.
-                        Value::Array(a) if id == root => return Ok(Evaluated::Reference(a)),
                         array @ Value::Array(_) => {
-                            values.push((array, true));
+                            values.push((array, Some(Owner::Store)));
                             continue;
                         }
                         scalar => scalar,
@@ -417,7 +500,14 @@ fn operand(
                     ExprKind::Call { name, args, named }
                         if matches!(name.text, "nameof" | "folders" | "arrays") =>
                     {
-                        object_call(store, file, *name, args, !named.is_empty())?
+                        object_call(
+                            store,
+                            frames.last().map(|f| (f, values.as_slice())),
+                            file,
+                            *name,
+                            args,
+                            !named.is_empty(),
+                        )?
                     }
                     kind => {
                         work.push(Apply {
@@ -443,11 +533,20 @@ fn operand(
                                 work.extend(ids.iter().rev().copied().map(Visit))
                             }
                             ExprKind::Call { name, args, named } => {
-                                let keys = args
-                                    .iter()
-                                    .map(|_| None)
-                                    .chain(named.iter().map(|a| Some(a.name)));
-                                builtin::layout(*name, keys)?;
+                                if let Some(def) = functions.names.get(name.text) {
+                                    if !named.is_empty() || args.len() != def.slots.len() {
+                                        return Err(builtin::wrong(
+                                            *name,
+                                            "expected positional inputs then parameters",
+                                        ));
+                                    }
+                                } else {
+                                    let keys = args
+                                        .iter()
+                                        .map(|_| None)
+                                        .chain(named.iter().map(|a| Some(a.name)));
+                                    builtin::layout(*name, keys)?;
+                                }
                                 work.extend(named.iter().rev().map(|a| Visit(a.value)));
                                 work.extend(args.iter().rev().copied().map(Visit));
                             }
@@ -473,10 +572,28 @@ fn operand(
             Apply { id, base, before } => {
                 let expr = &file[id];
                 let at = expr.start;
+                if let ExprKind::Call { name, args, .. } = &expr.kind
+                    && let Some(def) = functions.names.get(name.text)
+                {
+                    // The arguments stay on the value stack while the body runs.
+                    // Only numbers and arrays can be passed to a user function.
+                    for (arg, (value, _)) in args.iter().zip(&values[base..]) {
+                        if matches!(value, Value::Text(_)) {
+                            return Err(mismatch(file[*arg].start));
+                        }
+                    }
+                    frames.push(Frame { def, base, before });
+                    work.extend([Work::Return, Visit(def.body)]);
+                    continue;
+                }
                 // values() drops axes but shares the input buffer. Its result
                 // stays borrowed only when its single argument was borrowed.
-                let borrowed = matches!(&expr.kind, ExprKind::Call { name, .. } if name.text == "values")
-                    && matches!(values.get(base), Some((_, true)));
+                let owner = if matches!(&expr.kind, ExprKind::Call { name, .. } if name.text == "values")
+                {
+                    values[base].1
+                } else {
+                    None
+                };
                 let value = {
                     let mut inputs = values.drain(base..).map(|(value, _)| value);
                     let mut next = || inputs.next().expect("each child produces one value");
@@ -506,7 +623,9 @@ fn operand(
                             let object = next();
                             let s = selectors(file, selections, |_| Ok(next()))?;
                             match object.read(at, &s, budget)? {
-                                p @ Evaluated::Point(_) if id == root => return Ok(p),
+                                p @ Evaluated::Point(_) if frames.is_empty() && id == root => {
+                                    return Ok(p);
+                                }
                                 other => other.value(at)?,
                             }
                         }
@@ -514,11 +633,10 @@ fn operand(
                     }
                 };
                 budget = before;
-                if borrowed && let Value::Array(a) = value {
-                    if id == root {
-                        return Ok(Evaluated::Reference(a));
-                    }
-                    values.push((Value::Array(a), true));
+                if owner.is_some()
+                    && let Value::Array(a) = value
+                {
+                    values.push((Value::Array(a), owner));
                     continue;
                 }
                 (at, value)
@@ -527,11 +645,12 @@ fn operand(
         budget = budget
             .checked_sub(result.bytes())
             .ok_or_else(|| limit(at))?;
-        values.push((result, false));
+        values.push((result, None));
     }
-    Ok(Evaluated::Owned(
-        values.pop().expect("an expression has a value").0,
-    ))
+    Ok(match values.pop().expect("an expression has a value") {
+        (Value::Array(array), Some(Owner::Store)) => Evaluated::Reference(array),
+        (other, _) => Evaluated::Owned(other),
+    })
 }
 
 #[cfg(test)]
@@ -547,13 +666,27 @@ mod tests {
         store.insert_array("a", a, OnConflict::Reject).unwrap();
         assert_eq!(store.value_bytes(), 24);
 
+        let sources = [(
+            "copy.figf".into(),
+            b"fn copy(x) = same(values(x))\nfn same(y) = y".to_vec(),
+        )]
+        .into();
+        let mut session = crate::Session::default();
+        session.replace_functions(sources).unwrap();
+        let functions = Functions::new(&session.functions, LIMIT).unwrap();
         let expression = |source: &[u8], budget| {
             let file = parse(FileKind::Command, source);
             let StatementKind::Evaluate(id) = file.statements[0].kind else {
                 panic!()
             };
-            evaluate(&store, &file, id, budget)
+            evaluate(&store, &functions, &file, id, budget)
         };
+        assert_eq!(expression(b"sum(copy(a))", 0).unwrap().to_string(), "6");
+        assert!(matches!(
+            expression(b"sin(copy(zeros(3)))", 47),
+            Err(RunError { code: "E5011", .. })
+        ));
+        assert!(expression(b"sin(copy(zeros(3)))", 48).is_ok());
         let Value::Array(alias) = expression(b"(a)", 0).unwrap() else {
             panic!()
         };
@@ -578,7 +711,7 @@ mod tests {
             panic!()
         };
         assert!(matches!(
-            operand(&store, &file, id, 0),
+            operand(&store, &Functions::default(), &file, id, 0),
             Ok(Evaluated::Reference(_))
         ));
         assert!(matches!(

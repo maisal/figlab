@@ -508,14 +508,139 @@ fn source_registrations_are_independent_of_the_current_folder_and_its_names() {
 }
 
 #[test]
+fn project_saves_replace_execution_and_help_together() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let save = |definition: &str| [("change.figf".into(), definition.as_bytes().to_vec())].into();
+    session
+        .replace_functions(save("fn adjust(v | k) = v*k"))
+        .unwrap();
+    for invalid in ["CON.figf", "lpt1.figf", "nested/file.figf"] {
+        let errors = session
+            .replace_functions([(invalid.into(), Vec::new())].into())
+            .unwrap_err();
+        assert_eq!(errors.0.values().next().unwrap()[0].code, "E5007");
+        assert!(session.help().lookup("adjust").is_some());
+    }
+    run(
+        &mut session,
+        &mut host,
+        b"let adjust = 10\nadjust(adjust, 2)",
+    )
+    .unwrap();
+    assert_eq!(host.log, ["20"]);
+    session
+        .replace_functions(save(
+            "/// Add a constant\n/// k: offset\nfn adjust(v | k) = v+k",
+        ))
+        .unwrap();
+    for (definition, code) in [
+        ("fn adjust(v) = v + root.adjust", "E3012"),
+        ("fn adjust(v) = v + external", "E3012"),
+        (
+            "fn adjust(v) = helper(v)\nfn helper(n) = adjust(n)",
+            "E3011",
+        ),
+        ("fn adjust(v) = v\nfn sin(v) = v", "E3013"),
+        ("/// w: unknown\nfn adjust(v) = 1", "E3009"),
+        ("/// v: one\n/// v: two\nfn adjust(v) = 1", "E3010"),
+        ("fn adjust(v) = helper(v)", "E3001"),
+    ] {
+        let errors = session.replace_functions(save(definition)).unwrap_err();
+        assert!(
+            errors.0["change.figf"].iter().any(|e| e.code == code),
+            "{errors}"
+        );
+    }
+    run(&mut session, &mut host, b"adjust(adjust, 2)\nhelp adjust").unwrap();
+    assert_eq!(host.log, ["20", "12"]);
+    assert!(host.pages[0].contains("Add a constant"));
+    let signature = session.help().functions().next().unwrap();
+    assert_eq!(signature.inputs[0].name, "v");
+    assert_eq!(signature.parameters[0].doc.as_deref(), Some("offset"));
+    session.replace_functions(Default::default()).unwrap();
+    assert!(session.help().lookup("adjust").is_none());
+    let error = run(&mut session, &mut host, b"adjust(adjust, 2)").unwrap_err();
+    assert_eq!(error.code, "E3001");
+}
+
+#[test]
+fn calls_use_positional_locals_and_report_the_innermost_file() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    session
+        .replace_functions(
+            [
+                (
+                    "outer.figf".into(),
+                    b"fn outer(x) = item(x) + 2\nfn label(v) = nameof(v)".to_vec(),
+                ),
+                (
+                    "inner.figf".into(),
+                    b"/// Select a point\nfn item(a) = a[2]".to_vec(),
+                ),
+            ]
+            .into(),
+        )
+        .unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"let v = 8\nlabel([1])\nouter([10,20,30])",
+    )
+    .unwrap();
+    assert_eq!(host.log, ["\"v\"", "32"]);
+    for (source, code, column) in [
+        ("outer(bad, 2)", "E4010", 1),
+        ("outer(x=bad)", "E4010", 1),
+        ("outer(\"text\")", "E4004", 7),
+        ("outer(bad)", "E3001", 7),
+    ] {
+        let error = run(&mut session, &mut host, source.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (code, column), "{source}");
+        assert!(error.procedure.is_none());
+    }
+    let error = run(&mut session, &mut host, b"let v = outer([1])\n99").unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .starts_with("procedures/inner.figf:2:14: E5001"),
+        "{error}"
+    );
+    run(&mut session, &mut host, b"v").unwrap();
+    assert_eq!(host.log, ["\"v\"", "32", "8"]);
+}
+
+#[test]
+fn deep_forward_calls_do_not_recurse_on_the_native_stack() {
+    use std::fmt::Write;
+    let mut definitions = String::new();
+    for i in 0..4096 {
+        writeln!(definitions, "fn f{i}(x) = f{}(x) + 1", i + 1).unwrap();
+    }
+    definitions.push_str("fn f4096(x) = x");
+    let mut session = Session::default();
+    session
+        .replace_functions([("chain.figf".into(), definitions.into_bytes())].into())
+        .unwrap();
+    let mut host = TestHost::default();
+    run(&mut session, &mut host, b"f0(4)").unwrap();
+    assert_eq!(host.log, ["4100"]);
+}
+
+#[test]
 fn help_uses_only_the_current_session_and_stops_at_unknown_topics() {
     let mut session = Session::default();
     let mut host = TestHost::default();
-    let file = parse(
-        FileKind::Function,
-        b"/// Private notes\n/// a: slope\nfn slope(x | a) = x*a",
-    );
-    session.help.add_functions(&file).unwrap();
+    session
+        .replace_functions(
+            [(
+                "slope.figf".into(),
+                b"/// Private notes\n/// a: slope\nfn slope(x | a) = x*a".to_vec(),
+            )]
+            .into(),
+        )
+        .unwrap();
     let error = run(
         &mut session,
         &mut host,

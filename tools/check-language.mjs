@@ -52,6 +52,41 @@ export async function checkLanguage(t, dist, host) {
   assert.equal(threads.length, 2);
   const [worker] = threads;
 
+  const failedOpen = assert.rejects(plot.open(new File([], "empty.csv")), /E5007/);
+  const functions = await plot.replaceFunctions([
+    new File(
+      [
+        "/// Linear transform\n/// alpha: gain\n" +
+          "fn custom(x | alpha, beta) = ordinary(x) * alpha + beta",
+      ],
+      "curves.figf",
+    ),
+    new File(["fn ordinary(x) = x"], "helpers.figf"),
+  ]);
+  await failedOpen;
+  assert.deepEqual(functions.map((f) => f.path), ["custom", "ordinary"]);
+  assert.deepEqual(functions[0].inputs, ["x"]);
+  assert.deepEqual(functions[0].params, ["alpha", "beta"]);
+  assert.equal(
+    functions[0].help,
+    "fn custom(x | alpha, beta)\nLinear transform\n  alpha  gain\n",
+  );
+  await assert.rejects(
+    plot.replaceFunctions([new File(["fn custom(x) = y"], "curves.figf")]),
+    /procedures\/curves.figf:1:16: E3012/,
+  );
+  // These descriptors have no arrayBuffer. Any read before rejecting the
+  // whole batch would fail with a TypeError instead of the budget error.
+  for (const sizes of [
+    [3_906_243],
+    [1_953_120, 1_953_120],
+    [2 ** 32],
+    [-1],
+    [NaN],
+  ]) {
+    const files = sizes.map((size, i) => ({ name: i + ".figf", size }));
+    await assert.rejects(plot.replaceFunctions(files), /E5007.*memory budget/);
+  }
   const { columns } = await plot.open(
     new File(["x,y\n0,1\n1,2\n2,5\n3,7\n"], "fit.csv"),
   );
@@ -75,13 +110,7 @@ export async function checkLanguage(t, dist, host) {
       { kind: "folder", path: "root.scans" },
       { kind: "folder", path: "root.scans.run" },
       vector("root.scans.run.signal"),
-      {
-        kind: "function",
-        path: "custom",
-        inputs: ["x"],
-        params: ["alpha", "beta"],
-      },
-      { kind: "function", path: "ordinary", inputs: ["x"], params: [] },
+      ...functions,
     ],
   };
   assert.equal(language.replaceIndex(1, index), true);
@@ -150,6 +179,8 @@ export async function checkLanguage(t, dist, host) {
     language
       .inspect({ kind: "figc", source, cursor: { line: 1, column } })
       .then((r) => r.hover);
+  assert.deepEqual((await hover("custom(x, 1, 2)", 2)).entry, functions[0]);
+  assert.deepEqual((await hover("help custom", 7)).entry, functions[0]);
   const replacement = await language.inspect({
     kind: "figc",
     source: "plot g y style=line",

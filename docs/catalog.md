@@ -29,20 +29,16 @@ Parameter units use the units of x and y. For example, a Gaussian peak
 measured in counts against energy in meV has width in meV and area in
 counts times meV.
 
-The CLI and the public reference show only built-ins. Neither searches
-for function files. A project host can add help to its own session with
-[`Catalog::add_functions`](../crates/figlab-lang/src/help.rs). It takes a
-parsed `.figf` file and keeps the signatures and adjacent
-[`///` comments](language.md#61-documentation-comments).
-The catalog adds all the signatures together or rejects the file. It reports
-E3009 for an unknown argument in a comment and E3010 for a repeated one.
-To check the bodies and obtain a catalog for all files together, use the
-[function checker](checker.md#pure-functions).
+`figlab help` and the public reference show only built-ins. In a script,
+`help` also lists [saved project functions](functions.md). Use `help linbg`
+to see the signature and adjacent [`///` comments](language.md#61-documentation-comments)
+for a project function called `linbg`. The [function checker](checker.md#pure-functions)
+reports E3009 for an unknown argument in a comment and E3010 for a repeated one.
 
 ## Names in a project
 
-A new function or model name can break a saved `.figf` file once user functions
-ship in v0.2. A user function with that name gets E3013. An array can still
+A new built-in function or model name can break a saved `.figf` file.
+A user function with that name gets E3013. An array can still
 have the same name. For example, `sum` can be an array in `sum(sum)`.
 See [name resolution](language.md#7-name-resolution).
 

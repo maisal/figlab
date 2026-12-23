@@ -1,6 +1,7 @@
 //! Validate fixture trees and read files for the native `figlab test` command.
 
 use super::{Sources, check};
+use crate::files::{procedure_size, read_procedure};
 use figlab_lang::parser::FileKind;
 use std::{
     collections::BTreeMap,
@@ -74,21 +75,38 @@ fn inputs(dir: &Path) -> io::Result<Sources> {
             .into_string()
             .map_err(|_| io::Error::other("expected a UTF-8 fixture name"))
     };
+    // Each case starts in a fresh session. Apply the same total input bound
+    // as the CLI before the fixture readers allocate procedure buffers.
+    let mut budget = figlab_runner::Session::default().procedure_budget();
     for source in fs::read_dir(dir)? {
         let source = source?;
         if !source.file_type()?.is_dir() {
             return Err(io::Error::other("expected source directories under inputs"));
         }
-        let files = sources.entry(name(&source)?).or_default();
+        let key = name(&source)?;
+        let procedures = key == "procedures";
+        let files = sources.entry(key).or_default();
         for file in fs::read_dir(source.path())? {
             let file = file?;
             if !file.file_type()?.is_file() {
                 return Err(io::Error::other("expected regular files in each source"));
             }
             let path = file.path();
+            let filename = name(&file)?;
+            let size = if procedures && filename.ends_with(".figf") {
+                Some(procedure_size(file.metadata()?.len(), &mut budget)?)
+            } else {
+                None
+            };
             files.insert(
-                name(&file)?,
-                Box::new(move || fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))),
+                filename,
+                Box::new(move || {
+                    match size {
+                        Some(size) => fs::File::open(&path).and_then(|f| read_procedure(f, size)),
+                        None => fs::read(&path),
+                    }
+                    .map_err(|e| format!("{}: {e}", path.display()))
+                }),
             );
         }
     }

@@ -2,6 +2,7 @@
 
 mod bars;
 mod fit;
+mod functions;
 mod overrides;
 
 use wasm_bindgen::prelude::*;
@@ -332,6 +333,11 @@ fn hover_query(text: &str) -> Option<HoverQuery> {
 
 #[wasm_bindgen]
 impl Samples {
+    /// The active Quick Plot table shares wasm memory with project files.
+    pub fn stored_bytes(&self) -> usize {
+        self.store.value_bytes()
+    }
+
     /// Return original samples and their CSS positions for a tooltip.
     /// Series indices follow the order of the visible path pairs.
     pub fn hover(&self, paths_json: &str, query_json: &str) -> Result<String, JsError> {

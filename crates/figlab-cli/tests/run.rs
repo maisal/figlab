@@ -72,6 +72,54 @@ impl Drop for Example {
 }
 
 #[test]
+fn project_procedures_load_before_the_script_and_report_their_own_locations() {
+    let example = Example::new();
+    let dir = example.project.join("procedures");
+    fs::create_dir_all(dir.join("unrelated")).unwrap();
+    fs::write(dir.join("other.txt"), "ignored").unwrap();
+    fs::write(dir.join("unrelated/bad.figf"), "ignored").unwrap();
+    fs::write(
+        dir.join("one.figf"),
+        "/// Raise a point\nfn raise(x | k) = point(x)+k",
+    )
+    .unwrap();
+    let helper = dir.join("two λ.figf");
+    fs::write(&helper, "fn point(a) = a[0]").unwrap();
+    fs::write(example.cwd.join("figure.figc"), "raise([3], 4)\nhelp raise").unwrap();
+    let output = example.invoke();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("7\n")
+            && stdout.contains("raise(x | k)")
+            && stdout.contains("Raise a point"),
+        "{stdout}"
+    );
+    for (source, diagnostic) in [
+        ("fn point(a) = a[2]", "procedures/two λ.figf:1:15: E5001"),
+        ("fn point(a) = unknown", "procedures/two λ.figf:1:15: E3012"),
+    ] {
+        fs::write(&helper, source).unwrap();
+        let output = example.invoke();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.starts_with(diagnostic), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn project_procedures_reject_links() {
+    let example = Example::new();
+    let dir = example.project.join("procedures");
+    fs::create_dir(&dir).unwrap();
+    let outside = example.cwd.join("other.figf");
+    fs::write(&outside, "fn helper(x) = x").unwrap();
+    std::os::unix::fs::symlink(outside, dir.join("linked.figf")).unwrap();
+    example.failure("1", "1:1: E5007");
+}
+
+#[test]
 fn version_and_usage() {
     let version = Command::new(CLI).arg("--version").output().unwrap();
     assert!(version.status.success());

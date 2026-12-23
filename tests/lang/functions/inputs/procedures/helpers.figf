@@ -1,0 +1,2 @@
+fn plus(x, y) = x + y
+fn ratio(x, y) = if y == 0 then 0 else x / y

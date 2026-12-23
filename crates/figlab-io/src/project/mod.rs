@@ -17,7 +17,7 @@ use figlab_core::{
 };
 use figlab_graph::{Graph, Model, Name, model::Bars};
 use figlab_lang::{
-    functions::check_functions,
+    functions::{check_functions, procedure_memory},
     parser::{FileKind, format, parse},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -151,20 +151,25 @@ fn read_json<T: DeserializeOwned>(
     serde_json::from_reader(BufReader::new(reader)).map_err(|e| at(path, invalid(e.to_string())))
 }
 
-fn read_bytes(folder: &impl Folder, path: &str, remaining: &mut usize) -> io::Result<Vec<u8>> {
+fn read_bytes(
+    folder: &impl Folder,
+    path: &str,
+    remaining: &mut usize,
+    estimate: fn(usize) -> Option<usize>,
+) -> io::Result<Vec<u8>> {
     let (size, reader) = folder.file(path)?;
-    if size > *remaining as u64 {
-        return Err(invalid(format!(
-            "{path}: project text exceeds the memory budget"
-        )));
-    }
+    let cost = usize::try_from(size)
+        .ok()
+        .and_then(estimate)
+        .filter(|cost| *cost <= *remaining)
+        .ok_or_else(|| invalid(format!("{path}: project text exceeds the memory budget")))?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(size as usize).map_err(bad)?;
     reader.take(size + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != size {
         return Err(invalid(format!("{path}: file length changed")));
     }
-    *remaining -= bytes.len();
+    *remaining -= cost;
     Ok(bytes)
 }
 
@@ -329,7 +334,7 @@ impl Project {
     fn check(&self) -> io::Result<()> {
         let mut size = self.store.value_bytes().saturating_add(self.history.len());
         for bytes in self.procedures.values() {
-            size = size.saturating_add(bytes.len());
+            size = size.saturating_add(procedure_memory(bytes.len()).unwrap_or(usize::MAX));
         }
         if size > LIMIT {
             return Err(invalid("project data exceeds the memory budget"));
@@ -461,11 +466,16 @@ impl Project {
         let names: Vec<String> = read_json(folder, "sources.json", LIMIT)?;
         unique(names.iter().map(String::as_str), false)?;
         let mut remaining = LIMIT;
-        let history =
-            String::from_utf8(read_bytes(folder, "history.figc", &mut remaining)?).map_err(bad)?;
+        let history = String::from_utf8(read_bytes(folder, "history.figc", &mut remaining, Some)?)
+            .map_err(bad)?;
         let mut procedures = BTreeMap::new();
         for name in m.procedures {
-            let bytes = read_bytes(folder, &format!("procedures/{name}"), &mut remaining)?;
+            let bytes = read_bytes(
+                folder,
+                &format!("procedures/{name}"),
+                &mut remaining,
+                procedure_memory,
+            )?;
             procedures.insert(name, bytes);
         }
         let mut graphs = Vec::new();

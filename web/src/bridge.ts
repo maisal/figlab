@@ -4,6 +4,7 @@ import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import { applyViewOperation, definedView } from "./view";
 import type { Bounds } from "./navigation";
 import type { Graph } from "./graph";
+import type { FunctionEntry } from "./language-messages";
 import type { Selection } from "./selection";
 import type {
   Overrides,
@@ -34,6 +35,8 @@ export type View = {
   logY: boolean;
 };
 export interface PlotBridge {
+  /** Replace the full set of saved procedures and return the new editor entries. */
+  replaceFunctions(files: readonly File[]): Promise<FunctionEntry[]>;
   /** Replace the current plot only after all graph operations succeed. */
   open(
     file: File,
@@ -101,20 +104,22 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   };
 
   // Each change uses a private graph until the worker confirms it.
-  // Queued reads depend on that change. A fresh drop starts a new chain.
+  // Queued plot reads depend on that change. A fresh drop starts a new
+  // chain. A function save is independent of the last plot operation.
   let tail = Promise.resolve();
   let opening: Promise<unknown> | undefined;
   function schedule<T>(
     task: () => Promise<T>,
-    kind: "open" | "select" | "read" = "read",
+    kind: "open" | "select" | "read" | "functions" = "read",
   ) {
-    const dependency = kind === "open" ? undefined : opening;
+    const dependency =
+      kind === "select" || kind === "read" ? opening : undefined;
     const result = tail.then(async () => {
       if (dependency) await dependency;
       if (closed) throw closed;
       return task();
     });
-    if (kind !== "read") opening = result;
+    if (kind === "open" || kind === "select") opening = result;
     const clear = () => {
       if (tail === next) opening = undefined;
     };
@@ -128,7 +133,13 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       worker.postMessage({ kind: "cancel", id: message.id });
     };
     return new Promise<
-      Plot | Lines | Cells | ImportSample | { hits: Hit[] } | { fit: FitResult }
+      | Plot
+      | Lines
+      | Cells
+      | ImportSample
+      | { hits: Hit[] }
+      | { fit: FitResult }
+      | { functions: FunctionEntry[] }
     >((resolve, reject) => {
       options?.signal.throwIfAborted();
       options?.signal.addEventListener("abort", cancel, { once: true });
@@ -177,6 +188,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           }
         } else if (data.kind === "failed") reject(new Error(data.error));
         else if (
+          data.kind === "functions" ||
           data.kind === "fit" ||
           data.kind === "hover" ||
           data.kind === "points" ||
@@ -244,6 +256,14 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   return {
+    replaceFunctions(snapshot) {
+      const files = snapshot.map((file) => ({ name: file.name, file }));
+      return schedule(async () => {
+        const data = await request({ kind: "functions", id: ++counter, files });
+        if (!("functions" in data)) throw new Error("Missing function index");
+        return data.functions;
+      }, "functions");
+    },
     open(file, options, overrides, histogram) {
       return update(
         { kind: "open", id: ++counter, file, overrides, histogram },

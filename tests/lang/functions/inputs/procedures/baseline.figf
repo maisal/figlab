@@ -1,0 +1,4 @@
+/// Linear background
+/// a: intercept
+/// b: slope
+fn baseline(x | a, b) = plus(a, b*x)

@@ -114,6 +114,16 @@ pub(super) fn run(
     let shaper = TextShaper::from_arimo(
         include_bytes!("../../../../web/public/fonts/Arimo-Regular.ttf").to_vec(),
     );
+    if let Some(inputs) = sources.get("procedures") {
+        let files = inputs
+            .iter()
+            .filter(|(name, _)| name.ends_with(".figf"))
+            .map(|(name, read)| Ok((name.clone(), read()?)))
+            .collect::<Result<_, String>>()?;
+        session
+            .replace_functions(files)
+            .map_err(|e| e.to_string())?;
+    }
     let mut host = Fixture {
         project: Project {
             model: Model::default(),
@@ -126,8 +136,14 @@ pub(super) fn run(
         matched: 0,
         mismatch: false,
     };
-    let errors = run_sync(session, &mut host, bytes)
-        .err()
+    let failure = run_sync(session, &mut host, bytes).err();
+    // An expected line and column always refer to the script under test.
+    if let Some(error) = &failure
+        && error.procedure.is_some()
+    {
+        return Err(error.to_string());
+    }
+    let errors = failure
         .into_iter()
         .map(|e| json!({"code":e.code, "line":e.at.line, "column":e.at.column}))
         .collect();

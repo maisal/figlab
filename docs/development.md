@@ -158,7 +158,7 @@ Quick Plot can run without the bridge. The editor and the automatic feed of inde
   Older revisions and duplicates have no effect.
   Use absolute paths such as `root.scan.signal` and the current folder path.
   Include one size and one flag for set coordinates per dimension.
-  User functions have global names and ordered lists of input and parameter names.
+  [Saved functions](functions.md) have global names, ordered lists of inputs and parameters, and plain text help.
   The bridge copies only the [metadata fields](../web/src/language-messages.ts) before posting the snapshot.
 - Use `inspect({kind, source, cursor}, signal)` for the active document.
   Set `kind` to `figc` or `figf`. Omit the cursor for highlighting and diagnostics alone.
