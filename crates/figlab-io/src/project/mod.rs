@@ -15,7 +15,7 @@ use figlab_core::{
     shaped::Shape,
     store::{Metadata, OnConflict::Reject, Store, Variable},
 };
-use figlab_graph::{Graph, Model, Name, model::Bars};
+use figlab_graph::{Axes, Graph, Model, Name, Trace, model::Bars};
 use figlab_lang::{
     functions::{check_functions, procedure_memory},
     parser::{FileKind, format, parse},
@@ -30,6 +30,35 @@ use std::{
 pub const FORMAT_VERSION: u32 = 1;
 const LIMIT: usize = 2_000_000_000;
 const MANIFEST: &str = "manifest.json";
+
+/// Find the first finite timestamp before selecting a range or filtering Y.
+/// Both calendar and elapsed plots use seconds from this origin.
+pub fn time_origin(store: &Store, path: &str) -> Option<f64> {
+    let Samples::DateTime(times) = store.data(path).ok()?.samples() else {
+        return None;
+    };
+    times.iter().copied().find(|t| t.is_finite())
+}
+
+/// Calendar traces share one date-time X column. Check the current data even
+/// when the proposed trace would be the first one after removing all traces.
+pub fn calendar_matches(store: &Store, graph: &Graph, proposed: Option<&Trace>) -> bool {
+    let Some(saved) = graph.axes.x_time_origin else {
+        return true;
+    };
+    let Some(x) = proposed
+        .or_else(|| graph.traces().first())
+        .map(|t| t.x.as_str())
+    else {
+        return true;
+    };
+    graph
+        .traces()
+        .iter()
+        .filter(|trace| proposed.is_none_or(|next| next.id != trace.id))
+        .all(|trace| trace.x.as_str() == x)
+        && time_origin(store, x).and_then(Axes::calendar_origin) == Some(saved)
+}
 
 /// A complete snapshot. The graph owner supplies the model by value.
 /// No file handles or permissions are part of this type.
@@ -359,7 +388,15 @@ impl Project {
             return Err(invalid("history is not in canonical form"));
         }
         for graph in self.graphs.graphs() {
+            if !calendar_matches(&self.store, graph, None) {
+                return Err(invalid(
+                    "the calendar axis no longer matches the X column and origin",
+                ));
+            }
             for trace in graph.traces() {
+                if let Some(folder) = &trace.overlay {
+                    figlab_core::fit::stored_overlay(&self.store, folder.as_str()).map_err(bad)?;
+                }
                 let bars = graph.axes.bars.as_ref();
                 let x = trace.x.as_str();
                 let rows = match bars {

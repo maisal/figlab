@@ -62,6 +62,12 @@ pub(super) enum Action<'a> {
         graph: Token<'a>,
         edit: Box<axis::Axis>,
     },
+    Overlay {
+        graph: Token<'a>,
+        trace: Token<'a>,
+        folder: Option<figlab_graph::ArrayPath>,
+        at: Position,
+    },
     Export {
         graph: Token<'a>,
         file: String,
@@ -205,6 +211,35 @@ pub(super) fn prepare<'a>(
                 options,
             )?),
         },
+        ("style", [graph, trace]) if has("overlay") => {
+            let graph = word(graph).ok_or_else(form)?;
+            let trace = word(trace).ok_or_else(form)?;
+            let mut binding = None;
+            for option in options {
+                let key = option.name;
+                let value = &file[option.value];
+                let invalid = || unsupported(key.start, key.text);
+                if key.text != "overlay" {
+                    return Err(invalid());
+                }
+                let path = string(value).ok_or_else(invalid)?;
+                let folder = if path.is_empty() {
+                    None
+                } else {
+                    Some(
+                        path.try_into()
+                            .map_err(|e| RunError::graph(value.start, e))?,
+                    )
+                };
+                binding = Some(Action::Overlay {
+                    graph,
+                    trace,
+                    folder,
+                    at: value.start,
+                });
+            }
+            binding.ok_or_else(form)?
+        }
         ("export", [graph, path]) => {
             let graph = word(graph).ok_or_else(form)?;
             let file = file_name(path)

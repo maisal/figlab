@@ -8,6 +8,9 @@ import { join } from "node:path";
 // from this list or the fixed time fixture, never from an export message.
 const cases = [
   ["view", ["both.svg", "single.svg", "reset.svg", "removed.svg"]],
+  ["fit-overlay", ["base.svg", "first.svg", "second.svg", "hidden.svg", "cleared.svg"]],
+  ["fit-failed", ["before.svg"]],
+  ["fit-time", ["calendar.svg", "elapsed.svg"]],
   ["time", ["calendar.svg", "elapsed.svg"]],
   ["curve", ["curve.svg"]],
   ["bars", ["grouped.svg", "hidden.svg", "stacked.svg", "counts.svg", "bins.svg"]],
@@ -16,6 +19,35 @@ const cases = [
 
 function compare(name, native, wasm) {
   assert.ok(native.equals(Buffer.from(wasm)), name + " differs between native and wasm");
+}
+
+function checkOverlay(name, svg, exports) {
+  const paths = [...svg.matchAll(/<path class="trace"[^>]* d="([^"]+)"/g)];
+  if (name === "hidden.svg") {
+    assert.equal(paths.length, 0);
+    return;
+  }
+  if (name === "base.svg" || name === "cleared.svg") {
+    assert.equal(paths.length, 1);
+    assert.equal(svg, exports[0][1]);
+    return;
+  }
+  assert.equal(paths.length, 2);
+  assert.match(paths[1][0], /stroke="#be3050"/);
+  const points = ([, d]) => d.slice(1).split(" L").map((point) => point.split(" ").map(Number));
+  const [data, curve] = paths.map(points);
+  assert.equal(curve.length, 1025);
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, name + " had a misplaced fit sample");
+  const byTime = name === "calendar.svg" || name === "elapsed.svg";
+  const first = name === "second.svg" ? 1 : 0;
+  const last = byTime ? 4 : first + 3;
+  // Match endpoints to the measured coordinates on each plot. Calendar
+  // labels change the left margin, so raw SVG positions can differ.
+  for (const axis of [0, 1]) {
+    close(curve[0][axis], data[first][axis]);
+    close(curve[1024][axis], data[last][axis]);
+    close(curve[512][axis], byTime ? data[2][axis] : (data[first][axis] + data[last][axis]) / 2);
+  }
 }
 
 export function checkGraphs(target, check) {
@@ -34,11 +66,17 @@ export function checkGraphs(target, check) {
 
     const project = mkdtempSync(join(target, "graph-"));
     try {
-      if (id === "time") {
+      if (id === "time" || id === "fit-time") {
         mkdirSync(join(project, "raw"));
         copyFileSync(join(dir, "inputs/raw/times.csv"), join(project, "raw/times.csv"));
       }
-      execFileSync(join(target, "release", "figlab"), ["run", script, "--project", project]);
+      const run = () => execFileSync(join(target, "release", "figlab"),
+        ["run", script, "--project", project], { stdio: "pipe" });
+      if (id === "fit-failed") {
+        assert.throws(run, (e) => e.status !== 0 && /:10:1: E5014/.test(e.stderr.toString()));
+      } else {
+        run();
+      }
       for (const [i, name] of names.entries()) {
         const native = readFileSync(join(project, name));
         const svg = exports[i][1];
@@ -63,6 +101,7 @@ export function checkGraphs(target, check) {
           changed[0] ^= 1;
           assert.throws(() => compare(name, changed, svg), /differs between native and wasm/);
         }
+        if (id.startsWith("fit-")) checkOverlay(name, svg, exports);
         count++;
       }
     } finally {

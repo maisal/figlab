@@ -3,39 +3,10 @@
 use figlab_core::array::NumericArray;
 use figlab_core::line::{HoverPoint, HoverQuery, LineError, LineTrace, LogAxes, Resolution};
 use figlab_core::store::Store;
-use figlab_graph::{Axes, Graph, Trace};
+pub use figlab_io::project::{calendar_matches, time_origin};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
-
-/// Find the first finite timestamp before selecting a range or filtering Y.
-/// Both calendar and elapsed plots use seconds from this origin.
-pub fn time_origin(store: &Store, path: &str) -> Option<f64> {
-    let figlab_core::data::Samples::DateTime(times) = store.data(path).ok()?.samples() else {
-        return None;
-    };
-    times.iter().copied().find(|t| t.is_finite())
-}
-
-/// Calendar traces share one date-time X column. Check the current data even
-/// when the proposed trace would be the first one after removing all traces.
-pub fn calendar_matches(store: &Store, graph: &Graph, proposed: Option<&Trace>) -> bool {
-    let Some(saved) = graph.axes.x_time_origin else {
-        return true;
-    };
-    let Some(x) = proposed
-        .or_else(|| graph.traces().first())
-        .map(|t| t.x.as_str())
-    else {
-        return true;
-    };
-    graph
-        .traces()
-        .iter()
-        .filter(|trace| proposed.is_none_or(|next| next.id != trace.id))
-        .all(|trace| trace.x.as_str() == x)
-        && time_origin(store, x).and_then(Axes::calendar_origin) == Some(saved)
-}
 
 /// An array lookup or a check on the current data failed.
 #[derive(Debug, PartialEq, Eq)]

@@ -382,7 +382,13 @@ A fit already running in wasm finishes before the next worker request.
 - **Scope**: the MVP only fits a single built-in model. Fitting several peaks at once (choosing the number of peaks, a linear background, etc.) is left for the future. Good initial values are hard to estimate automatically for these fits.
 
 In M4, a Quick Fit records the accepted `fit` and a `style` command that binds the result folder to the trace.
-The graph stores the absolute folder path. The compute worker looks up the model by `model_name` and reads the parameters by name.
+The line trace stores the absolute result folder path in its optional `overlay` field.
+The compute worker looks up the model by `model_name` and reads the parameters by name.
+Each export uses the current values. A refit in the same folder updates the curve without another binding.
+A hidden trace hides its overlay. Clearing the binding removes the field and keeps the fit results.
+Saving and opening a project both check the folder, model, range and parameters.
+Binding a fit and saving or opening a project also check that all traces on a calendar
+axis still use the same date-time X array and saved origin.
 Sample the model at 1,025 points from `range_min` to `range_max` with the [Quick Fit sampling rule](replay.md#fit-overlays).
 The sampled overlay and the fitted values in `curve` serve different purposes.
 For a date-time X column, ranges and time parameters use seconds from its first valid timestamp, even when it lies outside the selection.

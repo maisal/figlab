@@ -1,0 +1,13 @@
+{
+  "doc": "Re-read a bound fit when its range changes. Hiding or clearing the overlay keeps the last fit.",
+  "mode": "run",
+  "errors": [],
+  "log": [
+    "// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0",
+    "// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0",
+    "1",
+    "4",
+    "[nan, 0, 0, 0, 0]"
+  ],
+  "outputs": ["base.svg", "first.svg", "second.svg", "hidden.svg", "cleared.svg"]
+}

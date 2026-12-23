@@ -2,7 +2,7 @@
 //! residual vector or covariance matrix crosses the worker boundary.
 
 use super::{IMPORT_LIMIT, Samples};
-use figlab_core::fit::{Fit, FitError, Model, Options, fit, models::Builtin};
+use figlab_core::fit::{Fit, FitError, Model, Options, fit, models::Builtin, sample_overlay};
 use serde_json::{Map, Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -139,7 +139,7 @@ fn response(
             "name": d.name, "unit": d.unit, "value": d.value, "error": d.error,
         }));
     }
-    let curve = overlay(model, range, values)?;
+    let curve = sample_overlay(model, range, values).map_err(|e| e.to_string())?;
     Ok(json!({
         "model": model.name(), "range": range, "initial": start,
         "parameters": parameters, "derived": derived, "npts": npts,
@@ -261,32 +261,6 @@ impl Selected {
         }
         Ok(data)
     }
-}
-
-fn overlay(model: Builtin, [lo, hi]: [f64; 2], p: &[f64]) -> Result<Vec<f64>, String> {
-    // Endpoints are exact. A weighted sum also handles a span that
-    // overflows when the two finite limits have opposite signs.
-    const STEPS: usize = 1024;
-    let mut curve = Vec::with_capacity((STEPS + 1) * 2);
-    let mut finite = false;
-    for i in 0..=STEPS {
-        let f = i as f64 / STEPS as f64;
-        let x = if i == STEPS {
-            hi
-        } else if (hi - lo).is_finite() {
-            lo + f * (hi - lo)
-        } else {
-            lo * (1.0 - f) + hi * f
-        };
-        let y = model.value(x, p);
-        finite |= y.is_finite();
-        // serde_json writes nonfinite Y as null to mark a gap.
-        curve.extend([x, y]);
-    }
-    if !finite {
-        return Err(invalid("the model is undefined across the selected range"));
-    }
-    Ok(curve)
 }
 
 #[cfg(test)]

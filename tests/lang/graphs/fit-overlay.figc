@@ -1,0 +1,20 @@
+array x = [0, 1, 2, 3, 4]
+array y = [2, 5, 8, 11, 14]
+array err = [1, 2, 1, 2, 0]
+graph fig1 width=60mm height=45mm
+plot fig1 y vs x color=black
+axis fig1 both xscale=linear yscale=linear xlimits=0..4 ylimits=0..16 hidden=[]
+export fig1 "base.svg"
+fit y vs x model=line init=(a=1, b=2) range=0..3 sigma=err into=fit1
+style fig1 y overlay="root.fit1"
+export fig1 "first.svg"
+fit y vs x model=line range=1..4 into=fit1 replace=true
+export fig1 "second.svg"
+axis fig1 both xscale=linear yscale=linear xlimits=0..4 ylimits=0..16 hidden=["y"]
+export fig1 "hidden.svg"
+axis fig1 both xscale=linear yscale=linear xlimits=0..4 ylimits=0..16 hidden=[]
+style fig1 y overlay=""
+export fig1 "cleared.svg"
+fit1.range_min
+fit1.range_max
+fit1.resid

@@ -1,0 +1,6 @@
+{
+  "doc": "Reject a new overlay when editing the first valid timestamp changed the calendar origin.",
+  "mode": "run",
+  "errors": [{"code": "E4005", "line": 9, "column": 27}],
+  "outputs": []
+}

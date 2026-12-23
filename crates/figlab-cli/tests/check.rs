@@ -33,7 +33,7 @@ impl Example {
 
     fn saved() -> Self {
         let this = Self::new();
-        // Use the same 18 files as the browser and the wasm codec.
+        // Use the same 19 files as the browser and the wasm codec.
         let files: BTreeMap<String, Vec<u8>> =
             serde_json::from_str(&project_fixture::round_trip()).unwrap();
         for (name, bytes) in files {
@@ -187,6 +187,10 @@ fn saved_histogram_uses_counts_even_when_there_is_one_sample_per_bin() {
     graph["axes"]["bars"] = serde_json::json!({"kind":"histogram","bins":3,"width":2.0/3.0});
     graph["axes"]["left"]["label"] = "count".into();
     graph["traces"][0]["y"] = "root.scan.energy".into();
+    graph["traces"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("overlay");
     graph["traces"][0]["style"]["mode"] = "bars".into();
     fs::write(path, serde_json::to_vec(&graph).unwrap()).unwrap();
     example.command("export fig1 \"saved.svg\"\n\

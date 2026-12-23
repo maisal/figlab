@@ -29,6 +29,14 @@ The curve covers the full input. Residuals are missing at excluded rows.
 The memory check counts full input conversions and both full output arrays.
 The solver only needs space for selected rows and their Jacobian.
 
+## Showing a fit on a line graph
+
+Use `style fig1 signal overlay="root.fit1"` to show the fit on the trace named `signal`.
+Use the trace ID even when the original Y array is in a different folder.
+An [overlay](replay.md#fit-overlays) samples the model at 1,025 positions across the fitted interval.
+It follows the trace visibility and leaves the axis limits unchanged.
+To remove the curve from the graph, run `style fig1 signal overlay=""`.
+
 ## Automatic starts
 
 Use finite x and y samples in ascending x order. The x span must be positive and finite.

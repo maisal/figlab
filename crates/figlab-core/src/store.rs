@@ -190,7 +190,7 @@ impl Store {
             .ok_or_else(|| NameError::Undefined(path.into()))
     }
 
-    fn folder(&self, path: &str) -> Result<&str, NameError> {
+    pub(crate) fn folder(&self, path: &str) -> Result<&str, NameError> {
         let entry = self.lookup(path)?;
         match entry.value {
             Value::Folder(_) => Ok(&entry.path),

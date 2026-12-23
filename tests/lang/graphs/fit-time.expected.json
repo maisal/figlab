@@ -1,0 +1,6 @@
+{
+  "doc": "Use the original time origin and identical model samples on calendar and elapsed axes.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["calendar.svg", "elapsed.svg"]
+}

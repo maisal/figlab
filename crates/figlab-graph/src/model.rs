@@ -320,8 +320,19 @@ pub struct Trace {
     /// Include this trace in the figure unless explicitly hidden.
     #[serde(default = "shown", skip_serializing_if = "is_shown")]
     pub visible: bool,
+    /// Absolute result folder to sample above this line when visible.
+    #[serde(
+        default,
+        deserialize_with = "overlay_path",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub overlay: Option<ArrayPath>,
     /// Line settings.
     pub style: Style,
+}
+
+fn overlay_path<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ArrayPath>, D::Error> {
+    ArrayPath::deserialize(d).map(Some)
 }
 
 fn shown() -> bool {
@@ -342,6 +353,7 @@ impl Trace {
             x_axis: Bottom,
             y_axis: Left,
             visible: true,
+            overlay: None,
             style: Style {
                 mode: Mode::Line,
                 color: Color::BLACK,
@@ -403,6 +415,9 @@ impl Graph {
             return Err(GraphError::InvalidStyle(
                 "a histogram accepts only one trace",
             ));
+        }
+        if self.axes.bars.is_some() && self.traces.iter().any(|trace| trace.overlay.is_some()) {
+            return Err(GraphError::InvalidStyle("a fit overlay needs a line trace"));
         }
         Ok(())
     }

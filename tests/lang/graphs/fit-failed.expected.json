@@ -1,0 +1,7 @@
+{
+  "doc": "Changing the range to include zero sigma fails after the first overlay was exported.",
+  "mode": "run",
+  "errors": [{"code": "E5014", "line": 10, "column": 1}],
+  "log": ["// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0"],
+  "outputs": ["before.svg"]
+}

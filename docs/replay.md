@@ -8,7 +8,7 @@ The shared runner executes expressions, [built-in fits](fit-models.md#running-a-
 and the [M2 graph commands](spec.md#671-csv-to-svg-in-m2).
 The [line graph tests](../tests/lang/graphs/) also run on native and wasm.
 They cover qualified column paths, named traces, colors, `unplot`, axis labels,
-both date-time modes and committed views. The runner accepts literal option values here.
+both date-time modes, fit overlays and committed views. The runner accepts literal option values here.
 A line uses the last part of the Y path as its default ID. Replacing a trace keeps its position.
 An explicit `as` value must be a valid name. Reserved words and command names give E5006.
 A duplicate ID gives E3008 at the opening quote of `as` or at the Y name for a default ID.
@@ -17,7 +17,7 @@ A committed view updates the saved graph in one reversible step.
 The host supplies the current graph for the edit and owns its undo record.
 The shared runner also handles [bars and histograms](../tests/lang/graphs/bars.figc).
 The CLI and the compute worker derive bar positions from the same input columns.
-Fit overlays and browser recording remain separate work in #134 and #135.
+Browser recording remains separate work in #135.
 
 ## How to test a recording
 
@@ -189,6 +189,8 @@ time,signal
 ```
 
 Read the first valid timestamp from the full column before filtering Y, choosing a range or dropping missing rows.
+Calendar labels need a whole second for the time origin. Reject a fractional
+origin with E4005 before publishing the graph. Elapsed mode keeps the fraction.
 Keep the original Unix seconds and the leading NaN in the array. Subtract 1735775999 from each valid X for display and fitting.
 The first two plotted X values are 0 and 2. Calendar mode sets `axes.xTimeOrigin` to 1735775999.
 Elapsed mode clears that field and labels X in seconds. The typed X column still determines the origin.
@@ -198,7 +200,9 @@ Use this convention for the bounds of time parameters too. An index selection st
 A missing origin or a time setting on numeric X fails before changing the figure.
 A calendar origin must be a whole second in years 1 through 9999.
 All traces must share the same date-time X column. Adding or replacing a trace checks the
-saved origin even after removing the last trace. Export checks the current column again.
+saved origin even after removing the last trace. Binding a fit, exporting a graph,
+saving a project and opening a project all check the current column.
+You can still clear an overlay if the calendar origin is stale.
 Replacing the only trace can switch to another date-time column with that origin.
 If other traces remain, the new trace must use their X column.
 Changing the column type or its first valid timestamp gives E4005 before writing the file.
@@ -235,7 +239,7 @@ The summary of a fit is a comment in the formatted history. Only the accepted fi
 
 The trace stores the result folder path. Bind only after checking the folder and the complete set of parameters.
 Read `model_name`, `range_min`, `range_max` and the named parameters from it.
-Use [the same sampling rule as Quick Fit](../crates/figlab-wasm-compute/src/fit.rs).
+Use [the same sampler as Quick Fit](../crates/figlab-core/src/fit/overlay.rs).
 For point `i` from 0 through 1024 set `f = i / 1024`. Use the exact final endpoint.
 For the other points use `lo + f * (hi - lo)` if the span is finite.
 Otherwise use `lo * (1 - f) + hi * f`. A nonfinite model value breaks the line.
@@ -245,6 +249,12 @@ In the fit example the fitted values in `fit1.curve` have five slots. Each overl
 The first runs from X = 0 to 3. The second runs from X = 1 to 4.
 A refit must leave the bytes already written to `first.svg` unchanged.
 Treat an unknown folder as E3001. Reject a point selection on the overlay command with E4005.
+
+The [overlay test](../tests/lang/graphs/fit-overlay.figc) replaces a result without a second
+`style` command. The next export reads the changed range. Its observed samples keep the same positions.
+The [failure test](../tests/lang/graphs/fit-failed.figc) stops before the second export.
+The [time test](../tests/lang/graphs/fit-time.figc) checks a Gaussian peak in both time modes.
+The native and wasm tests compare SVG bytes and the plotted endpoints and midpoint.
 
 ## Pasting text
 
