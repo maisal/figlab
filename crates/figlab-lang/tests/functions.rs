@@ -90,9 +90,17 @@ fn check_every_operand_including_coordinate_bounds_and_named_values() {
     let source =
         "fn test(x | n) = if not (x < lo) then [-a, x[x=start..stop]] else ramp(n, step=b)";
     let errors = check_functions(&[file(source)]).unwrap_err();
-    let expected: Vec<_> = ["lo)", "a,", "start", "stop", "b)"]
+    // The range x[...] is an array inside a list of scalars. Report that
+    // mismatch as well as both out-of-scope endpoints.
+    let expected: Vec<_> = ["lo)", "a,", "x[", "start", "stop", "b)"]
         .iter()
-        .map(|s| ("E3012", 1, source.find(s).unwrap() + 1))
+        .map(|s| {
+            (
+                if *s == "x[" { "E4004" } else { "E3012" },
+                1,
+                source.find(s).unwrap() + 1,
+            )
+        })
         .collect();
     assert_eq!(positions(&errors[0]), expected);
 }

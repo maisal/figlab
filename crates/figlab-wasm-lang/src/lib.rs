@@ -1,7 +1,11 @@
 //! Language worker entry point. This module has no array store or interpreter.
 
-use figlab_lang::{parser::FileKind, service};
-use serde::Serialize;
+use figlab_lang::{
+    checker::semantic::{Dimensions, Element, Entry, Project, Signature},
+    parser::FileKind,
+    service,
+};
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 /// Identify the loaded module in the production smoke test.
@@ -34,15 +38,100 @@ struct Analysis<'a> {
     diagnostics: Vec<Diagnostic>,
 }
 
+// The worker owns a versioned NameIndex. Ignore display metadata such as help.
+#[derive(Deserialize)]
+struct Index {
+    folder: String,
+    entries: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Item {
+    Folder {
+        path: String,
+    },
+    Variable {
+        path: String,
+        r#type: String,
+    },
+    Array {
+        path: String,
+        r#type: String,
+        shape: Vec<u64>,
+        coordinates: Vec<bool>,
+    },
+    Function {
+        path: String,
+        inputs: Vec<String>,
+        params: Vec<String>,
+    },
+}
+
+fn element(kind: &str) -> Element {
+    match kind {
+        "text" | "string" => Element::Text,
+        "complex128" => Element::Complex,
+        "number" | "float32" | "float64" | "int8" | "int16" | "int32" | "int64" | "uint8"
+        | "uint16" | "uint32" | "uint64" | "datetime" => Element::Number,
+        _ => Element::Unknown,
+    }
+}
+
+impl From<Index> for Project {
+    fn from(index: Index) -> Self {
+        let mut project = Self {
+            current: index.folder,
+            ..Self::default()
+        };
+        for item in index.entries {
+            let (key, entry) = match item {
+                Item::Folder { path } => (path, Entry::Folder),
+                Item::Variable { path, r#type } => (path, Entry::Variable(element(&r#type))),
+                Item::Array {
+                    path,
+                    r#type,
+                    shape,
+                    coordinates,
+                } => (
+                    path,
+                    Entry::Array(element(&r#type), Dimensions::known(&shape, &coordinates)),
+                ),
+                Item::Function {
+                    path,
+                    inputs,
+                    params,
+                } => {
+                    project.functions.insert(
+                        path,
+                        Signature {
+                            inputs: inputs.len(),
+                            parameters: params,
+                        },
+                    );
+                    continue;
+                }
+            };
+            project.entries.insert(key, entry);
+        }
+        project
+    }
+}
+
 /// Return lexical spans and checker diagnostics at physical source positions.
 #[wasm_bindgen]
-pub fn analyze(source: &str, functions: bool) -> Result<String, JsError> {
+pub fn analyze(source: &str, functions: bool, index: Option<String>) -> Result<String, JsError> {
     let kind = if functions {
         FileKind::Function
     } else {
         FileKind::Command
     };
-    let (spans, errors) = service::analyze(kind, source);
+    let project = index
+        .as_deref()
+        .map(serde_json::from_str::<Index>)
+        .transpose()?
+        .map(Project::from);
+    let (spans, errors) = service::analyze_with_project(kind, source, project.as_ref());
     let tokens = spans
         .into_iter()
         .map(|span| Token {

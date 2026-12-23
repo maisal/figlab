@@ -1,7 +1,10 @@
 //! Check the names and calls in pure function definitions (language.md 6–8).
 
 use crate::{
-    checker::CommandError,
+    checker::{
+        CommandError,
+        semantic::{self, Project},
+    },
     error_summary,
     help::{BUILTINS, Catalog, check_function_name},
     lexer::{Diagnostic, Position},
@@ -44,16 +47,16 @@ pub fn check_functions(files: &[Parsed<'_>]) -> Result<Catalog, Vec<Vec<CommandE
 }
 
 // An editor snapshot can refer to functions defined in other documents.
-pub(crate) fn check_document(file: &Parsed<'_>) -> Vec<CommandError> {
-    check(std::slice::from_ref(file), Scope::Document)
+pub(crate) fn check_document(file: &Parsed<'_>, project: Option<&Project>) -> Vec<CommandError> {
+    check(std::slice::from_ref(file), Scope::Document(project))
         .1
         .pop()
         .unwrap()
 }
 
 #[derive(Clone, Copy)]
-enum Scope {
-    Document,
+enum Scope<'a> {
+    Document(Option<&'a Project>),
     Project,
 }
 
@@ -70,7 +73,7 @@ fn diagnostic(error: Diagnostic) -> CommandError {
     CommandError::new(error.code, error.at, error_summary(error.code))
 }
 
-fn check(files: &[Parsed<'_>], scope: Scope) -> (Catalog, Vec<Vec<CommandError>>) {
+fn check(files: &[Parsed<'_>], scope: Scope<'_>) -> (Catalog, Vec<Vec<CommandError>>) {
     let mut errors = Vec::new();
     let mut definitions = Vec::new();
     let mut names = BTreeMap::new();
@@ -152,7 +155,19 @@ fn check(files: &[Parsed<'_>], scope: Scope) -> (Catalog, Vec<Vec<CommandError>>
                             ),
                         ));
                     }
-                } else if matches!(scope, Scope::Project) || check_function_name(*name).is_err() {
+                } else if let Scope::Document(Some(project)) = scope
+                    && let Some(sig) = project.functions.get(name.text)
+                {
+                    if args.len() != sig.inputs + sig.parameters.len() || !named.is_empty() {
+                        issues.push(CommandError::new(
+                            "E4010",
+                            name.start,
+                            error_summary("E4010"),
+                        ));
+                    }
+                } else if !matches!(scope, Scope::Document(None))
+                    || check_function_name(*name).is_err()
+                {
                     issues.push(CommandError::new(
                         "E3001",
                         name.start,
@@ -162,6 +177,7 @@ fn check(files: &[Parsed<'_>], scope: Scope) -> (Catalog, Vec<Vec<CommandError>>
             }
             _ => {}
         });
+        semantic::check_body(&files[def.file], def.body, issues);
         definitions[index].calls = calls;
     }
     check_cycles(&definitions, &mut errors);

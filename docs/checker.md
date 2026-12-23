@@ -1,29 +1,36 @@
 # Checking commands without running them
 
 Parse a command file with `figlab_lang::parser::parse`, then pass the result
-to `figlab_lang::checker::check_commands`. The [language worker](development.md#23-language-service-in-m4) uses this step.
-The same checks will be available through `figlab check`.
+to `figlab_lang::checker::semantic::check`. The [language worker](development.md#23-language-service-in-m4)
+uses the same checker through `service::analyze_with_project`.
 
 The parser recognizes command names from [the catalog](../spec/commands.json).
 A different first word can start an assignment or expression
 ([language.md 3.1](language.md#31-notes)). The checker visits each statement
-the parser retained. It checks each loop body once, even for an empty range.
+the parser retained. It checks each loop body even for an empty range.
 
 - `Parsed::errors` holds the lexical and syntax diagnostics.
-- `check_commands` returns the semantic errors in physical source order.
+- `semantic::check` includes those diagnostics and returns all errors in physical source order.
   Each has a code, a one-based line and column, and an English message.
   A statement can have several independent errors.
-- Neither step opens files, reads arrays, or changes a project.
+- Neither step opens files, reads samples, or changes the caller's project.
+- The lower-level `checker::check_commands` checks the catalog and definition
+  names alone. It leaves parser diagnostics in `Parsed::errors`.
 
 ## Checks in this pass
 
 | Codes | What is checked |
 |---|---|
+| E3001–E3003 | Missing names, conflicts between kinds and names that differ only in case |
 | E3004 | Reserved words and command names in definitions of variables, arrays and folders, including loop variables and explicit import names |
+| E3005–E3008 | Loop variable conflicts and writes, assignment to a missing name and command replacements |
 | E4001, E4002, E4006 | Unknown, repeated and missing required options |
 | E4003, E4004 | Positional count, `vs`, allowed indices on positional arguments, literal types and list and record element types |
 | E4005 | Enum words, named colors, positive finite lengths, integer values and numeric limits |
 | E4007, E4008 | `cd` inside a loop and the parent folder argument outside `cd` |
+| E4009–E4011 | Array ranks, call arguments and fit model signatures |
+| E5003 | Incompatible known shapes in expressions and assignments |
+| E5006 | Invalid literal trace names in `as` |
 
 For example, `load "scan.csv" header=3` has two errors. E4006 points to
 `load` because `from` is required. E4005 points to `3` because the catalog
@@ -37,10 +44,39 @@ at the start of the argument. For example, `help vs fit` points to `vs`.
 The parent folder argument `..` still gives E4008. The runner looks up
 the name in the session only after these checks pass.
 
-A clean result leaves further checks for later passes. These include name
-resolution, expression types, array dimensions, fit parameter names and
-constraints between options. A reference to an unknown project array or user
-model can pass this step.
+## Project metadata
+
+Pass `None` when checking a file on its own. External names and user models
+may exist. The checker still follows declarations, checks expressions and
+rejects known type errors. For example, `let x = zeros(4)` fails in either mode.
+
+Pass `Some(&project)` to resolve names against a snapshot. Build a
+`semantic::Project` from a core store index with `Project::from(&index)`.
+Use `set_functions` with the checked help catalog. Source and graph maps are
+optional. An omitted map defers unknown names. An empty map means no names
+are registered. The language worker supplies names, types, dimensions,
+coordinate flags and function signatures. It never receives sample buffers.
+
+Successful declarations update a local copy in script order. A load with
+explicit names can declare arrays without reading a file. When the file
+determines the names, missing children of that folder are unknown. Fit
+results include the model parameters, their errors and the derived values.
+Only `init`, `bounds` and `fix` name parameters. For example,
+`sigma=[1,1]` supplies two weights. A missing input does not hide a bad
+model or parameter. A failed command leaves the local copy unchanged.
+Checks that need actual data, such as coordinate conflicts, wait for execution.
+
+For grouped and stacked bars the category column is X. For counts it is Y.
+The checker requires a string array when the column type is known.
+It resolves literal overlay paths against the folder index. It also checks
+literal names in `hidden` when the graph's trace names are known.
+
+The checker visits a range or list body once. For `folders` and `arrays`
+it resolves each known project member in turn. A loop variable is read-only
+and goes out of scope at `end`. A folder variable can receive arrays through
+`load ... into=d`. When the collection is known to be empty, the checker
+reports errors inside the body and discards its changes at `end`.
+The checker never runs a loop.
 
 ## Execution
 
@@ -79,8 +115,9 @@ A function can call another one later in the file or in a different file.
   returns to a function on the active path, including a direct self-call.
 
 When the language worker inspects one function file, it checks local calls
-and defers a missing function only if another file could define it.
+and uses the indexed signatures for calls to other files. Without a snapshot
+it defers a missing function only if another file could define it.
 A command or fit model used as a function gives E3001 in both modes.
-The worker still checks every expression inside the arguments. Checking built-in argument types
-and counts, inferring expression types and running functions remain separate
-work.
+The worker still checks expressions inside arguments. The same expression
+checker visits function bodies and command files. It checks built-in signatures
+and known types while leaving the types of formal arguments open.
