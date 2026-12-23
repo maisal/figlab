@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkExamples } from "./examples.mjs";
 
 const root = join("tests", "lang");
 const target = resolve(process.env.CARGO_TARGET_DIR || "target");
@@ -52,10 +53,14 @@ for (const path of scripts) {
   }
 }
 
-// Parsing must not inspect inputs, even beside a malformed fixture tree.
-wasm.check("parse.figc", Buffer.from(""), Buffer.from('{"doc":"Parse","mode":"parse","errors":[]}'), {
-  fixtures: () => assert.fail("unexpected access to inputs/README.txt"),
-});
+checkExamples(target, check);
+
+// Neither parsing nor checking a document needs an execution host.
+for (const mode of ["parse", "check"]) {
+  wasm.check("sample.figc", Buffer.from('export g "unused.svg"\n'), Buffer.from(JSON.stringify({
+    doc: "Do not export a figure", mode, errors: [],
+  })), { fixtures: () => assert.fail("unexpected access to inputs/") });
+}
 
 // A missing file can be an expected script error. An unreadable fixture cannot.
 const host = {

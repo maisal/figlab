@@ -15,9 +15,9 @@ Exit status is 0 on success, 1 on failure and 2 for incorrect usage.
 An empty suite, an incomplete or ambiguous pair, a malformed expectation or a link inside the tree fails the run.
 An empty source file is a valid case.
 
-The CLI supports `parse`. In `run` it executes the [M2 commands](m2/README.md)
+The CLI supports `parse` and `check` for both file kinds. In `run` it executes the [M2 commands](m2/README.md)
 and [expression statements, definitions and assignments](#expressions).
-A `check` case or a `.figf` file in `run` mode fails as unsupported.
+A `.figf` file in `run` mode fails as unsupported.
 The Rust CI job runs the CLI on `tests/lang` through its integration tests.
 
 ### Running the same cases on wasm
@@ -27,6 +27,14 @@ The web CI job also runs this task through `mise run check:web`.
 The task builds the native CLI and a separate wasm example for testing.
 Both use the same Rust parser, runner, graph rendering and result checks.
 The example embeds the bundled Arimo font. The app does not ship this module.
+
+The [documentation test](examples.mjs) reads the code blocks marked `figc` or `figf`
+in [language.md](../../docs/language.md) and [spec.md](../../docs/spec.md).
+Both targets check each block as a separate document. A loop or an export
+in a documentation example is checked without executing it.
+The [project functions example](../../docs/functions.md) also runs in a fresh
+project on both targets. The test uses the documented procedure file and
+checks the scalar and vector results.
 
 [The Node host](check.mjs) runs the native suite first to validate the file tree.
 It passes the original source and expectation bytes to wasm.
@@ -88,7 +96,7 @@ Each test is a source file and its expected result:
 
 - `mode` says how far the file is processed:
   - `parse`: lexing and parsing only (language.md Sections 2 and 3). Only E1xxx and E2xxx errors can occur. Names are not looked up, so undefined names are fine. Command names come from `spec/commands.json`.
-  - `check`: also names and types, without running (E1xxx to E4xxx).
+  - `check`: check one document without running it. Use the same diagnostics as the editor without a project index. Keep local declarations and known types. Defer unknown external names. The checker never reads fixture inputs or writes exports.
   - `run`: the file runs in a fresh session with the setup described in its folder. `outputs` lists the files the script writes relative to the project directory. An empty list means no files are written.
 - `errors` lists every error that the file must report, in order. An empty list means the file must be accepted with no errors.
 - Only the code and the position are compared. Messages may change.

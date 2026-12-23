@@ -1,0 +1,5 @@
+{
+  "doc": "Resolve the local array and graph. Defer the external signal. Do not run the loop or the export.",
+  "mode": "check",
+  "errors": []
+}

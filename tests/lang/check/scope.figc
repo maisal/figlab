@@ -1,0 +1,7 @@
+array x = [1, 2, 3]
+graph g
+plot g signal vs x
+for i in 0..2 do
+    x[i] = i
+end
+export g "unused.svg"

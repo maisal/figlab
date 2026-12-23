@@ -1,0 +1,9 @@
+{
+  "doc": "Keep physical code-point positions and report independent command, syntax and loop errors.",
+  "mode": "check",
+  "errors": [
+    { "code": "E4005", "line": 1, "column": 26 },
+    { "code": "E2001", "line": 2, "column": 8 },
+    { "code": "E4007", "line": 4, "column": 5 }
+  ]
+}

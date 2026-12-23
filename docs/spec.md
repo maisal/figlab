@@ -197,7 +197,7 @@ flowchart LR
 
 ### 6.2 Examples
 
-```
+```figc
 mkdir sample1
 cd sample1
 source raw                                        // register the source folder (a folder picker opens the first time)
@@ -226,7 +226,7 @@ Function definitions (`fn`) are written in user function files (6.4).
 
 Use `for` to apply the same processing to several data sets. Only integer ranges, lists, lists of folders, and lists of arrays can be iterated (language.md 5.5).
 
-```
+```figc
 load "scan*.csv" from=raw format=csv header=1 into=root.scans   // one folder per file
 graph fig1 width=60mm height=45mm
 for d in folders(root.scans) do
@@ -251,7 +251,7 @@ Details are in language.md Sections 1, 4, and 5.
 
 `fn` defines a function consisting of a single expression. Functions are written in `.figf` files in the project's `procedures/` folder and edited in the built-in editor. They can be used as soon as the file is saved.
 
-```
+```figf
 fn linbg(x | a, b) = a + b*x
 fn gauss2(x | a1, c1, w1, a2, c2, w2) =
     a1*exp(-((x - c1)/w1)^2) + a2*exp(-((x - c2)/w2)^2)
@@ -262,7 +262,7 @@ fn gauss2(x | a1, c1, w1, a2, c2, w2) =
 
 ### 6.5 Curve fitting
 
-```
+```figc
 fit intensity vs energy model=gauss into=fit1
 fit intensity vs energy model=gauss2
     init=(a1=1, c1=0.5, w1=0.1, a2=0.5, c2=1.2, w2=0.1)
@@ -496,7 +496,7 @@ All of this is kept in `commands.json`. The formulas of built-in models are writ
 
 For user functions, the `///` comments written just before the function become its help (language.md Section 6).
 
-```
+```figf
 /// Sum of two Gaussian peaks
 /// a1: height of the first peak
 /// c1: center of the first peak
@@ -587,7 +587,7 @@ The browser and CLI both call `figlab_graph::apply` ([ADR 0016](adr/0016-graph-o
 - Success returns a new model and an inverse operation. The inverse restores the previous settings and drawing order.
   The model is a list of graphs sorted by ID. A failed operation leaves it unchanged.
 
-```
+```figc
 graph fig1 width=60mm height=45mm font="Arimo" fontsize=9pt
 plot fig1 norm vs energy style=markers marker=circle size=3pt
 plot fig1 model style=line color=gray dash=dashed
@@ -638,7 +638,7 @@ Per-trace settings:
 
 An axis for drawing values per string category (e.g. counts per category).
 
-```
+```figc
 array n = count(sample)                      // counts per category; category names go into the dimension labels
 plot fig1 n style=bars                       // an array with dimension labels, so x becomes a category axis
 plot fig1 yield vs material style=bars       // material is a string array
@@ -804,7 +804,7 @@ Of the points between those breaks, keep only the minimum and maximum.
 | Parquet | One array per column | v1 |
 | HDF5 / NeXus | Read with h5wasm (HDF5 compiled to wasm) | Future |
 
-```
+```figc
 source raw
 load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=shift_jis
     names=[energy, intensity, err] into=sample1

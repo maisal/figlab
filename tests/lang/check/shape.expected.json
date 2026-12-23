@@ -1,0 +1,5 @@
+{
+  "doc": "Report a shape mismatch known from the local array without running the assignment.",
+  "mode": "check",
+  "errors": [{ "code": "E5003", "line": 2, "column": 1 }]
+}

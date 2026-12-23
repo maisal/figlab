@@ -155,10 +155,13 @@ fn rejects_directory_links_without_following_them() {
 }
 
 #[test]
-fn unsupported_and_malformed_cases_never_pass() {
+fn malformed_cases_never_pass() {
     let suite = Suite::new();
     for (name, expected) in [
-        ("check", r#"{"doc":"Check","mode":"check","errors":[]}"#),
+        (
+            "check",
+            r#"{"doc":"Check","mode":"check","errors":[],"outputs":[]}"#,
+        ),
         (
             "run",
             r#"{"doc":"Missing outputs","mode":"run","errors":[]}"#,
@@ -176,9 +179,23 @@ fn unsupported_and_malformed_cases_never_pass() {
         suite.write(&format!("{name}.expected.json"), expected);
     }
     let errors = suite.failure();
-    assert!(errors.contains("check.expected.json: unsupported mode 'check'"));
+    assert!(errors.contains("check.expected.json: unknown field `outputs`"));
     assert!(errors.contains("run.expected.json: missing field `outputs`"));
     assert!(errors.contains("0 passed, 7 failed"), "{errors}");
+}
+
+#[test]
+fn check_catches_incorrect_positions_and_does_not_access_inputs() {
+    let suite = Suite::new();
+    suite.write("inputs", "Reading a fixture map here would fail.");
+    suite.write("sample.figc", "plot g y label=\"🚀\" style=bad\n");
+    suite.write(
+        "sample.expected.json",
+        r#"{"doc":"Wrong position","mode":"check","errors":[{"code":"E4005","line":1,"column":27}]}"#,
+    );
+    let failure = suite.failure();
+    assert!(failure.contains("sample.figc: diagnostic 1:"), "{failure}");
+    assert!(failure.contains(r#""column":26"#), "{failure}");
 }
 
 #[test]

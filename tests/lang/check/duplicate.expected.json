@@ -1,0 +1,5 @@
+{
+  "doc": "Check documentation on a function definition without installing it.",
+  "mode": "check",
+  "errors": [{ "code": "E3010", "line": 3, "column": 5 }]
+}

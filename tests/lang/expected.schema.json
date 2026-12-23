@@ -17,7 +17,7 @@
       "minLength": 1
     },
     "mode": {
-      "description": "parse: lexing and parsing only (docs/language.md Sections 2 and 3, errors E1xxx and E2xxx). check: also names and types, without running (E1xxx to E4xxx). run: run the file.",
+      "description": "Parse checks syntax. Check also reports diagnostics available from local declarations and types without running the file or loading a project. Run executes the file.",
       "enum": ["parse", "check", "run"]
     },
     "arrays": {

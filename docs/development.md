@@ -439,7 +439,7 @@ CI jobs (`ci.yml`):
 | Job | Content |
 |---|---|
 | rust | Format check, clippy (warnings are errors), Rust tests including `figlab test tests/lang`, and a wasm target check of all boundary packages |
-| lang | Schema and consistency checks of `spec/*.json` and the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). Checking the code examples in docs/ will follow when `figlab check` is available |
+| lang | Schema and consistency checks of `spec/*.json` and the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). The web job also checks the marked language examples in `docs/language.md` and `docs/spec.md` on native and wasm |
 | english | Fails if CJK text appears outside test fixtures (6.4) |
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
 | determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, ARM64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
