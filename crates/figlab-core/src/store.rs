@@ -1,5 +1,8 @@
 //! Named arrays, variables and folders. Source registrations live outside this store.
 
+mod folders;
+pub use folders::FolderError;
+
 use crate::array::{Coordinates, NumericArray};
 use crate::data::{Array, ElementType, WriteError};
 use crate::names::{NameError, validate_name};
