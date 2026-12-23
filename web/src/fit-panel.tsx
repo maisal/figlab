@@ -20,6 +20,8 @@ type Props = {
   range: [number, number] | null;
   selected: boolean;
   onClear: () => void;
+  onOff?: () => void;
+  savedFit?: boolean;
   request: (options: FitRequest, signal: AbortSignal) => Promise<FitResult>;
   onResult: (result: FitResult | null) => void;
   disabled: boolean;
@@ -362,6 +364,11 @@ export function FitPanel(props: Props) {
     <section class="fit-panel" aria-label="Quick Fit">
       <h2>Quick Fit</h2>
       <fieldset disabled={disabled || !available}>
+        {props.savedFit && !chosen.value && (
+          <button type="button" onClick={props.onOff}>
+            Clear saved fit
+          </button>
+        )}
         <div class="fit-controls">
           <label>
             Model
@@ -372,6 +379,7 @@ export function FitPanel(props: Props) {
                 lastRun.current = null;
                 chosen.value = event.currentTarget.value;
                 if (chosen.value) lastModel = chosen.value;
+                else props.onOff?.();
               }}
             >
               <option value="">Off</option>

@@ -15,6 +15,7 @@ export type Trace = {
   y: `root.${string}`;
   xAxis: "bottom";
   yAxis: "left";
+  overlay?: string;
   visible?: boolean;
   style: {
     mode: "line" | "bars";

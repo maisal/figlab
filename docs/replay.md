@@ -17,7 +17,15 @@ A committed view updates the saved graph in one reversible step.
 The host supplies the current graph for the edit and owns its undo record.
 The shared runner also handles [bars and histograms](../tests/lang/graphs/bars.figc).
 The CLI and the compute worker derive bar positions from the same input columns.
-Browser recording remains separate work in #135.
+The [plot bridge](../web/src/bridge.ts) queues one statement or GUI action at a time.
+The compute worker prepares the data. The main thread accepts the graph edit through Rust.
+A cancelled request cannot publish a fit even if its worker reply arrives later.
+The [worker test](../tools/check-worker.mjs) holds replies to check both orders.
+
+The [browser replay test](../web/e2e/project.mjs) compares the saved history with a
+fresh session. It checks arrays, fit results, graph state and SVG bytes.
+The test also runs the recorded file in the CLI.
+The bridge targets the single Quick Plot panel. The editor and table editing are separate work.
 
 ## How to test a recording
 
@@ -101,6 +109,10 @@ A direct load of the repeated labels without `names` still fails with E3008.
 Check E3003 for `rate,Rate`, even with replacement.
 Use `replace=true` only for the intended targets of a correction. If the set of names changes,
 choose a fresh destination and point the new traces there. Leave unrelated project arrays intact.
+Record `cd root.scan1` when switching to that folder. The runner accepts a
+folder path or `cd ..`. Later local names resolve in the same folder on replay. A command that changes
+the current folder leaves the displayed table, its selection and Quick Fit inputs
+on the original data. Correcting those columns in place keeps the command folder.
 
 ## Graph and view actions
 
@@ -235,7 +247,10 @@ Recompute from those paths when the data changes. Changing a bin count to 0 or 1
 
 Record the fit and its binding as one GUI edit. An export or save ends the coalescing window.
 A failed final request leaves the last committed result in place. Ignore replies for superseded requests.
-The summary of a fit is a comment in the formatted history. Only the accepted fit and binding run again.
+The summary of a fit is a comment in the formatted history.
+Include parameter errors and chi-square. A rejected command keeps the last fit group open.
+Export during an initial-value preview writes the data alone. The recorded commands
+clear the bindings for that export and restore them immediately afterwards. Only the accepted fit and binding run again.
 
 The trace stores the result folder path. Bind only after checking the folder and the complete set of parameters.
 Read `model_name`, `range_min`, `range_max` and the named parameters from it.

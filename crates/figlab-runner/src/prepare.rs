@@ -31,6 +31,7 @@ fn column<'a>(expr: &'a Expr<'a>) -> Option<Column<'a>> {
 }
 
 pub(super) enum Action<'a> {
+    ChangeFolder(String, Position),
     Help(Option<Token<'a>>),
     Source(Token<'a>),
     Load {
@@ -128,6 +129,14 @@ pub(super) fn prepare<'a>(
     let inputs: Vec<_> = args.iter().map(|arg| &file[arg.value]).collect();
     let read_options = || supported_options(file, *name, spec, options);
     let action = match (name.text, inputs.as_slice()) {
+        ("cd", [path]) => {
+            let name = match &path.kind {
+                ExprKind::Parent => "..".to_string(),
+                ExprKind::Ref(parts) => eval::path(parts),
+                _ => return Err(form()),
+            };
+            Action::ChangeFolder(name, path.start)
+        }
         ("help", []) => Action::Help(None),
         ("help", [topic]) => Action::Help(Some(word(topic).ok_or_else(form)?)),
         ("source", [source]) => Action::Source(word(source).ok_or_else(form)?),

@@ -22,6 +22,7 @@ Graphs that span multiple tables can be viewed and exported.
 Quick Fit needs a single table with one shared X and distinct Y columns.
 The worker stores command imports in the same project as the plot.
 An import cannot overwrite columns in the active table or inputs to saved graphs.
+The active table stays protected when a command changes the current folder.
 It can replace other arrays in the same folder with `replace=true`.
 When a column changes type, the save backs up and removes the old payload.
 Only files listed in the open project can be removed.
@@ -39,9 +40,12 @@ The worker uses those exact bytes to move a drop into the project module
 on its first save or command import. Later saves reuse that module's arrays.
 The worker reads and writes project arrays in chunks of at most 128 KiB.
 No project arrays pass through the page.
-The browser preserves existing history. It formats a new drop and the
-saved graph selection as commands. Recording each intermediate action,
-fit and export is tracked in [#135](https://github.com/maisal/figlab/issues/135).
+Saving appends the accepted commands to `history.figc`.
+The [recording](replay.md) includes import settings, graph and view edits,
+the last accepted fit in each group and successful SVG exports.
+Opening restores the saved result folders and draws the curve without running a fit.
+Use **Clear saved fit** to remove the curve and keep the result folder.
+A failed save keeps the pending commands for a retry.
 
 ## Opening a project
 

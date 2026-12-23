@@ -146,6 +146,7 @@ fn response(
         "iterations": result.map_or(0, |r| r.iterations),
         "preview": result.is_none(),
         "converged": result.is_some_and(|r| r.converged),
+        "chisq": result.map(|r| r.chisq),
         "chisqRed": result.map(|r| r.chisq_red),
         "curve": curve,
     })
@@ -171,7 +172,6 @@ impl Selected {
                 .get(role)
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("expected a column name"))?;
-            let name = name.strip_prefix("root.").unwrap_or(name);
             if samples.text_column(name).is_some() {
                 return Err(if role == "sigma" {
                     invalid("sigma must be numeric")

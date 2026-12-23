@@ -330,10 +330,29 @@ fn help_argument_errors_match_the_checker_in_code_and_position() {
 }
 
 #[test]
+fn recorded_folder_change_resolves_local_columns() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    session
+        .store_mut()
+        .create_folder("scan1", figlab_core::store::OnConflict::Reject)
+        .unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"cd root.scan1\narray rate = [2, 4]\ncd ..\nroot.scan1.rate[0]",
+    )
+    .unwrap();
+    assert_eq!(session.store().current_folder(), "root");
+    assert!(run(&mut session, &mut host, b"cd missing").is_err());
+    assert_eq!(session.store().current_folder(), "root");
+}
+
+#[test]
 fn checks_command_table_before_subset_and_name_resolution() {
     for (line, code, column) in [
         ("source ..", "E4008", 8),
-        ("cd ..", "E5011", 1),
+        ("mkdir sample", "E5011", 1),
         ("load 1 2 who=1", "E4003", 1),
         ("load 1 who=1", "E4001", 8),
         ("load 1 header=3 header=1", "E4002", 17),

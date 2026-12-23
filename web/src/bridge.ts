@@ -1,13 +1,15 @@
-import type { Sources } from "./source";
+import { replayLoad, type Sources } from "./source";
+import { Recording, graphCommands, viewCommand, binding } from "./recording";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
 import { applyViewOperation, definedView } from "./view";
 import type { Bounds } from "./navigation";
-import type { Graph } from "./graph";
+import type { Graph, GraphOperation } from "./graph";
 import type { FunctionEntry } from "./language-messages";
 import type { Selection } from "./selection";
 import type {
+  CommandReply,
   Overrides,
   ImportSample,
   HoverPaths,
@@ -38,6 +40,12 @@ export type View = {
   logY: boolean;
 };
 export interface PlotBridge {
+  history(): Promise<string>;
+  runCommand(
+    text: string,
+    sources?: Pick<Sources, "entries">,
+  ): Promise<{ graph?: Graph; log: string[]; file?: string; svg?: string }>;
+  clearFit(): Promise<Graph | undefined>;
   /** Run one source or load command and return the committed project paths. */
   runImport(
     command: string,
@@ -74,7 +82,7 @@ export interface PlotBridge {
   /** Store the current plot ranges, scales and visibility through Rust. */
   applyView(view: View): Promise<Graph>;
   /** Request a fresh selection at export resolution. */
-  svg(fit?: FitResult | null): Promise<string>;
+  svg(fit?: FitResult | null, write?: (svg: string) => void): Promise<string>;
   dispose(): void;
 }
 
@@ -95,6 +103,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   });
 
   let graph: Graph | undefined;
+  let recording = new Recording();
+  let accepted: FitResult | undefined;
+  let dropped: File | undefined;
+  let folder = "root";
   let counter = 0;
   let pending: ((reason: Error) => void) | undefined;
   let closed: Error | undefined;
@@ -119,7 +131,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   let tail = Promise.resolve();
   let opening: Promise<unknown> | undefined;
   function schedule<T>(
-    task: () => Promise<T>,
+    task: () => Promise<T> | T,
     kind: "open" | "select" | "read" | "functions" | "import" = "read",
   ) {
     const dependency =
@@ -154,13 +166,19 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       | { fit: FitResult }
       | { functions: FunctionEntry[] }
       | { paths: string[] }
+      | { reply: CommandReply }
       | { project: ProjectInfo }
     >((resolve, reject) => {
       options?.signal.throwIfAborted();
       options?.signal.addEventListener("abort", cancel, { once: true });
       pending = reject;
       // A fresh graph model belongs to this drop until the worker commits.
-      let model = "[]";
+      let model =
+        message.kind === "command" &&
+        message.action.type === "plot" &&
+        message.graph
+          ? JSON.stringify([message.graph])
+          : "[]";
       worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
         if (data.id !== message.id || closed) return;
         if (data.kind === "apply") {
@@ -202,7 +220,12 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             );
           }
         } else if (data.kind === "failed") reject(new Error(data.error));
-        else if (
+        else if (data.kind === "command") {
+          if (message.kind === "command" && message.action.type === "plot") {
+            [data.reply.refreshed] = JSON.parse(model) as Graph[];
+          }
+          resolve(data);
+        } else if (
           data.kind === "imported" ||
           data.kind === "project" ||
           data.kind === "functions" ||
@@ -265,38 +288,276 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         }
         if (options.signal.aborted) throw new Error("Import cancelled");
       }
+      if (
+        message.kind === "open" &&
+        message.file === dropped &&
+        message.overrides &&
+        graph
+      ) {
+        await materialize();
+        message.correction = {
+          previous: folder,
+          fresh: recording.free("scan"),
+          graph,
+        };
+      }
       const result = await request(message, options);
       if (!("graph" in result)) throw new Error("Missing graph");
+      const replace = message.kind === "select" || !!message.correction;
+      if (message.kind === "open") {
+        if (!replace) {
+          recording = new Recording();
+          recording.add("source raw");
+        }
+        dropped = message.file;
+        const x = result.graph.traces[0]?.x ?? "root.x";
+        folder = x.slice(0, x.lastIndexOf("."));
+        recording.reserve(result.columns.map((c) => folder + "." + c.name));
+        try {
+          recording.add(
+            replayLoad(
+              message.file.name,
+              "raw",
+              folder,
+              result.columns,
+              message.overrides,
+              message.correction?.previous === folder,
+            ),
+          );
+          if (message.correction && message.correction.previous !== folder)
+            recording.add("cd " + folder);
+        } catch (error) {
+          // Unsupported file names still work for a one-off Quick Plot.
+          recording.block(error);
+        }
+      }
+      recording.add(
+        graphCommands(result.graph, replace, result.selection.order),
+      );
+      accepted = undefined;
       graph = result.graph;
+      checkCalendar = false;
+      barsChanged = false;
       return { ...result, graph: structuredClone(graph) };
     }, message.kind);
   }
 
+  type Action = Extract<Request, { kind: "command" }>["action"];
+  async function command(action: Action, source = graph) {
+    const data = await request({
+      kind: "command",
+      id: ++counter,
+      graph: source,
+      action,
+    });
+    if (!("reply" in data)) throw new Error("Missing command reply");
+    return data.reply;
+  }
+
+  async function materialize() {
+    for (const entry of recording.pending()) {
+      if (entry.fit) {
+        await command({ type: "run", text: entry.fit.command });
+        recording.materialized(entry.sequence);
+      }
+    }
+  }
+
+  async function importOne(
+    text: string,
+    sources: Pick<Sources, "entries">,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted();
+    await materialize();
+    const data = await request(
+      {
+        kind: "import",
+        id: ++counter,
+        command: text,
+        graph,
+        sources: [...sources.entries()],
+      },
+      signal && { signal },
+    );
+    if (!("paths" in data)) throw new Error("Missing import index");
+    recording.reserve(data.paths);
+    recording.add(text);
+    if (graph?.axes.bars) barsChanged = true;
+    checkCalendar = true;
+    return data.paths;
+  }
+
+  function applyTo(current: Graph | undefined, operation: GraphOperation) {
+    const model = apply_operation(
+      JSON.stringify(current ? [current] : []),
+      JSON.stringify(operation),
+    );
+    const graphs = JSON.parse(model) as Graph[];
+    if (graphs.length !== 1 || !graphs[0])
+      throw new Error("E5011: the plot panel displays one graph");
+    return graphs[0];
+  }
+
+  function overlay(current: Graph, id: string, path?: string) {
+    const trace = current.traces.find((t) => t.id === id);
+    if (!trace) throw new Error("Missing fit series");
+    const updated = { ...trace, overlay: path };
+    return applyTo(current, {
+      kind: "addTrace",
+      graph: current.id,
+      trace: updated,
+      replace: true,
+    });
+  }
+
+  let barsChanged = false;
+  let checkCalendar = false;
+  async function refreshBars() {
+    if (!barsChanged || !graph?.axes.bars) return;
+    graph = (await command({ type: "plot" }, graph)).refreshed ?? graph;
+    barsChanged = false;
+  }
+  async function curve(traces: Graph["traces"], shown?: FitResult | null) {
+    if (shown) return curveFor(traces, shown);
+    const curves: Float64Array[] = [];
+    for (const trace of traces) {
+      if (!trace.overlay) continue;
+      const line =
+        accepted && trace.id === accepted.series
+          ? curveFor(traces, accepted)
+          : (await command({ type: "overlay", path: trace.overlay })).curve;
+      if (!line || line.length !== 2050) throw new Error("Invalid fit overlay");
+      curves.push(line);
+    }
+    if (!curves.length) return;
+    if (curves.length === 1) return curves[0];
+    const packed = new Float64Array(curves.length * 2050);
+    curves.forEach((line, i) => {
+      packed.set(line, i * 2050);
+    });
+    return packed;
+  }
+
+  async function exportGraph(fit?: FitResult | null) {
+    if (!graph) throw new Error("No file is open");
+    await refreshBars();
+    if (checkCalendar && graph.axes.xTimeOrigin !== undefined) {
+      await command({
+        type: "run",
+        text: "export " + graph.id + ' "check.svg"',
+      });
+      checkCalendar = false;
+    }
+    const json = JSON.stringify(graph);
+    const { bounds, logX, logY } = definedView(graph);
+    const traces = graph.traces.filter((t) => t.visible !== false);
+    const { points, counts } = await selectLines(
+      {
+        kind: "svg",
+        widthPt: plot_width(json),
+        xRange: bounds ? [bounds[0], bounds[1]] : undefined,
+        logX,
+        logY,
+      },
+      { ...graph, traces },
+    );
+    return renderer.export_svg_lines(
+      json,
+      points,
+      counts,
+      fit?.preview ? undefined : await curve(traces, fit),
+    );
+  }
+
   return {
-    runImport(command, sources, signal) {
-      const bindings = [...sources.entries()];
+    history() {
+      return schedule(
+        async () =>
+          (await command({ type: "history", text: recording.text() }))
+            .history ?? "",
+      );
+    },
+    runCommand(text, sources = new Map()) {
       return schedule(async () => {
-        const data = await request(
-          { kind: "import", id: ++counter, command, graph, sources: bindings },
-          signal && { signal },
-        );
-        if (!("paths" in data)) throw new Error("Missing import index");
-        return data.paths;
-      }, "import");
+        if (/^(?:\s|\/\/[^\n]*\n)*(?:source|load)\b/.test(text)) {
+          await importOne(text, sources);
+          return { log: [] };
+        }
+        await materialize();
+        const reply = await command({ type: "run", text });
+        if (reply.paths) {
+          recording.reserve(reply.paths);
+          barsChanged = true;
+          checkCalendar = true;
+          accepted = undefined;
+        }
+        if (reply.operation) {
+          const next = applyTo(graph, reply.operation);
+          graph =
+            graph?.axes.bars || next.axes.bars
+              ? ((await command({ type: "plot" }, next)).refreshed ?? next)
+              : next;
+          accepted = undefined;
+        }
+        if (reply.operation) barsChanged = false;
+        const file = reply.export;
+        const svg = file ? await exportGraph() : undefined;
+        const summaries =
+          reply.log?.filter(
+            (line) => line.startsWith("// ") && line.includes("chisq="),
+          ) ?? [];
+        recording.add([text, ...summaries].join("\n"));
+        return {
+          graph: structuredClone(graph),
+          log: reply.log ?? [],
+          file,
+          svg,
+        };
+      });
+    },
+    clearFit() {
+      return schedule(() => {
+        if (!graph) return;
+        for (const trace of graph.traces) {
+          if (trace.overlay) {
+            graph = overlay(graph, trace.id);
+            recording.add(binding(graph, trace));
+          }
+        }
+        accepted = undefined;
+        return structuredClone(graph);
+      });
+    },
+    runImport(text, sources, signal) {
+      return schedule(() => importOne(text, sources, signal), "import");
     },
     project(action) {
       return schedule(
         async () => {
+          if (action.action === "save") {
+            await materialize();
+            await refreshBars();
+          }
           const project =
-            action.action === "save" ? { ...action, graph } : action;
+            action.action === "save"
+              ? { ...action, graph, commands: recording.text() }
+              : action;
           const result = await request({
             kind: "project",
             id: ++counter,
             project,
           });
           if (!("project" in result)) throw new Error("Missing project");
-          if (action.action === "open")
+          if (action.action === "open") {
+            recording = new Recording();
+            recording.reserve(result.project.paths ?? []);
             graph = structuredClone(result.project.plot?.graph);
+            accepted = undefined;
+            dropped = undefined;
+            barsChanged = false;
+            checkCalendar = false;
+          } else if (action.action === "save") recording.saved();
           return result.project;
         },
         action.action === "open" ? "open" : "read",
@@ -345,8 +606,35 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       return schedule(async () => {
         // A replaced panel can still have a fit waiting behind a draw.
         signal.throwIfAborted();
-        const data = await request({ kind: "fit", id: ++counter, options });
+        const trace = graph?.traces.find(
+          (t) => t.y.endsWith("." + options.y) && t.x.endsWith("." + options.x),
+        );
+        const inputs = trace
+          ? {
+              ...options,
+              x: trace.x,
+              y: trace.y,
+              sigma:
+                options.sigma &&
+                trace.y.slice(0, trace.y.lastIndexOf(".") + 1) + options.sigma,
+            }
+          : options;
+        const data = await request({
+          kind: "fit",
+          id: ++counter,
+          options: inputs,
+        });
         if (!("fit" in data)) throw new Error("Missing fit result");
+        signal.throwIfAborted();
+        if (graph && trace && !options.preview) {
+          const plan = recording.planFit(graph, trace, options, data.fit);
+          let next: Graph = graph;
+          for (const t of graph.traces)
+            if (t.id !== trace.id && t.overlay) next = overlay(next, t.id);
+          graph = overlay(next, trace.id, plan.path);
+          plan.commit();
+          accepted = { ...data.fit, series: trace.id };
+        }
         return data.fit;
       });
     },
@@ -375,6 +663,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         if (!(columns >= 1 && columns <= 0xffffffff))
           throw new Error("Invalid plot width");
         if (!graph) throw new Error("No file is open");
+        await refreshBars();
         const current = view ?? definedView(graph);
         const traces = graph.traces.filter(
           (t) => !current.hidden.includes(t.id),
@@ -407,7 +696,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           new Float64Array(bounds ?? (blankLog ? [0, 1, 0, 1] : [])),
           logX,
           logY,
-          curveFor(traces, fit),
+          await curve(traces, fit),
         );
         const effective = Array.from(renderer.view_bounds()) as Bounds;
         const length = renderer.draw_len();
@@ -439,32 +728,29 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           if (!points.length)
             throw new Error("Log scale needs positive data on each log axis");
         }
+        recording.add(viewCommand(updated));
         graph = updated;
         return structuredClone(updated);
       });
     },
-    svg(fit) {
+    svg(fit, write) {
       return schedule(async () => {
         if (!graph) throw new Error("No file is open");
-        const json = JSON.stringify(graph);
-        const { bounds, logX, logY } = definedView(graph);
-        const traces = graph.traces.filter((t) => t.visible !== false);
-        const { points, counts } = await selectLines(
-          {
-            kind: "svg",
-            widthPt: plot_width(json),
-            xRange: bounds ? [bounds[0], bounds[1]] : undefined,
-            logX,
-            logY,
-          },
-          { ...graph, traces },
+        const result = await exportGraph(fit);
+        write?.(result);
+        const target = "export " + graph.id + ' "' + graph.id + '.svg"';
+        // An initial-value preview exports the data alone. Restore the
+        // accepted bindings after that one export on replay.
+        const source = graph;
+        const hide = fit?.preview ? graph.traces.filter((t) => t.overlay) : [];
+        recording.add(
+          [
+            ...hide.map((t) => binding(source, t)),
+            target,
+            ...hide.map((t) => binding(source, t, t.overlay)),
+          ].join("\n"),
         );
-        return renderer.export_svg_lines(
-          json,
-          points,
-          counts,
-          fit?.preview ? undefined : curveFor(traces, fit),
-        );
+        return result;
       });
     },
     dispose() {

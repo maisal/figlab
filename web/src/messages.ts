@@ -33,6 +33,7 @@ export type PlotInfo = {
 };
 
 export type ProjectInfo = {
+  paths?: string[];
   revision: number;
   recovery: boolean;
   sources: string[];
@@ -43,7 +44,12 @@ export type ProjectInfo = {
 
 export type ProjectAction =
   | { action: "open"; dir: FileSystemDirectoryHandle }
-  | { action: "save"; dir: FileSystemDirectoryHandle; graph?: Graph }
+  | {
+      action: "save";
+      dir: FileSystemDirectoryHandle;
+      graph?: Graph;
+      commands?: string;
+    }
   | { action: "bind"; dir: FileSystemDirectoryHandle; name: string };
 
 export type TableRange = {
@@ -63,7 +69,27 @@ export type Target = {
 } & ({ kind: "screen"; columns: number } | { kind: "svg"; widthPt: number });
 
 export type HoverPaths = [Trace["x"], Trace["y"]][];
+export type CommandReply = {
+  refreshed?: Graph;
+  operation?: GraphOperation;
+  log?: string[];
+  export?: string;
+  paths?: string[];
+  history?: string;
+  curve?: Float64Array;
+};
+
 export type Request =
+  | {
+      kind: "command";
+      id: number;
+      graph?: Graph;
+      action:
+        | { type: "run"; text: string }
+        | { type: "history"; text: string }
+        | { type: "plot" }
+        | { type: "overlay"; path: string };
+    }
   | {
       kind: "import";
       id: number;
@@ -79,6 +105,7 @@ export type Request =
   | {
       kind: "open";
       capture?: boolean;
+      correction?: { previous: string; fresh: string; graph: Graph };
       id: number;
       file: File;
       overrides?: Overrides;
@@ -109,6 +136,7 @@ export type Applied = {
 export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
+  | { kind: "command"; id: number; reply: CommandReply }
   | { kind: "imported"; id: number; paths: string[] }
   | { kind: "project"; id: number; project: ProjectInfo }
   | { kind: "functions"; id: number; functions: FunctionEntry[] }

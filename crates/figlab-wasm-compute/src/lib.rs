@@ -1,6 +1,8 @@
 //! Browser entry point for the compute worker (spec.md Section 4).
 
 mod bars;
+#[cfg(feature = "projects")]
+mod commands;
 mod fit;
 mod functions;
 mod imports;
@@ -240,6 +242,8 @@ impl Samples {
             columns.push(info);
         }
         Ok(Samples {
+            #[cfg(feature = "projects")]
+            table_folder: "root".into(),
             file: file.to_owned(),
             project: figlab_io::project::Project {
                 store,
@@ -297,6 +301,9 @@ fn name_error(error: figlab_core::names::NameError) -> JsError {
 /// Columns of a single file. Only summaries, visible cells and selected points leave the worker.
 #[wasm_bindgen]
 pub struct Samples {
+    // The displayed columns do not follow local names after a script's cd.
+    #[cfg(feature = "projects")]
+    table_folder: String,
     file: String,
     project: figlab_io::project::Project,
     lines: RefCell<LineCache>,

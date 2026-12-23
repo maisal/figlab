@@ -288,8 +288,9 @@ export function App({
         overrides,
         histogram,
       );
+      const correction = overrides && current.value?.source?.file === file;
       resetPlot();
-      project.value = null;
+      if (!correction) project.value = null;
       notice.value = "";
       current.value = { file: file.name, source: { file, overrides }, ...next };
     } catch (reason) {
@@ -445,7 +446,10 @@ export function App({
         const graph = await session.applyView(view);
         current.value = { ...plot, graph };
       }
-      if (exportSvg) download(await session.svg(fit.current), plot.graph.id);
+      if (exportSvg)
+        await session.svg(fit.current, (svg) => {
+          download(svg, plot.graph.id);
+        });
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -883,6 +887,19 @@ export function App({
                       interval.value = null;
                     }}
                     request={bridge.current.fit}
+                    savedFit={plot.graph.traces.some((t) => !!t.overlay)}
+                    onOff={() => {
+                      void bridge.current
+                        ?.clearFit()
+                        .then((graph) => {
+                          if (graph && current.peek() === plot)
+                            current.value = { ...plot, graph };
+                          redraw.current?.();
+                        })
+                        .catch((reason: unknown) => {
+                          error.value = statusMessage(reason);
+                        });
+                    }}
                     onResult={onFit}
                     disabled={!!busy.value}
                   />

@@ -98,7 +98,7 @@ impl Stage for Output<'_> {
 }
 
 impl Samples {
-    fn restored(project: Project, file: String) -> Self {
+    pub(super) fn restored(project: Project, file: String) -> Self {
         let mut origins = BTreeMap::new();
         let mut columns = Vec::new();
         let mut files = BTreeMap::new();
@@ -190,6 +190,7 @@ impl Samples {
                     .saturating_mul(16),
             );
         Self {
+            table_folder: store.current_folder().to_owned(),
             file,
             project,
             lines: Default::default(),
@@ -227,7 +228,7 @@ impl Samples {
     /// Publish checked additions directly in the folder project.
     pub fn finish_import(&mut self, pending: PendingImport) -> Result<Vec<String>, JsError> {
         let summary: Value = serde_json::from_str(&self.summary)?;
-        let current = self.project.store.current_folder();
+        let current = &self.table_folder;
         let displayed = summary["columns"]
             .as_array()
             .into_iter()
@@ -236,6 +237,7 @@ impl Samples {
             .map(|name| format!("{current}.{name}"))
             .collect();
         pending.0.commit_project(&mut self.project, &displayed)?;
+        self.refresh_plot_data();
         Ok(self.project.store.index().entries.into_keys().collect())
     }
 
