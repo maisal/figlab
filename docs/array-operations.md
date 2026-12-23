@@ -1,7 +1,7 @@
-# Arithmetic on numeric arrays
+# Arithmetic and indexing on numeric arrays
 
 [`figlab_core::shaped`](../crates/figlab-core/src/shaped.rs) evaluates
-numeric operators for [language.md 4](language.md#4-expressions).
+numeric operators and indices for [language.md 4](language.md#4-expressions).
 It works on binary64 values. The interpreter handles parsing, name lookup
 and conversion from storage types. The existing Quick Plot path still uses
 `array::NumericArray`.
@@ -45,6 +45,60 @@ negative zero are false. All other numbers, including NaN, pass a nonzero
 test. Arithmetic uses the shared math layer for powers. Arithmetic results
 that are NaN use one quiet NaN bit pattern on all targets. Copying samples
 and selecting an arm of `if` preserve the original bits.
+
+## Reading a slice
+
+[`Array::read`](../crates/figlab-core/src/shaped/indexing.rs) takes one
+evaluated selector per dimension (E4009). Point indices start at zero.
+Both ends of a range count. Omitted ends refer to the first and last
+points. The core checks every explicit bound before it reads the samples.
+A fractional point index, a nonfinite bound or a bound outside the array
+gives E5001. An in-bounds point range with the last index below the first
+gives an empty slice. A coordinate range with no matching points gives
+E5002.
+
+Each range keeps its dimension, even when it selects just one point.
+The selected axis starts at its first selected coordinate and keeps
+its step and unit. A single point drops its dimension. For example,
+`m[2, ..]` reads the column at x index 2 and keeps the y coordinates.
+`m[.., 2]` reads a row and keeps the x coordinates. Selecting one point
+on every axis returns a scalar.
+
+The coordinate name must match the dimension. A wrong name, unset
+coordinates or nonfinite axis endpoints give E4004. A binary search uses
+the same coordinates as [spec.md 5.1](spec.md#51-arrays). On a decreasing
+axis, a closed range can give the bounds in numeric or sample order.
+The result always follows sample order. For coordinates 8, 6, 4,
+`x=4..6` selects 6, 4 and `x=..5` selects 8, 6.
+
+A single coordinate takes the first exact match, even on a constant axis.
+Between points the core interpolates linearly from the nearer sample.
+On an empty axis an explicit coordinate bound gives E5001. Omitting
+both bounds of a coordinate range on that axis gives E5002. For two coordinate points
+it interpolates along x first, then y. Exact matches keep their original
+bits, including missing values. Interpolated NaNs use the same quiet NaN
+as arithmetic.
+
+## Assigning a slice
+
+`Array::assign` takes an already evaluated right side
+([language.md 5.2](language.md#52-assignment)). A read returns an independent
+value, so overlapping slices use the data from before the assignment.
+For `+=` and the other compound assignments, the caller computes the
+binary expression on that data first. A single coordinate is always
+read-only (E2003), including an exact match.
+
+The right side must be a scalar or match the selected shape (E5003).
+A single point accepts only a scalar. Set coordinates must agree with
+the selected axes, including the shifted start (E5004). The destination
+keeps its shape and coordinates, including unset axes.
+
+The shared `assignment` function checks all selectors, shape and coordinates
+before returning the destination indices and values. A typed store can
+check every conversion on a copy of the iterator before it writes any
+samples. The [indexing tests](../crates/figlab-core/tests/indexing.rs)
+show this with a byte buffer. The caller owns conversion errors (E5005)
+and any metadata outside the numeric expression array.
 
 ## Allocation
 
