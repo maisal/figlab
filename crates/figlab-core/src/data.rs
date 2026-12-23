@@ -493,14 +493,30 @@ impl Array {
 
     /// Sample buffers, axis units and category labels charged to an operation.
     pub fn bytes(&self) -> usize {
-        let mut bytes = self
-            .coordinates()
-            .iter()
-            .flatten()
-            .fold(self.samples.bytes(), |n, axis| {
-                n.saturating_add(axis.unit.capacity())
-            });
+        self.additional_bytes(None)
+    }
+
+    // Cloned arrays share these buffers independently. Check identity before
+    // walking any strings, even when only the metadata has changed.
+    fn additional_bytes(&self, counted: Option<&Self>) -> usize {
+        let mut bytes = 0usize;
+        if !counted.is_some_and(|a| Arc::ptr_eq(&a.samples, &self.samples)) {
+            bytes = self.samples.bytes();
+        }
+        if !counted.is_some_and(|a| Arc::ptr_eq(&a.coordinates, &self.coordinates)) {
+            for axis in self.coordinates().iter().flatten() {
+                bytes = bytes.saturating_add(axis.unit.capacity());
+            }
+        }
         for labels in self.labels().iter().flatten() {
+            if counted.is_some_and(|a| {
+                a.labels()
+                    .iter()
+                    .flatten()
+                    .any(|old| Arc::ptr_eq(old, labels))
+            }) {
+                continue;
+            }
             bytes = bytes.saturating_add(labels.capacity().saturating_mul(TEXT_SLOT));
             for label in labels.iter() {
                 bytes = bytes.saturating_add(label.capacity());

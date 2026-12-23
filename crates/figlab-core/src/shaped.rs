@@ -208,7 +208,7 @@ impl Value {
         })
     }
 
-    fn at(&self, index: usize) -> f64 {
+    pub(crate) fn at(&self, index: usize) -> f64 {
         match self {
             Self::Scalar(x) => *x,
             Self::Array(a) => a.values[index],
@@ -238,42 +238,38 @@ fn copy_axis(axis: &Coordinates, start: f64) -> Result<Coordinates, ArrayError> 
     })
 }
 
-// Validate the whole expression before allocating a result or copying units.
-// Scalars are read directly, without filling a temporary array.
-fn evaluate<const N: usize>(
-    inputs: [&Value; N],
-    budget: usize,
-    apply: impl Fn([f64; N]) -> f64,
-) -> Result<Value, ArrayError> {
+pub(crate) struct Layout {
+    pub shape: Shape,
+    pub axes: [Option<Coordinates>; 2],
+}
+
+pub(crate) type Operand<'a> = Option<(Shape, &'a [Option<Coordinates>])>;
+
+// Text and numeric expressions have the same shape and axis rules.
+// Keep scalar positions in the input list for coordinate diagnostics.
+pub(crate) fn layout<const N: usize>(
+    inputs: [Operand<'_>; N],
+    available: &mut usize,
+) -> Result<Option<Layout>, ArrayError> {
     let mut shape = None;
-    let mut available = LIMIT;
-    for (i, input) in inputs.iter().enumerate() {
-        let Value::Array(a) = input else { continue };
+    for (right, _) in inputs.into_iter().flatten() {
         if let Some(left) = shape
-            && left != a.shape
+            && left != right
         {
-            return Err(ArrayError::ShapeMismatch {
-                left,
-                right: a.shape,
-            });
+            return Err(ArrayError::ShapeMismatch { left, right });
         }
-        shape = Some(a.shape);
-        // A repeated operand has only one sample buffer.
-        if !inputs[..i]
-            .iter()
-            .any(|earlier| std::ptr::eq(*earlier, *input))
-        {
-            available = available.checked_sub(a.bytes()).ok_or(TooLarge)?;
-        }
+        shape = Some(right);
     }
     let Some(shape) = shape else {
-        return Ok(Value::Scalar(apply(inputs.map(|input| input.at(0)))));
+        return Ok(None);
     };
 
     let mut axes = [None, None];
     for (right, input) in inputs.into_iter().enumerate() {
-        let Value::Array(a) = input else { continue };
-        for (i, axis) in a.coordinates().iter().enumerate() {
+        let Some((_, coordinates)) = input else {
+            continue;
+        };
+        for (i, axis) in coordinates.iter().enumerate() {
             let Some(axis) = axis else { continue };
             match axes[i] {
                 Some((left, old)) if !same_axis(old, axis) => {
@@ -289,18 +285,50 @@ fn evaluate<const N: usize>(
         }
     }
 
-    available = available.min(budget);
     for (_, axis) in axes.iter().flatten() {
-        available = available.checked_sub(axis.unit.len()).ok_or(TooLarge)?;
+        *available = available.checked_sub(axis.unit.len()).ok_or(TooLarge)?;
     }
-    let count = shape.point_count()?;
-    let mut values = buffer(count, available)?;
-    values.extend((0..count).map(|i| apply(inputs.map(|input| input.at(i)))));
-    let mut result = Array::new(shape, values)?;
-    for (out, axis) in result.coordinates_mut().iter_mut().zip(axes) {
+    let mut result = Layout {
+        shape,
+        axes: [None, None],
+    };
+    for (out, axis) in result.axes.iter_mut().zip(axes) {
         if let Some((_, axis)) = axis {
             *out = Some(copy_axis(axis, axis.start)?);
         }
     }
+    Ok(Some(result))
+}
+
+// Scalars are read directly, without filling a temporary array.
+fn evaluate<const N: usize>(
+    inputs: [&Value; N],
+    budget: usize,
+    apply: impl Fn([f64; N]) -> f64,
+) -> Result<Value, ArrayError> {
+    let mut available = LIMIT;
+    for (i, input) in inputs.iter().enumerate() {
+        let Value::Array(a) = input else { continue };
+        // A repeated operand has only one sample buffer.
+        if !inputs[..i]
+            .iter()
+            .any(|earlier| std::ptr::eq(*earlier, *input))
+        {
+            available = available.checked_sub(a.bytes()).ok_or(TooLarge)?;
+        }
+    }
+    available = available.min(budget);
+    let metadata = inputs.map(|v| match v {
+        Value::Scalar(_) => None,
+        Value::Array(a) => Some((a.shape(), a.coordinates())),
+    });
+    let Some(Layout { shape, axes }) = layout(metadata, &mut available)? else {
+        return Ok(Value::Scalar(apply(inputs.map(|input| input.at(0)))));
+    };
+    let count = shape.point_count()?;
+    let mut values = buffer(count, available)?;
+    values.extend((0..count).map(|i| apply(inputs.map(|input| input.at(i)))));
+    let mut result = Array::new(shape, values)?;
+    result.coordinates = axes;
     Ok(Value::Array(result))
 }

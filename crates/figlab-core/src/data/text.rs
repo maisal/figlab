@@ -1,6 +1,8 @@
 //! String selections share the numeric index and coordinate checks. Missing
 //! strings survive a slice, but have no scalar spelling in the language.
 
+mod operations;
+
 use super::*;
 use ArrayError::TooLarge;
 

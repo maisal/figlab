@@ -113,6 +113,19 @@ impl Value {
             .map_err(|e| failure(op.start, e))
     }
 
+    fn is_text(&self) -> bool {
+        matches!(self, Self::Text(_))
+            || matches!(self, Self::Array(a) if matches!(a.samples(), Samples::Text(_)))
+    }
+
+    fn text(self, at: Position) -> Result<TextValue> {
+        match self {
+            Self::Text(s) => Ok(TextValue::Scalar(s)),
+            Self::Array(a) if matches!(a.samples(), Samples::Text(_)) => Ok(TextValue::Array(a)),
+            _ => Err(mismatch(at)),
+        }
+    }
+
     pub(super) fn binary(mut self, op: Token<'_>, right: Self, mut budget: usize) -> Result<Self> {
         if let (Self::Text(a), Self::Text(b)) = (&mut self, &right) {
             return Ok(Self::Number(f64::from(match op.text {
@@ -148,6 +161,13 @@ impl Value {
             "or" => Binary::Or,
             _ => unreachable!("parser validated binary operator"),
         };
+        if self.is_text() || right.is_text() {
+            return self
+                .text(op.start)?
+                .binary_array(action, &right.text(op.start)?, budget)
+                .map(Self::Array)
+                .map_err(|e| failure(op.start, e));
+        }
         let lhs = self.numbers(op.start, &mut budget)?;
         let rhs = right.numbers(op.start, &mut budget)?;
         lhs.binary(action, &rhs, budget)
@@ -166,6 +186,11 @@ impl Value {
             return Ok(if *n != 0.0 { yes } else { no });
         }
         let condition = self.numbers(at, &mut budget)?;
+        if yes.is_text() || no.is_text() {
+            return TextValue::select_array(&condition, &yes.text(at)?, &no.text(at)?, budget)
+                .map(Self::Array)
+                .map_err(|e| failure(at, e));
+        }
         let a = yes.numbers(at, &mut budget)?;
         let b = no.numbers(at, &mut budget)?;
         condition

@@ -1,0 +1,12 @@
+array labels = ["aa", "b", ""]
+array mask = ramp(3, start=-1, unit="s") > 0
+array chosen = if mask then "pos" else labels
+array tags = "item-" + chosen
+tags += "!"
+array pair = repeat(labels, 2) + repeat(["+", "-", "*"], 2)
+array same = labels == ["aa", "B", ""]
+array names = if repeat(same, 2) then pair else "?"
+array fixed = if false then labels else "fixed"
+array ordered = "b" <= labels
+array flags = if labels == "" then "empty" else "set"
+labels[1..] += labels[..1]

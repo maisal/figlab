@@ -1,4 +1,4 @@
-# Arithmetic and indexing on numeric arrays
+# Arithmetic and indexing on arrays
 
 [`figlab_core::shaped`](../crates/figlab-core/src/shaped.rs) evaluates
 numeric operators and indices for [language.md 4](language.md#4-expressions).
@@ -45,6 +45,37 @@ negative zero are false. All other numbers, including NaN, pass a nonzero
 test. Arithmetic uses the shared math layer for powers. Arithmetic results
 that are NaN use one quiet NaN bit pattern on all targets. Copying samples
 and selecting an arm of `if` preserve the original bits.
+
+## String operations
+
+The [string operators](../crates/figlab-core/src/data/text/operations.rs)
+share the shape and coordinate checks above. A scalar string can appear
+on either side. A one-point vector still counts as an array.
+
+```
+array labels = ["low", "high", ""]
+array tags = if labels == "" then "unknown" else "sample-" + labels
+tags += "!"
+```
+
+`+` joins strings in operand order. The comparison operators compare
+Unicode code points in order, preserving case and spaces. They return
+numeric zeros and ones. A number mixed with a string gives E4004.
+Use `str` or `num` for explicit scalar conversions.
+
+An absent string differs from `""`. Concatenating a missing string gives
+a missing string. As with NaN, only `!=` is true when either operand is
+missing. A numeric mask selects each string independently. A missing
+string stays missing when its arm is chosen. Both arms must have
+compatible shapes and coordinates even if one arm supplies no samples.
+
+Before copying strings, the core checks the coordinate units, 24 bytes
+per result slot and the UTF-8 bytes of all resulting strings. Missing
+samples use a slot with no text bytes. Two input arrays can share their
+samples, axis units or label lists. Each shared buffer counts once.
+Changing labels on a copy adds only the new list and its strings. See the
+[conformance case](../tests/lang/expressions/text_operators.figc)
+for examples with matrices, coordinates and overlapping slices.
 
 ## Reading a slice
 
