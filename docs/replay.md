@@ -355,3 +355,28 @@ their unit strings and 256 KiB for the other results.
 This is a conservative estimate even for a single cell.
 Discard the oldest steps first. If a single edit cannot fit, keep the edit
 and clear older steps. A notice explains the limit. Later graph edits still work.
+
+## Release checks
+
+Run `mise run check` first. From the repository root, use the production
+build and the release CLI for these checks. The web job runs them on Linux.
+
+- `node tools/check-m4.mjs` compares the command table with CLI help and
+  the project module. It checks name conflicts, error codes and positions,
+  model expressions, canonical formatting and the six replay scripts.
+- `node web/e2e/editor.mjs` exercises CodeMirror and the language worker.
+- `node web/e2e/project.mjs` covers folder saves, reopen, data edits,
+  source access and failed writes. `node web/e2e/undo.mjs` checks restored
+  plots, data, keyboard shortcuts and history.
+- `node web/e2e/replay.mjs` checks the version in About. It exports each
+  figure in Chrome. For every export it runs the history up to that point
+  in a fresh CLI project and compares SVG bytes. At each save it compares
+  the reopened project with a fresh browser replay and checks values with
+  the CLI. This includes editing a matrix, undoing a saved paste and
+  saving the new branch to the same folder.
+
+The Chrome tests use synthetic data and private browser folders.
+Also try the standard folder picker in Chrome. On the deployed site check
+the [M2 export](../tests/figures/m2/README.md) in Chrome, Firefox and Safari.
+Compare the saved SVG with the CLI output. Record the commit and browser
+results before tagging a release.

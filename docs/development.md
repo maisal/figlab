@@ -476,7 +476,7 @@ CI jobs (`ci.yml`):
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
 | determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, ARM64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
 | numeric | Comparison with the certified values of NIST StRD |
-| web | Production build, wasm smoke test, language conformance on native and wasm, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
+| web | Production build, wasm smoke test, language conformance on native and wasm, type check, lint, format check and unit tests. Compare [the command inventory and project replay](replay.md#release-checks) with the CLI. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
 | e2e | Playwright. All features in Chromium; Quick Plot and export in Firefox and WebKit. Includes graph interactions (zoom, tooltips, showing/hiding series from the legend, the view-state export dialog) |
 | figures | Runs the [M2 figure comparison](../tests/figures/m2/README.md) on Linux ARM64 for PRs and pushes to main. Manual runs use macOS ARM64 in a separate concurrency group. The web job runs the comparison on Linux x86_64 and wasm. It compares Chrome and Firefox downloads to the Linux CLI. Both jobs keep actual files and any SVG diffs for seven days. M5 adds the five publication figures and image diffs |
 
@@ -495,6 +495,7 @@ CI jobs (`ci.yml`):
 - Versions follow Semantic Versioning (0.x for now). The storage format version (`manifest.json`) is managed separately from the app version.
 - Set the same version in `package.json` and `[workspace.package]` in `Cargo.toml`. Update `Cargo.lock`. Check the version in About and with `figlab --version`.
 - M3 releases Quick Plot on Pages (5.3). After CI and Pages pass, set `sha` to the tested commit on main. Run `gh release create v0.1.0 --target "$sha" --generate-notes` to tag that commit and publish the release.
+- For v0.2, run the [M4 release checks](replay.md#release-checks). Record the results in [#119](https://github.com/maisal/figlab/issues/119). Use the verified commit on main for the release.
 - Release notes are generated automatically, grouped by label (5.5) (`.github/release.yml`).
 - Starting in M5, `release.yml` attaches CLI binaries to each release. Each binary archive contains `LICENSE-MIT`, `LICENSE-APACHE`, and `THIRD-PARTY-NOTICES.html` (6.6).
 
