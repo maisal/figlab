@@ -62,6 +62,41 @@ fn byte_exact_syntax_corpus() {
 }
 
 #[test]
+fn compares_every_log_result_and_rejects_invalid_expectations() {
+    let suite = Suite::new();
+    suite.write("log.figc", "1\n2\n");
+    for (log, result) in [
+        ("[]", 1),
+        (r#"["1"]"#, 2),
+        (r#"["1","20"]"#, 2),
+        (r#"["2","1"]"#, 1),
+        (r#"["1","2","3"]"#, 3),
+    ] {
+        suite.write(
+            "log.expected.json",
+            &format!(r#"{{"doc":"Log","mode":"run","errors":[],"outputs":[],"log":{log}}}"#),
+        );
+        let errors = suite.failure();
+        assert!(
+            errors.contains(&format!("expression log differs at result {result}")),
+            "{errors}"
+        );
+    }
+    for field in ["null", "[1]"] {
+        suite.write(
+            "log.expected.json",
+            &format!(r#"{{"doc":"Log","mode":"run","errors":[],"outputs":[],"log":{field}}}"#),
+        );
+        assert!(suite.failure().contains("invalid type"));
+    }
+    suite.write(
+        "log.expected.json",
+        r#"{"doc":"Log","mode":"run","errors":[],"outputs":[]}"#,
+    );
+    assert_eq!(run(&suite.0).stdout, b"1 passed, 0 failed\n");
+}
+
+#[test]
 fn reports_the_first_difference_per_case_in_path_order() {
     let suite = Suite::new();
     suite.write("extra.figc", "@");

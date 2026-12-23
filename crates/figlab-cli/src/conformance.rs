@@ -35,6 +35,8 @@ enum Expected {
         doc: String,
         errors: Vec<Value>,
         outputs: Vec<String>,
+        #[serde(default, deserialize_with = "execute::expected_log")]
+        log: Option<Vec<String>>,
         #[serde(default, deserialize_with = "state::present")]
         arrays: Option<state::Arrays>,
         #[serde(default, deserialize_with = "state::present")]
@@ -68,10 +70,11 @@ pub(crate) fn check(
                 doc,
                 errors,
                 outputs,
+                log,
                 arrays,
                 variables,
                 ..
-            } => (doc, errors, Some((outputs, arrays, variables))),
+            } => (doc, errors, Some((outputs, arrays, variables, log))),
         };
     if doc.is_empty() {
         return Err("doc must not be empty".into());
@@ -93,11 +96,11 @@ pub(crate) fn check(
         }
     }
     let mut session = Session::default();
-    let (actual, written) = if execution.is_some() {
+    let (actual, written) = if let Some((_, _, _, log)) = &execution {
         if kind != FileKind::Command {
             return Err("run requires a .figc source".into());
         }
-        execute::run(&mut session, inputs()?, raw)?
+        execute::run(&mut session, inputs()?, raw, log.as_deref())?
     } else {
         let errors = parse(kind, raw)
             .errors
@@ -120,7 +123,7 @@ pub(crate) fn check(
             ));
         }
     }
-    if let Some((mut outputs, arrays, variables)) = execution {
+    if let Some((mut outputs, arrays, variables, _)) = execution {
         outputs.sort_unstable();
         if outputs != written {
             return Err(format!(

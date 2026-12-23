@@ -6,19 +6,55 @@ use figlab_core::store::Store;
 use figlab_graph::{GraphError, Model, Operation};
 use figlab_render::TextShaper;
 use figlab_runner::{ExportError, Host, Input, Session};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::fmt::{self, Write};
 
-struct Fixture {
+// Omission skips the check. A present field must be a list, even when empty.
+pub(super) fn expected_log<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    Vec::deserialize(d).map(Some)
+}
+
+// Compare as the runner formats each sample. A large array should not require
+// another copy of its full text in the test host.
+struct Remaining<'a>(&'a str);
+
+impl Write for Remaining<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0 = self.0.strip_prefix(text).ok_or(fmt::Error)?;
+        Ok(())
+    }
+}
+
+struct Fixture<'a> {
     project: Project,
     sources: Sources,
     written: BTreeSet<String>,
     input_error: Option<String>,
+    log: Option<&'a [String]>,
+    matched: usize,
+    mismatch: bool,
 }
 
-impl Host for Fixture {
-    fn log(&mut self, _value: &dyn std::fmt::Display) {
-        // Standard output belongs to the test report.
+impl Host for Fixture<'_> {
+    fn log(&mut self, value: &dyn fmt::Display) {
+        let Some(expected) = self.log else { return };
+        if self.mismatch {
+            return;
+        }
+        let Some(line) = expected.get(self.matched) else {
+            self.mismatch = true;
+            return;
+        };
+        let mut remaining = Remaining(line);
+        if write!(remaining, "{value}").is_err() || !remaining.0.is_empty() {
+            self.mismatch = true;
+        } else {
+            self.matched += 1;
+        }
     }
 
     fn show_help(&mut self, _page: figlab_lang::help::Page<'_>) {
@@ -70,6 +106,7 @@ pub(super) fn run(
     session: &mut Session,
     sources: Sources,
     bytes: &[u8],
+    log: Option<&[String]>,
 ) -> Result<(Vec<Value>, Vec<String>), String> {
     #[cfg(not(target_arch = "wasm32"))]
     let shaper = TextShaper::bundled();
@@ -85,6 +122,9 @@ pub(super) fn run(
         sources,
         written: BTreeSet::new(),
         input_error: None,
+        log,
+        matched: 0,
+        mismatch: false,
     };
     let errors = run_sync(session, &mut host, bytes)
         .err()
@@ -93,6 +133,14 @@ pub(super) fn run(
         .collect();
     if let Some(message) = host.input_error {
         return Err(message);
+    }
+    if let Some(expected) = log
+        && (host.mismatch || host.matched != expected.len())
+    {
+        return Err(format!(
+            "expression log differs at result {}",
+            host.matched + 1
+        ));
     }
     Ok((errors, host.written.into_iter().collect()))
 }
