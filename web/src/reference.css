@@ -19,7 +19,7 @@
   color: var(--green);
   text-underline-offset: 4px;
 }
-.topic-browser :is(a, input):focus-visible {
+.topic-browser :is(a, button, input):focus-visible {
   outline: 3px solid #30a88a;
   outline-offset: 2px;
 }
@@ -73,17 +73,26 @@
   color: var(--muted);
   font-weight: 500;
 }
-.topic-browser nav a {
+.topic-browser nav button {
+  font: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.topic-browser nav :is(a, button) {
   display: block;
   text-decoration: none;
   padding: 5px 10px;
   color: var(--muted);
   border-radius: 6px;
 }
-.topic-browser nav a:hover {
+.topic-browser nav :is(a, button):hover {
   background: #f2f6f5;
 }
-.topic-browser nav a[aria-current] {
+.topic-browser nav :is(a, button)[aria-current] {
   background: #e0f3eb;
   color: #005747;
   font-weight: 700;
@@ -98,7 +107,7 @@
 .topic-browser h1,
 .topic-browser code,
 .topic-browser pre,
-.topic-browser nav a {
+.topic-browser nav :is(a, button) {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 .topic-browser h1 {
@@ -209,7 +218,7 @@
   .topic-browser nav {
     max-height: 10rem;
   }
-  .topic-browser nav a {
+  .topic-browser nav :is(a, button) {
     display: inline-block;
     padding: 7px 10px;
   }

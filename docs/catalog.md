@@ -35,6 +35,17 @@ to see the signature and adjacent [`///` comments](language.md#61-documentation-
 for a project function called `linbg`. The [function checker](checker.md#pure-functions)
 reports E3009 for an unknown argument in a comment and E3010 for a repeated one.
 
+The **Help** panel has a **User functions** group when the app supplies
+the current project's functions. Search for a name or a phrase from a
+comment. Press Enter or choose a name to read its signature and comments.
+The panel displays comments as plain text. It keeps these topics out of
+links, the page title and the public reference.
+
+[Completion and hover details](../web/src/reference.tsx) use the entry
+from the language worker. Model details use the same view as Quick Fit
+and the public reference. The editor will show these details when it
+connects to the language worker.
+
 ## Names in a project
 
 A new built-in function or model name can break a saved `.figf` file.

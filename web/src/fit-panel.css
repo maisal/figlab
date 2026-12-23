@@ -44,9 +44,27 @@
     1.1rem/1.6 Georgia,
     serif;
 }
-.fit-panel code {
-  display: block;
-  margin-top: 6px;
+.fit-panel details h2 {
+  font-size: 0.9rem;
+  color: #142b29;
+  margin-top: 14px;
+}
+.fit-panel details pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+.fit-panel details dl,
+.fit-panel details dt {
+  margin: 8px 0 0;
+}
+.fit-panel details dt code {
+  font-weight: 650;
+}
+.fit-panel details dt small {
+  margin-left: 8px;
+}
+.fit-panel details dd {
+  margin: 0;
 }
 .fit-panel kbd {
   font: inherit;

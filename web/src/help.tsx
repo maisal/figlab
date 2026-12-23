@@ -1,10 +1,15 @@
 import { useSignal } from "@preact/signals";
 import { useRef } from "preact/hooks";
+import type { FunctionEntry } from "./language-messages";
 
 type Browser = typeof import("./reference").Reference;
 
 /** Load topic search and its styles only when the user opens Help. */
-export function HelpButton() {
+export function HelpButton({
+  functions,
+}: {
+  functions?: readonly FunctionEntry[];
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const browser = useSignal<Browser | "error" | null>(null);
   const Topics = browser.value;
@@ -47,7 +52,7 @@ export function HelpButton() {
             .
           </p>
         ) : Topics ? (
-          <Topics panel />
+          <Topics panel functions={functions} />
         ) : (
           <p role="status">Loading help…</p>
         )}
