@@ -1,0 +1,2 @@
+source raw
+load "grid-*.csv" from=raw layout=matrix header=2 into=root.scans

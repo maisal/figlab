@@ -1,0 +1,9 @@
+{
+  "doc": "Import a big-endian Fortran matrix without rounding integers.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "arrays": {
+    "root.counts": {"type": "uint64", "shape": [2, 2], "coordinates": [null, null], "unit": "", "values": ["18446744073709551615", "2", "3", "4"]}
+  }
+}

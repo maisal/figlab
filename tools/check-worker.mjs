@@ -26,13 +26,45 @@ if (!isMainThread) {
     if ("points" in data) assert.equal(data.points.byteLength, 0);
   };
   await import(workerData);
-  parentPort.on("message", ({ data, name, lastModified }) => {
+  let reading;
+  parentPort.on("message", ({ data, name, lastModified, bindings }) => {
+    if (bindings) {
+      data.sources = data.sources.map(([source, blob], index) => {
+        const { name, lastModified } = bindings[index];
+        const file = new File([blob], name, { lastModified });
+        if (name === "oversized.csv") {
+          Object.defineProperty(file, "size", { value: 500_000_001 });
+          file.slice = () => { throw new Error("unexpected read"); };
+        }
+        if (name === "cancel-load.csv") {
+          // Hold a read until the bridge's AbortSignal reaches this worker.
+          file.slice = (...args) => ({
+            arrayBuffer: async () => {
+              await new Promise((resolve) => {
+                reading = { id: data.id, resolve };
+                parentPort.postMessage({ kind: "reading", id: data.id });
+              });
+              return blob.slice(...args).arrayBuffer();
+            },
+          });
+        }
+        return [source, file];
+      });
+    }
     // Node clones a File as a Blob. Restore the two File metadata fields.
     if ("file" in data) {
       data.file = new File([data.file], name, { lastModified });
       if (name === "oversized.csv") {
         Object.defineProperty(data.file, "size", {value: 500_000_001});
         data.file.slice = () => { throw new Error("unexpected read"); };
+      }
+      if (name === "reserved.csv") {
+        const prefix = data.file.slice(0);
+        Object.defineProperty(data.file, "size", { value: 500_000_000 });
+        data.file.slice = (start, end) => {
+          assert.deepEqual([start, end], [0, 256 * 1024]);
+          return prefix;
+        };
       }
       if (name === "unreadable.csv") {
         data.file.slice = () => {
@@ -41,6 +73,10 @@ if (!isMainThread) {
       }
     }
     globalThis.onmessage({ data });
+    if (data.kind === "cancel" && reading?.id === data.id) {
+      reading.resolve();
+      reading = undefined;
+    }
   });
 } else {
   test("language service while a compute fit is pending", { timeout: 15000 }, async (t) => {
@@ -108,6 +144,7 @@ if (!isMainThread) {
     let invalidResolution = false;
     let workerFailure = false;
     let abortApply;
+    const abortImport = new AbortController();
 
     globalThis.Worker = class {
       constructor(url, options) {
@@ -115,6 +152,10 @@ if (!isMainThread) {
         this.thread = new Worker(new URL(import.meta.url), { workerData: url.href });
         this.thread.on("error", (error) => this.onerror(error));
         this.thread.on("message", (data) => {
+          if (data.kind === "reading") {
+            abortImport.abort();
+            return;
+          }
           if (this.held) {
             // A deliberately premature point request must fail before the
             // worker can issue a second graph operation or return any points.
@@ -144,6 +185,11 @@ if (!isMainThread) {
       postMessage(data) {
         if (workerFailure) {
           this.onerror({});
+          return;
+        }
+        if (data.kind === "import") {
+          const bindings = data.sources.map(([, file]) => ({ name: file.name, lastModified: file.lastModified }));
+          this.thread.postMessage({ data, bindings });
           return;
         }
         if (data.kind === "open" || data.kind === "preview" || data.kind === "inspect") {
@@ -185,6 +231,40 @@ if (!isMainThread) {
     assert.ok(memory.buffer instanceof ArrayBuffer);
     const fixture = (path) => readFile(new URL("../tests/" + path, import.meta.url));
     const file = new File([await fixture("import/utf8_bom.csv")], "utf8_bom.csv");
+
+    // Source grants cross the worker boundary as File objects. Failures
+    // must not publish a folder or overwrite an earlier import.
+    const raw = new Map([["raw", new File([await fixture("lang/imports/inputs/raw/pulse.csv")], "pulse.csv")]]);
+    await assert.rejects(bridge.runImport("source raw", new Map()), /1:8: E5007/);
+    const direct = 'load "pulse.csv" from=raw into=root.scan';
+    await assert.rejects(bridge.runImport(direct, raw), /E3001/);
+    assert.deepEqual(await bridge.runImport("source raw", raw), ["root"]);
+    await assert.rejects(bridge.runImport(direct, raw), /1:6: E3008/);
+    assert.deepEqual(await bridge.runImport("source raw", raw), ["root"]);
+    const replay = direct + " names=[x, rate, col3, col4, col5]";
+    const paths = ["root", "root.scan", ...["col3", "col4", "col5", "rate", "x"].map((n) => "root.scan." + n)];
+    assert.deepEqual(await bridge.runImport(replay, raw), paths);
+    await assert.rejects(bridge.runImport(replay, raw), /E3008/);
+    await assert.rejects(bridge.runImport(replay + " replace=true", new Map()), /1:6: E5007/);
+    assert.deepEqual(await bridge.runImport(replay + " replace=true", raw), paths);
+    // Only the preview prefix fits beside the imported columns.
+    const reserved = new File(["x,y\n1,2\n3,4\n"], "reserved.csv");
+    await assert.rejects(bridge.open(reserved), /import memory budget/);
+    const prefix = await bridge.inspect(reserved, {});
+    assert.equal(prefix.partial, true);
+    assert.deepEqual(prefix.cells, [[1, 3], [2, 4]]);
+    await assert.rejects(bridge.inspect(new File([], "oversized.csv"), {}), /import memory budget/);
+    const interrupted = new Map([["raw", new File(["x,y\n1,2\n"], "cancel-load.csv")]]);
+    await assert.rejects(
+      bridge.runImport('load "cancel-load.csv" from=raw into=fresh', interrupted, abortImport.signal),
+      /Import cancelled/,
+    );
+    assert.deepEqual(await bridge.runImport("source raw", raw), paths);
+    const huge = new Map([["raw", new File([], "oversized.csv")]]);
+    await assert.rejects(bridge.runImport('load "oversized.csv" from=raw', huge), /import memory budget/);
+    assert.deepEqual(await bridge.runImport("source raw", raw), paths);
+    events.splice(0);
+
     await assert.rejects(bridge.open(new File(["date1,date2\n2026-02-01T01:00:00,2026-02-01T01:00:01\n"], "bad.csv")), {
       message: "E5007: cannot read or write 'bad.csv': choose a numeric pair or a text category",
     });
@@ -590,6 +670,36 @@ if (!isMainThread) {
     assert.equal(await bridge.svg(), saved);
     bridge.dispose();
     await assert.rejects(bridge.svg(), /closed/);
+    // The old table survives during staging only. A fit must use the
+    // current table and the current procedure and command allocations.
+    const limited = await createPlotBridge();
+    t.after(() => limited.dispose());
+    const procedure = (size) => new File(["//", "a".repeat(size - 2)], "comment.figf");
+    const fitLine = () => limited.fit(
+      { x: "x", y: "y", model: "line", range: [0, 3] },
+      new AbortController().signal,
+    );
+    const small = new File(["x,y\n0,0\n1,2\n2,4\n3,6\n"], "small.csv");
+    await limited.open(new File(["x,y\n", "1,2\n".repeat(5000)], "before.csv"));
+    // 299,008 bytes left for the table and fit. Counting the old plot
+    // after replacement would leave less than the 256 KiB fixed cost.
+    await limited.replaceFunctions([procedure(3_905_658)]);
+    await limited.open(small);
+    assert.equal((await fitLine()).npts, 4);
+    await limited.open(small);
+    assert.equal((await fitLine()).npts, 4);
+    await limited.replaceFunctions([]);
+    await limited.replaceFunctions([procedure(3_906_200)]);
+    await assert.rejects(fitLine(), /E5014.*memory budget/);
+    await limited.replaceFunctions([]);
+    await limited.replaceFunctions([procedure(3_905_658)]);
+    assert.equal((await fitLine()).npts, 4);
+    const extra = new Map([["raw", new File(["a,b\n", "1,2\n".repeat(2500)], "extra.csv")]]);
+    await limited.runImport("source raw", extra);
+    await limited.runImport('load "extra.csv" from=raw', extra);
+    await assert.rejects(fitLine(), /E5014.*memory budget/);
+    limited.dispose();
+
     workerFailure = true;
     const broken = await createPlotBridge();
     t.after(() => broken.dispose());

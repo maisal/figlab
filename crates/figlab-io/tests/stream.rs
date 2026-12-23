@@ -128,3 +128,18 @@ fn bound_unfinished_records_independently_of_chunk_size() {
         assert!(input.finish().is_none());
     }
 }
+
+#[test]
+fn streaming_and_fallback_observe_the_live_worker_budget() {
+    use figlab_io::detect::{Overrides, detect_with_budget};
+    let bytes = b"x,y\n1,2\n";
+    let mut stream = NumericStream::with_budget(bytes.len(), 600);
+    assert!(stream.push(&bytes[..4]));
+    assert!(!stream.push(&bytes[4..]));
+    assert!(stream.finish().is_none());
+    assert!(detect_with_budget(bytes, "a.csv", &Overrides::default(), 600).is_err());
+    let mut stream = NumericStream::with_budget(bytes.len(), 640);
+    assert!(stream.push(bytes));
+    assert!(stream.finish().is_some());
+    assert!(detect_with_budget(bytes, "a.csv", &Overrides::default(), 640).is_ok());
+}

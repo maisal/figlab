@@ -1,0 +1,2 @@
+source raw
+load "time.txt" from=raw header=2 skip=1 sep=semicolon decimal=comma comment="#" encoding=utf8 missing=["off"] into=root.times

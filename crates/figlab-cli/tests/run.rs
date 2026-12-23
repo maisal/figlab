@@ -378,3 +378,26 @@ a[4]
             .starts_with("figure.figc:6:1: E5001:")
     );
 }
+
+#[test]
+fn wildcard_import_uses_regular_files_in_the_named_source() {
+    let example = Example::new();
+    let folder = example.project.join("raw");
+    fs::write(folder.join("grid2.csv"), b"x,y\n3,4\n").unwrap();
+    fs::write(folder.join("grid1.csv"), b"x,y\n1,2\n").unwrap();
+    fs::create_dir(folder.join("grid3.csv")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder.join("missing"), folder.join("grid4.csv")).unwrap();
+    fs::write(
+        example.cwd.join("figure.figc"),
+        concat!(
+            "source raw\n",
+            "load \"grid*.csv\" from=raw into=root.measurements\n",
+            "root.measurements.grid1.y[0] + root.measurements.grid2.x[0]\n",
+        ),
+    )
+    .unwrap();
+    let result = example.invoke();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), "5");
+}

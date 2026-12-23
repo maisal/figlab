@@ -3,20 +3,21 @@
 mod bars;
 mod fit;
 mod functions;
+mod imports;
 mod overrides;
 
 use wasm_bindgen::prelude::*;
 
 use figlab_core::{
-    data::{Array, Samples as Buffer},
+    data::Samples as Buffer,
     line::{HoverQuery, LineError, LineTrace, LogAxes, Resolution},
-    shaped::Shape,
     store::{OnConflict, Store},
 };
 use figlab_graph::{Color, Graph, Name, Operation, Trace};
 use figlab_io::{
-    ImportError, column_names,
-    detect::{ColumnData, NumericStream, Overrides, Table, detect_table_with},
+    FileMetadata, ImportError, column_names,
+    detect::{ColumnData, NumericStream, Overrides, Table, detect_with_budget},
+    load,
 };
 use figlab_runner::{
     error_summary,
@@ -34,6 +35,7 @@ pub fn package_name() -> String {
 }
 
 const GRAPH: &str = "fig1";
+const IMPORT_LIMIT: usize = 2_000_000_000;
 
 fn file_error(file: &str, reason: impl std::fmt::Display) -> JsError {
     JsError::new(&format!("E5007: cannot read or write '{file}': {reason}"))
@@ -42,19 +44,23 @@ fn file_error(file: &str, reason: impl std::fmt::Display) -> JsError {
 /// Storage for slices of one dropped file. JavaScript copies each slice
 /// directly into this allocation in the compute worker.
 #[wasm_bindgen]
-pub struct CsvInput(Vec<u8>);
+pub struct CsvInput(Vec<u8>, usize);
 
 #[wasm_bindgen]
 impl CsvInput {
     /// Reserve one contiguous input for table detection.
     #[wasm_bindgen(constructor)]
-    pub fn new(size: usize) -> Result<Self, JsError> {
+    pub fn new(size: usize, budget: Option<usize>) -> Result<Self, JsError> {
+        let budget = budget.unwrap_or(IMPORT_LIMIT).min(IMPORT_LIMIT);
+        if size > budget {
+            return Err(JsError::new("the file exceeds the import memory budget"));
+        }
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
             .map_err(|_| JsError::new("the file is too large"))?;
         bytes.resize(size, 0);
-        Ok(Self(bytes))
+        Ok(Self(bytes, budget))
     }
 
     /// Byte offset of the input in compute memory.
@@ -81,13 +87,15 @@ impl CsvInput {
 
 impl CsvInput {
     fn import(self, file: &str, modified_ms: i64, options: Overrides) -> Result<Samples, JsError> {
-        let table = detect_table_with(&self.0, file, &options).map_err(|err| match err {
-            ImportError::File { reason, .. } => file_error(file, reason),
-            ImportError::Name(e) => name_error(e),
-        })?;
+        let budget = self.1;
+        let table =
+            detect_with_budget(&self.0, file, &options, budget).map_err(|err| match err {
+                ImportError::File { reason, .. } => file_error(file, reason),
+                ImportError::Name(e) => name_error(e),
+            })?;
         let input_size = self.0.len();
         drop(self);
-        Samples::from_table(table, input_size, file, modified_ms, options)
+        Samples::from_table(table, input_size, file, modified_ms, options, budget)
     }
 }
 
@@ -96,16 +104,19 @@ impl CsvInput {
 pub struct CsvStream {
     reader: NumericStream,
     size: usize,
+    budget: usize,
 }
 
 #[wasm_bindgen]
 impl CsvStream {
     /// Start a file. The general reader handles other table formats.
     #[wasm_bindgen(constructor)]
-    pub fn new(size: usize) -> Self {
+    pub fn new(size: usize, budget: Option<usize>) -> Self {
+        let budget = budget.unwrap_or(IMPORT_LIMIT).min(IMPORT_LIMIT);
         Self {
-            reader: NumericStream::new(size),
+            reader: NumericStream::with_budget(size, budget),
             size,
+            budget,
         }
     }
 
@@ -119,7 +130,14 @@ impl CsvStream {
         self.reader
             .finish()
             .map(|table| {
-                Samples::from_table(table, self.size, file, modified_ms, Overrides::default())
+                Samples::from_table(
+                    table,
+                    self.size,
+                    file,
+                    modified_ms,
+                    Overrides::default(),
+                    self.budget,
+                )
             })
             .transpose()
     }
@@ -132,15 +150,18 @@ impl Samples {
         file: &str,
         modified_ms: i64,
         options: Overrides,
+        budget: usize,
     ) -> Result<Self, JsError> {
         let repeated = file.len().saturating_add(overrides::note_size(&options));
-        let Some(fit_budget) = fit_space(&table, input_size, repeated) else {
+        let table_bytes = table_cost(&table, input_size, repeated);
+        if table_bytes > budget {
             return Err(file_error(
                 file,
                 "column summaries exceed the memory budget",
             ));
         };
         let preamble: Arc<[String]> = table.metadata.into();
+        let settings = load::settings(&table.settings, &options);
         let names = if let Some(names) = options.names {
             names
         } else {
@@ -155,14 +176,6 @@ impl Samples {
                 .collect::<Vec<_>>();
             column_names(&labels).map_err(name_error)?
         };
-        let s = table.settings;
-        let mut settings = json!({
-            "encoding": s.encoding.as_str(), "bom": s.bom, "sep": s.sep.as_str(),
-            "decimal": s.decimal.as_str(), "skip": s.skip, "header": s.header, "comment": s.comment,
-        });
-        if let Some(markers) = options.missing {
-            settings["missing"] = json!(markers);
-        }
         let mut store = Store::default();
         let mut origins = BTreeMap::new();
         let mut columns = Vec::new();
@@ -201,21 +214,19 @@ impl Samples {
                     origins.insert(name.clone(), origin);
                 }
             }
-            let mut array = Array::new(Shape::Vector(table.rows), data)
-                .map_err(|_| file_error(file, "invalid column size"))?;
-            array.set_unit(if kind == "datetime" {
-                "s".into()
-            } else {
-                column.unit.unwrap_or_default()
-            });
-            array.set_note(
-                json!({
-                    "file": file, "modified_ms": modified_ms, "settings": settings,
-                    "label": column.label, "origin": info.get("origin")
-                })
-                .to_string(),
-                Arc::clone(&preamble),
-            );
+            let array = load::column(
+                FileMetadata {
+                    name: file,
+                    modified_ms,
+                },
+                &settings,
+                &preamble,
+                table.rows,
+                column.label,
+                column.unit,
+                data,
+            )
+            .map_err(|_| file_error(file, "invalid column size"))?;
             store
                 .insert_array(&name, array, OnConflict::Reject)
                 .map_err(|error| match error {
@@ -229,7 +240,7 @@ impl Samples {
             store,
             lines: RefCell::default(),
             bars: None,
-            fit_budget,
+            table_bytes,
             origins,
             summary: json!({"settings": settings, "columns": columns}).to_string(),
         })
@@ -239,7 +250,7 @@ impl Samples {
 // Decimal GB, as in spec.md 13. Include typed cells, decoded text and
 // the additional cost of building the browser summary. Allow 4 KiB for
 // each name, store entry, note and JSON objects, plus escaped strings.
-fn fit_space(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) -> Option<usize> {
+fn table_cost(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) -> usize {
     let mut cost = bytes
         .saturating_mul(4)
         .saturating_add(table.metadata.len().saturating_mul(24));
@@ -255,10 +266,7 @@ fn fit_space(table: &figlab_io::detect::Table, bytes: usize, repeated: usize) ->
             .saturating_add(repeated.saturating_mul(12))
             .saturating_add(text.saturating_mul(32));
     }
-    // Reuse the conservative table estimate, including room for line indices.
-    2_000_000_000usize
-        .checked_sub(cost)
-        .map(|remaining| remaining.min(256_000_000))
+    cost
 }
 
 fn extreme(value: f64) -> serde_json::Value {
@@ -286,7 +294,9 @@ pub struct Samples {
     store: Store,
     lines: RefCell<LineCache>,
     bars: Option<bars::Data>,
-    fit_budget: usize,
+    // Conservative cost of this table including room for line indices.
+    // The previous table and command data are separate from this estimate.
+    table_bytes: usize,
     origins: BTreeMap<String, f64>,
     summary: String,
 }
@@ -335,7 +345,10 @@ fn hover_query(text: &str) -> Option<HoverQuery> {
 impl Samples {
     /// The active Quick Plot table shares wasm memory with project files.
     pub fn stored_bytes(&self) -> usize {
-        self.store.value_bytes()
+        self.store
+            .value_bytes()
+            .saturating_add(self.summary.capacity())
+            .saturating_add(self.file.capacity())
     }
 
     /// Return original samples and their CSS positions for a tooltip.
@@ -610,7 +623,9 @@ mod tests {
     #[test]
     fn table_and_plot_share_the_stored_text_and_absolute_timestamps() {
         let bytes = b"time,category,value\n1970-01-01T00:01:00,low,1\n1970-01-01T00:01:01,,2\n1970-01-01T00:01:02,high,3\n";
-        let samples = CsvInput(bytes.to_vec()).finish("scan.csv", 42).unwrap();
+        let samples = CsvInput(bytes.to_vec(), IMPORT_LIMIT)
+            .finish("scan.csv", 42)
+            .unwrap();
         let time = samples.store.data("time").unwrap();
         let Buffer::DateTime(data) = time.samples() else {
             panic!()
@@ -630,7 +645,9 @@ mod tests {
     #[test]
     fn number_repeated_labels_without_taking_a_later_name() {
         let bytes = b"x,rate,/s,rate,/s,Col4,col4_2\r\n0,1,2,3,4,5,6\r\n1,7,8,9,10,11,12\r\n";
-        let samples = CsvInput(bytes.to_vec()).finish("data.csv", 0).unwrap();
+        let samples = CsvInput(bytes.to_vec(), IMPORT_LIMIT)
+            .finish("data.csv", 0)
+            .unwrap();
         let summary: serde_json::Value = serde_json::from_str(&samples.summary()).unwrap();
         let columns = summary["columns"].as_array().unwrap();
         let names = columns
@@ -650,7 +667,7 @@ mod tests {
     #[test]
     fn apply_panel_choices_and_report_the_result() {
         let bytes = b"// comment\nmetadata\na;a\n1,5;none\n2,5;5\n";
-        let input = CsvInput(bytes.to_vec());
+        let input = CsvInput(bytes.to_vec(), IMPORT_LIMIT);
         let samples = input
             .finish_with(
                 "demo",
@@ -676,12 +693,21 @@ mod tests {
     }
 
     #[test]
+    fn quick_plot_budget_reserves_repeated_notes_and_summary() {
+        let input = CsvInput(b"a,b,c\n1,2,3\n".to_vec(), IMPORT_LIMIT);
+        let overrides = json!({"missing": ["z".repeat(100_000)]}).to_string();
+        let samples = input.finish_with("data.csv", 0, &overrides).unwrap();
+        assert!(samples.stored_bytes() >= 400_024);
+    }
+
+    #[test]
     fn reject_expansion_before_building_column_summaries() {
         let mut table = figlab_io::detect::detect_table(b"x,y\n1,2\n", "a").unwrap();
         table.rows = 10_000_000;
-        assert!(fit_space(&table, 100_000_000, 20).is_some());
-        assert!(fit_space(&table, 1, usize::MAX).is_none());
+        let cost = table_cost(&table, 100_000_000, 20);
+        assert!((800_000_000..IMPORT_LIMIT).contains(&cost));
+        assert!(table_cost(&table, 1, usize::MAX) > IMPORT_LIMIT);
         table.rows = usize::MAX;
-        assert!(fit_space(&table, 1, 1).is_none());
+        assert!(table_cost(&table, 1, 1) > IMPORT_LIMIT);
     }
 }

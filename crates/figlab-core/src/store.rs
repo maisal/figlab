@@ -7,7 +7,7 @@ use crate::array::{Coordinates, NumericArray};
 use crate::data::{Array, ElementType, Stored, TextValue, WriteError};
 use crate::names::{NameError, validate_name};
 use crate::shaped::{self, Shape};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// What to do when the destination already exists with the same kind.
@@ -138,14 +138,20 @@ impl Default for Store {
 }
 
 impl Store {
-    /// Space already occupied by expression data. Count shared buffers
+    /// Space occupied by values and notes. Count shared sample buffers
     /// once per name to leave room for later copy-on-write assignments.
     pub fn value_bytes(&self) -> usize {
+        let mut preambles = BTreeSet::new();
         self.entries.values().fold(0usize, |bytes, entry| {
             bytes.saturating_add(match &entry.value {
-                Value::Array(array) => array.bytes().saturating_add(array.unit().len()),
-                Value::Variable(Variable::Text(text), _) => text.capacity(),
-                _ => 0,
+                Value::Array(array) => {
+                    let preamble = array.preamble();
+                    array.stored_bytes(!preamble.is_empty() && preambles.insert(preamble.as_ptr()))
+                }
+                Value::Variable(Variable::Text(text), note) => {
+                    text.capacity().saturating_add(note.capacity())
+                }
+                Value::Variable(Variable::Number(_), note) | Value::Folder(note) => note.capacity(),
             })
         })
     }
@@ -460,6 +466,38 @@ impl Store {
             current: self.current.clone(),
             entries,
         }
+    }
+
+    /// Publish a staged import under an existing or new destination. Reuse
+    /// folders without clearing unrelated entries. Check every path before
+    /// changing the current store, including all matches of a wildcard.
+    pub fn merge_import(
+        &mut self,
+        staged: Store,
+        into: Option<&str>,
+        policy: OnConflict,
+    ) -> Result<(), NameError> {
+        let destination = match into {
+            None => self.current.clone(),
+            Some("root") => "root".to_owned(),
+            Some(path) => self.destination(path)?,
+        };
+        let mut pending = BTreeMap::new();
+        for mut entry in staged.entries.into_values() {
+            let path = format!("{destination}{}", &entry.path["root".len()..]);
+            let key = path.to_ascii_lowercase();
+            if let Some(old) = self.entries.get(&key) {
+                if matches!(entry.value, Value::Folder(_)) {
+                    old.check_conflict(&path, "folder", OnConflict::Replace)?;
+                    continue;
+                }
+                old.check_conflict(&path, entry.value.kind(), policy)?;
+            }
+            entry.path = path;
+            pending.insert(key, entry);
+        }
+        self.entries.extend(pending);
+        Ok(())
     }
 
     /// Insert a whole file into the current folder. Column labels must be local

@@ -1,7 +1,7 @@
 //! Quick Fit works on the selected original samples. No input column,
 //! residual vector or covariance matrix crosses the worker boundary.
 
-use super::Samples;
+use super::{IMPORT_LIMIT, Samples};
 use figlab_core::fit::{Fit, FitError, Model, Options, fit, models::Builtin};
 use serde_json::{Map, Value, json};
 use wasm_bindgen::prelude::*;
@@ -10,8 +10,9 @@ use wasm_bindgen::prelude::*;
 impl Samples {
     /// Fit one series in a closed interval of numeric X or elapsed seconds.
     /// Return parameter rows and at most 1,025 xy pairs for the overlay.
-    pub fn quick_fit(&self, options_json: &str) -> Result<String, JsError> {
-        run(self, options_json).map_err(|message| JsError::new(&message))
+    pub fn quick_fit(&self, options_json: &str, budget: Option<usize>) -> Result<String, JsError> {
+        run(self, options_json, budget.unwrap_or(IMPORT_LIMIT))
+            .map_err(|message| JsError::new(&message))
     }
 }
 
@@ -19,7 +20,7 @@ fn invalid(reason: &'static str) -> String {
     FitError::Invalid(reason).to_string()
 }
 
-fn run(samples: &Samples, text: &str) -> Result<String, String> {
+fn run(samples: &Samples, text: &str, budget: usize) -> Result<String, String> {
     if text.len() > 64 * 1024 {
         return Err(invalid("Quick Fit options are too large"));
     }
@@ -65,7 +66,13 @@ fn run(samples: &Samples, text: &str) -> Result<String, String> {
         }
         return Err("E5010: fitting is not possible on a category axis".into());
     }
-    let data = Selected::from_columns(samples, fields, range, model.npar())?;
+    // Recheck the live procedure and command budget for every fit. The
+    // previous plot was retained only while staging this table.
+    let available = budget
+        .min(IMPORT_LIMIT)
+        .saturating_sub(samples.table_bytes.max(samples.stored_bytes()))
+        .min(256_000_000);
+    let data = Selected::from_columns(samples, fields, range, model.npar(), available)?;
     if data.x.windows(2).any(|pair| pair[0] > pair[1]) {
         return Err(invalid("Quick Fit needs ascending x values"));
     }
@@ -157,6 +164,7 @@ impl Selected {
         fields: &Map<String, Value>,
         range: [f64; 2],
         npar: usize,
+        budget: usize,
     ) -> Result<Self, String> {
         let column = |role: &str| {
             let name = fields
@@ -194,7 +202,7 @@ impl Selected {
             samples.origin(name),
             range,
             npar,
-            samples.fit_budget,
+            budget,
         )
     }
 
@@ -286,13 +294,13 @@ mod tests {
     use crate::CsvInput;
 
     fn samples(csv: &str) -> Samples {
-        CsvInput(csv.as_bytes().to_vec())
+        CsvInput(csv.as_bytes().to_vec(), crate::IMPORT_LIMIT)
             .finish("test.csv", 0)
             .unwrap()
     }
 
     fn request(samples: &Samples, options: Value) -> Value {
-        let result = run(samples, &options.to_string()).unwrap();
+        let result = run(samples, &options.to_string(), IMPORT_LIMIT).unwrap();
         serde_json::from_str(&result).unwrap()
     }
 
@@ -368,7 +376,7 @@ mod tests {
         for range in [[0, 3], [1, 5]] {
             opts["range"] = json!(range);
             assert!(
-                run(&table, &opts.to_string())
+                run(&table, &opts.to_string(), IMPORT_LIMIT)
                     .unwrap_err()
                     .contains("sigma")
             );
@@ -415,7 +423,11 @@ mod tests {
         ] {
             let bars = table.prepare_bars(selection).unwrap();
             table.set_bars(Some(bars));
-            assert!(run(&table, options).unwrap_err().starts_with(code));
+            assert!(
+                run(&table, options, IMPORT_LIMIT)
+                    .unwrap_err()
+                    .starts_with(code)
+            );
         }
     }
 
@@ -439,11 +451,15 @@ mod tests {
         ] {
             let mut bad = opts.clone();
             bad[key] = val;
-            assert!(run(&table, &bad.to_string()).unwrap_err().starts_with(code));
+            assert!(
+                run(&table, &bad.to_string(), IMPORT_LIMIT)
+                    .unwrap_err()
+                    .starts_with(code)
+            );
         }
         for preview in [false, true] {
             let bad = json!({"x":"x","y":"y","model":"gauss","range":[0,2],"initial":[1,2,3,0],"preview":preview});
-            assert!(run(&table, &bad.to_string()).is_err());
+            assert!(run(&table, &bad.to_string(), IMPORT_LIMIT).is_err());
         }
         assert_eq!(request(&table, opts), expected);
     }

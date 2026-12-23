@@ -3,7 +3,8 @@
 `figlab_io::npy` reads and writes one numeric array in a `.npy` file.
 It implements the file layer for [import](spec.md#10-import) and
 [project data](spec.md#11-project-storage-format).
-The command runner and the browser will connect to it separately.
+The CLI and browser command runner share the same `load` reader.
+Use `format=npy` to read a NumPy array without the usual extension.
 Notes, coordinates, units and dimension labels belong in the project JSON
 ([ADR 0003](adr/0003-storage-format.md)).
 
@@ -41,7 +42,9 @@ The reader also accepts the [original 16-byte alignment](https://numpy.org/neps/
 ## Memory and errors
 
 Pass the file length and the remaining payload budget to `npy::read`.
-For a browser file, pass the first 10,012 bytes (or the whole file if smaller)
+The command runner reserves space for the file, normalized bytes and typed array.
+The compute worker reads slices into its reserved input and keeps the result private until commit.
+For incremental decoding, pass the first 10,012 bytes (or the whole file if smaller)
 to `Decoder::new` with the same arguments. This covers the 12-byte prefix
 and a header of up to 10,000 bytes, the default cap in
 [`numpy.load`](https://numpy.org/doc/stable/reference/generated/numpy.load.html).

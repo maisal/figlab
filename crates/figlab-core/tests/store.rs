@@ -185,3 +185,23 @@ fn malformed_legacy_columns_never_replace_or_publish_any_data() {
     assert!(store.resolve("new").is_err());
     assert!(store.resolve("bad").is_err());
 }
+
+#[test]
+fn stored_bytes_count_individual_notes_and_one_shared_preamble() {
+    use std::sync::Arc;
+    let mut store = Store::default();
+    let preamble: Arc<[String]> = vec!["m".repeat(100_000)].into();
+    for name in ["x", "y", "z"] {
+        let mut value = sample(1.);
+        value.note = Arc::new("x".repeat(100_000));
+        value.note_preamble = Arc::clone(&preamble);
+        store.insert_array(name, value, Reject).unwrap();
+    }
+    let metadata = 100_000 + figlab_core::data::TEXT_SLOT;
+    assert_eq!(store.value_bytes(), 3 * (8 + 100_000) + metadata);
+    store.set_note("x", String::new()).unwrap();
+    assert_eq!(store.value_bytes(), 24 + 200_000 + metadata);
+    store.set_note("y", String::new()).unwrap();
+    store.set_note("z", String::new()).unwrap();
+    assert_eq!(store.value_bytes(), 24);
+}

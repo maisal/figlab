@@ -56,6 +56,9 @@ See [cross-file calls](functions/calls.figc). A bad procedure or an error inside
 its body fails the case. Expected diagnostic positions refer to the script.
 The CLI reads other files on demand. Their modification time in the test is zero.
 For example, `m2/inputs/raw/utf8_bom.csv` makes the CSV available under the source `raw`.
+The [import cases](imports/) exercise `source` and `load` on the CLI and wasm.
+The synthetic `precise.npy` file stores four big-endian unsigned 64-bit integers in Fortran order.
+Its first value is the maximum unsigned 64-bit integer. A conversion through binary64 would round it.
 Scripts can only read from this fixture map.
 The host renders SVGs in memory and records the set of paths written before the first error.
 It compares those paths to `outputs` in any order. It never saves the SVGs to disk.

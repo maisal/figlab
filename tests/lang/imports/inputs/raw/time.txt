@@ -1,0 +1,7 @@
+# setup
+position 1
+time;rate;group
+s;Hz;label
+1970-01-01 00:00:00;1,5;a
+1970-01-01 00:00:01;off;b
+1970-01-01 00:00:02;2,5;c

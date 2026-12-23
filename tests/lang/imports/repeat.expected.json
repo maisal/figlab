@@ -1,0 +1,13 @@
+{
+  "doc": "Replay Quick Plot names and a correction without inferring names again.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "arrays": {
+    "root.scan1.x": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "", "values": [1, 2, 3]},
+    "root.scan1.rate": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "", "values": [2, 4, 6]},
+    "root.scan1.col3": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "", "values": [3, 6, 9]},
+    "root.scan1.col4": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "", "values": [4, 8, 12]},
+    "root.scan1.col5": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "", "values": [5, "nan", 15]}
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "doc": "Reject repeated inferred names even on replacement.",
+  "mode": "run",
+  "errors": [{"code": "E3008", "line": 2, "column": 6}],
+  "outputs": [],
+  "arrays": {}
+}

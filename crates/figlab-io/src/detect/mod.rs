@@ -77,7 +77,7 @@ impl Decimal {
 }
 
 /// Optional import choices. The reader detects every omitted setting.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Overrides {
     /// The source encoding, checked without replacement characters.
     pub encoding: Option<Encoding>,
@@ -167,11 +167,22 @@ pub fn detect_table_with(
     file: &str,
     options: &Overrides,
 ) -> Result<Table, ImportError> {
+    detect_with_budget(input, file, options, BUDGET)
+}
+
+/// The input, decoded text and typed columns must fit alongside other
+/// live worker data. Use the smaller of the caller's budget and the project limit.
+pub fn detect_with_budget(
+    input: &[u8],
+    file: &str,
+    options: &Overrides,
+    budget: usize,
+) -> Result<Table, ImportError> {
     let invalid = |reason| ImportError::File {
         file: file.to_owned(),
         reason,
     };
-    let table = parse(input, options).map_err(invalid)?;
+    let table = parse(input, options, budget.min(BUDGET)).map_err(invalid)?;
     if let Some(names) = &options.names {
         if names.len() != table.columns.len() {
             return Err(invalid("expected one name per column".into()));
@@ -188,15 +199,15 @@ const TOO_LARGE: &str = "table exceeds the import memory budget";
 // decoded text, owned fields and quote processing. Per column, count the
 // column itself, votes, type and both header rows. Assume every data cell
 // could hold an optional string until the types are known.
-fn check_size(
+fn check_budget(
     input: usize,
     text: usize,
     width: usize,
     height: usize,
     skip: usize,
+    mut left: usize,
 ) -> Result<(), &'static str> {
     let cells = width.checked_mul(height).ok_or(TOO_LARGE)?;
-    let mut left = BUDGET;
     for (count, size) in [(input, 1), (text, 3), (width, 256), (skip, 24), (cells, 24)] {
         let bytes = count.checked_mul(size).ok_or(TOO_LARGE)?;
         left = left.checked_sub(bytes).ok_or(TOO_LARGE)?;
@@ -210,15 +221,19 @@ fn reserved<T>(count: usize) -> Result<Vec<T>, &'static str> {
     Ok(values)
 }
 
-fn parse(input: &[u8], options: &Overrides) -> Result<Table, String> {
+fn parse(input: &[u8], options: &Overrides, budget: usize) -> Result<Table, String> {
     if options.header.is_some_and(|n| n > 2) {
         return Err("header must be 0, 1 or 2".into());
     }
     if options.sep == Some(Separator::Comma) && options.decimal == Some(Decimal::Comma) {
         return Err("a comma cannot separate both fields and decimals".into());
     }
+    // Reserve room for decoding before allocating the Shift_JIS output.
+    if input.len().saturating_mul(4) > budget {
+        return Err(TOO_LARGE.into());
+    }
     let (text, encoding, bom) = decode(input, options.encoding)?;
-    check_size(input.len(), text.len(), 0, 0, 0)?;
+    check_budget(input.len(), text.len(), 0, 0, 0, budget)?;
     let layout = find_table(&text, options)?;
     if options
         .header
@@ -226,12 +241,13 @@ fn parse(input: &[u8], options: &Overrides) -> Result<Table, String> {
     {
         return Err("expected data after the header".into());
     }
-    check_size(
+    check_budget(
         input.len(),
         text.len(),
         layout.width,
         layout.height,
         layout.skip,
+        budget,
     )?;
     let sep = layout.sep;
     let decimal = layout.decimal;
@@ -326,21 +342,21 @@ mod tests {
     #[test]
     fn reject_oversize_shapes_before_allocating() {
         let mib = 1 << 20;
-        assert!(check_size(100 * mib, 100 * mib, 2, 10_000_000, 0).is_ok());
+        assert!(check_budget(100 * mib, 100 * mib, 2, 10_000_000, 0, BUDGET).is_ok());
         // A 64 MiB line of commas would need millions of columns.
         assert_eq!(
-            check_size(64 * mib, 64 * mib, 64 * mib + 1, 1, 0),
+            check_budget(64 * mib, 64 * mib, 64 * mib + 1, 1, 0, BUDGET),
             Err(TOO_LARGE)
         );
         assert_eq!(
-            check_size(100 * mib, 100 * mib, 1000, 100_000, 0),
+            check_budget(100 * mib, 100 * mib, 1000, 100_000, 0, BUDGET),
             Err(TOO_LARGE)
         );
         assert_eq!(
-            check_size(100 * mib, 100 * mib, 2, 1, 100 * mib),
+            check_budget(100 * mib, 100 * mib, 2, 1, 100 * mib, BUDGET),
             Err(TOO_LARGE)
         );
-        assert_eq!(check_size(0, 0, usize::MAX, 2, 0), Err(TOO_LARGE));
-        assert_eq!(check_size(0, usize::MAX, 1, 1, 0), Err(TOO_LARGE));
+        assert_eq!(check_budget(0, 0, usize::MAX, 2, 0, BUDGET), Err(TOO_LARGE));
+        assert_eq!(check_budget(0, usize::MAX, 1, 1, 0, BUDGET), Err(TOO_LARGE));
     }
 }

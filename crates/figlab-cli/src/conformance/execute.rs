@@ -68,7 +68,14 @@ impl Host for Fixture<'_> {
             .ok_or_else(|| "missing source".into())
     }
 
-    async fn read_csv(&mut self, source: &str, file: &str) -> Result<Input, String> {
+    async fn files(&mut self, source: &str) -> Result<Vec<String>, String> {
+        self.sources
+            .get(source)
+            .map(|s| s.keys().cloned().collect())
+            .ok_or_else(|| "missing source".into())
+    }
+
+    async fn read_file(&mut self, source: &str, file: &str, _: usize) -> Result<Input, String> {
         let read = self
             .sources
             .get(source)

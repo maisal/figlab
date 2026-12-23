@@ -1,7 +1,11 @@
-//! Narrow the checked command to a supported M2 form before looking up names.
+//! Narrow the checked command to a supported form before looking up names.
 
-use crate::RunError;
+use crate::{RunError, imports::Plan};
 use figlab_graph::Graph;
+use figlab_io::{
+    detect::{Decimal, Encoding, Separator},
+    load::{Format, Options as LoadOptions},
+};
 use figlab_lang::{
     checker::{Command, check_arguments},
     lexer::{Position, Token, TokenKind},
@@ -13,9 +17,7 @@ pub(super) enum Action<'a> {
     Source(Token<'a>),
     Load {
         source: Token<'a>,
-        file: String,
-        at: Position,
-        replace: bool,
+        plan: Box<Plan>,
     },
     Graph {
         graph: Box<Graph>,
@@ -49,10 +51,14 @@ fn literal<'a>(expr: &Expr<'a>, kind: TokenKind) -> Option<&'a str> {
     }
 }
 
-fn file_name(expr: &Expr<'_>) -> Option<String> {
+fn string(expr: &Expr<'_>) -> Option<String> {
     let text = literal(expr, TokenKind::String)?;
-    let file = text[1..text.len() - 1].replace("\"\"", "\"");
-    if matches!(file.as_str(), "" | "." | "..") || file.contains(['/', '\\', ':', '\0', '*', '?']) {
+    Some(text[1..text.len() - 1].replace("\"\"", "\""))
+}
+
+fn file_name(expr: &Expr<'_>) -> Option<String> {
+    let file = string(expr)?;
+    if matches!(file.as_str(), "" | "." | "..") || file.contains(['/', '\\', ':', '\0', '?']) {
         return None;
     }
     Some(file)
@@ -87,16 +93,7 @@ pub(super) fn prepare<'a>(
         ("help", []) => Action::Help(None),
         ("help", [topic]) => Action::Help(Some(word(topic).ok_or_else(form)?)),
         ("source", [source]) => Action::Source(word(source).ok_or_else(form)?),
-        ("load", [path]) => {
-            let file = file_name(path).ok_or_else(form)?;
-            let opts = read_options()?;
-            Action::Load {
-                source: opts.source.ok_or_else(form)?,
-                file,
-                at: path.start,
-                replace: opts.replace,
-            }
-        }
+        ("load", [path]) => load(file, path, options, file_name(path).ok_or_else(form)?)?,
         ("graph", [graph]) if has("width") && has("height") => {
             let name = word(graph).ok_or_else(form)?;
             let opts = read_options()?;
@@ -121,7 +118,7 @@ pub(super) fn prepare<'a>(
         ("export", [graph, path]) => {
             let graph = word(graph).ok_or_else(form)?;
             let file = file_name(path)
-                .filter(|f| f.ends_with(".svg"))
+                .filter(|f| !f.contains('*') && f.ends_with(".svg"))
                 .ok_or_else(form)?;
             read_options()?;
             Action::Export {
@@ -135,9 +132,110 @@ pub(super) fn prepare<'a>(
     Ok(action)
 }
 
+fn load<'a>(
+    file: &Parsed<'a>,
+    path: &Expr<'a>,
+    options: &[NamedValue<'a>],
+    pattern: String,
+) -> Result<Action<'a>, RunError> {
+    let mut source = None;
+    let mut into = None;
+    let mut replace = false;
+    let mut read = LoadOptions::default();
+    for option in options {
+        let expr = &file[option.value];
+        let invalid = || unsupported(option.name.start, option.name.text);
+        let keyword = || word(expr).map(|t| t.text).ok_or_else(invalid);
+        let count = || {
+            literal(expr, TokenKind::Number)
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|n| n as u32)
+                .ok_or_else(invalid)
+        };
+        match option.name.text {
+            "from" => source = Some(word(expr).ok_or_else(invalid)?),
+            "format" => {
+                read.format = Some(match keyword()? {
+                    "csv" => Format::Csv,
+                    "npy" => Format::Npy,
+                    _ => return Err(invalid()),
+                })
+            }
+            "layout" => read.matrix = keyword()? == "matrix",
+            "header" => read.text.header = Some(count()? as u8),
+            "skip" => read.text.skip = Some(count()? as usize),
+            "sep" => {
+                read.text.sep = Some(match keyword()? {
+                    "comma" => Separator::Comma,
+                    "tab" => Separator::Tab,
+                    "semicolon" => Separator::Semicolon,
+                    "whitespace" => Separator::Whitespace,
+                    _ => return Err(invalid()),
+                })
+            }
+            "decimal" => {
+                read.text.decimal = Some(match keyword()? {
+                    "comma" => Decimal::Comma,
+                    "point" => Decimal::Point,
+                    _ => return Err(invalid()),
+                })
+            }
+            "encoding" => {
+                read.text.encoding = Some(match keyword()? {
+                    "utf8" => Encoding::Utf8,
+                    "shift_jis" => Encoding::ShiftJis,
+                    _ => return Err(invalid()),
+                })
+            }
+            "comment" => read.text.comment = Some(string(expr).ok_or_else(invalid)?),
+            "missing" | "names" => {
+                let ExprKind::List(items) = &expr.kind else {
+                    return Err(invalid());
+                };
+                if option.name.text == "names" {
+                    read.names = Some(
+                        items
+                            .iter()
+                            .map(|id| {
+                                word(&file[*id])
+                                    .map(|t| t.text.to_owned())
+                                    .ok_or_else(invalid)
+                            })
+                            .collect::<Result<_, _>>()?,
+                    );
+                } else {
+                    read.text.missing = Some(
+                        items
+                            .iter()
+                            .map(|id| string(&file[*id]).ok_or_else(invalid))
+                            .collect::<Result<_, _>>()?,
+                    );
+                }
+            }
+            "into" => {
+                let ExprKind::Ref(parts) = &expr.kind else {
+                    return Err(invalid());
+                };
+                into = Some(parts.iter().map(|t| t.text).collect::<Vec<_>>().join("."));
+            }
+            "replace" => replace = literal(expr, TokenKind::Word).ok_or_else(invalid)? == "true",
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(Action::Load {
+        source: source.ok_or_else(|| unsupported(path.start, "load"))?,
+        plan: Box::new(Plan {
+            pattern,
+            at: path.start,
+            into,
+            replace,
+            read,
+        }),
+    })
+}
+
 #[derive(Default)]
 struct Options<'a> {
-    source: Option<Token<'a>>,
     width: Option<&'a str>,
     height: Option<&'a str>,
     replace: bool,
@@ -158,14 +256,9 @@ fn supported_options<'a>(
         let expr = &file[option.value];
         let invalid = || unsupported(option.name.start, option.name.text);
         match (name.text, option.name.text) {
-            ("load" | "graph" | "plot", "replace") => {
+            ("graph" | "plot", "replace") => {
                 result.replace = literal(expr, TokenKind::Word).ok_or_else(invalid)? == "true";
             }
-            ("load", "from") => result.source = Some(word(expr).ok_or_else(invalid)?),
-            ("load", "format") if word(expr).is_some_and(|t| t.text == "csv") => {}
-            ("load", "header")
-                if literal(expr, TokenKind::Number)
-                    .is_some_and(|s| s.parse::<f64>() == Ok(1.0)) => {}
             ("graph", "width") => {
                 result.width = Some(literal(expr, TokenKind::Length).ok_or_else(invalid)?)
             }
