@@ -3,7 +3,7 @@
 
 use crate::{
     lexer::{Diagnostic, Position, Token},
-    parser::{Parsed, StatementKind},
+    parser::{Parsed, Statement, StatementKind},
 };
 use figlab_core::names::validate_name;
 use std::{collections::BTreeMap, fmt};
@@ -70,39 +70,55 @@ impl Catalog {
         if let Some(error) = file.errors.first() {
             return Err(*error);
         }
-        let mut added = BTreeMap::new();
+        let mut added = Self::default();
         for statement in &file.statements {
-            let StatementKind::Function {
-                name,
-                inputs,
-                parameters,
-                documentation,
-                ..
-            } = &statement.kind
-            else {
-                return Err(Diagnostic {
-                    code: "E2010",
-                    at: statement.start,
-                });
-            };
-            check_name(*name)?;
-            if BUILTINS.iter().any(|entry| entry.name == name.text) {
-                return Err(Diagnostic {
-                    code: "E3013",
-                    at: name.start,
-                });
+            if let Some(error) = added
+                .add_definition(statement, |name| !self.functions.contains_key(name))
+                .into_iter()
+                .next()
+            {
+                return Err(error);
             }
-            if self.functions.contains_key(name.text) || added.contains_key(name.text) {
-                return Err(Diagnostic {
-                    code: "E3014",
-                    at: name.start,
-                });
-            }
-            let function = Function::read(name.text, inputs, parameters, documentation)?;
-            added.insert(name.text.to_owned(), function);
         }
-        self.functions.append(&mut added);
+        self.functions.append(&mut added.functions);
         Ok(())
+    }
+
+    // Register a legal name before checking its arguments and comments. The
+    // checker needs that name for recovery even if we cannot publish the help.
+    pub(crate) fn add_definition<'a>(
+        &mut self,
+        statement: &Statement<'a>,
+        register: impl FnOnce(&'a str) -> bool,
+    ) -> Vec<Diagnostic> {
+        let StatementKind::Function {
+            name,
+            inputs,
+            parameters,
+            documentation,
+            ..
+        } = &statement.kind
+        else {
+            return vec![Diagnostic {
+                code: "E2010",
+                at: statement.start,
+            }];
+        };
+        let mut errors = Vec::new();
+        if let Err(error) = check_function_name(*name) {
+            errors.push(error);
+        } else if self.functions.contains_key(name.text) || !register(name.text) {
+            errors.push(Diagnostic {
+                code: "E3014",
+                at: name.start,
+            });
+        }
+        if let Some(function) =
+            Function::read(name.text, inputs, parameters, documentation, &mut errors)
+        {
+            self.functions.insert(name.text.to_owned(), function);
+        }
+        errors
     }
 
     /// List project functions in name order.
@@ -126,12 +142,15 @@ impl Function {
         inputs: &[Token<'_>],
         parameters: &[Token<'_>],
         comments: &[(Position, &str)],
-    ) -> Result<Self, Diagnostic> {
+        errors: &mut Vec<Diagnostic>,
+    ) -> Option<Self> {
         let mut fields = BTreeMap::new();
         for token in inputs.iter().chain(parameters) {
-            check_name(*token)?;
+            if let Err(error) = check_name(*token) {
+                errors.push(error);
+            }
             if fields.insert(token.text, None).is_some() {
-                return Err(Diagnostic {
+                errors.push(Diagnostic {
                     code: "E3014",
                     at: token.start,
                 });
@@ -152,15 +171,17 @@ impl Function {
                     line: position.line,
                     column: position.column + prefix.chars().count(),
                 };
-                let field = fields
-                    .get_mut(key)
-                    .ok_or(Diagnostic { code: "E3009", at })?;
-                if field.replace(description.trim().to_owned()).is_some() {
-                    return Err(Diagnostic { code: "E3010", at });
+                match fields.get_mut(key) {
+                    None => errors.push(Diagnostic { code: "E3009", at }),
+                    Some(Some(_)) => errors.push(Diagnostic { code: "E3010", at }),
+                    Some(field) => *field = Some(description.trim().to_owned()),
                 }
             } else {
                 lines.push(line.trim_end());
             }
+        }
+        if !errors.is_empty() {
+            return None;
         }
         let mut arguments = |tokens: &[Token<'_>]| {
             tokens
@@ -171,13 +192,24 @@ impl Function {
                 })
                 .collect()
         };
-        Ok(Self {
+        Some(Self {
             name: name.into(),
             doc: lines.join("\n"),
             inputs: arguments(inputs),
             parameters: arguments(parameters),
         })
     }
+}
+
+pub(crate) fn check_function_name(name: Token<'_>) -> Result<(), Diagnostic> {
+    check_name(name)?;
+    if BUILTINS.iter().any(|entry| entry.name == name.text) {
+        return Err(Diagnostic {
+            code: "E3013",
+            at: name.start,
+        });
+    }
+    Ok(())
 }
 
 fn check_name(token: Token<'_>) -> Result<(), Diagnostic> {

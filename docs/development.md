@@ -169,7 +169,8 @@ Quick Plot can run without the bridge. The editor and the automatic feed of inde
   Call `dispose()` to close this bridge. The compute worker keeps running.
 
 [Editor analysis](../crates/figlab-lang/src/service.rs) retains tokens and comments even on broken lines.
-It passes the same logical lines to the parser and then runs the [command checker](checker.md).
+It passes the same logical lines to the parser.
+It checks [commands](checker.md) or [function definitions](checker.md#pure-functions) according to the file kind.
 The worker uses the [web catalog](../web/src/catalog.ts) and the index for completion and hover.
 It resolves nested folder loops from the outer loop inward.
 Only the outer keys of `init` and `bounds` and the names in `fix` refer to fit parameters.
