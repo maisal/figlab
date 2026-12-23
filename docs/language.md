@@ -207,6 +207,7 @@ From strongest to weakest:
 | String array | An array whose elements are strings |
 
 - Conversion between numbers and strings is explicit, with functions (`str`, `num`).
+- `textcells(s)` decodes a one-dimensional string array into a new string vector without coordinates, labels or unit. It preserves missing entries. A cell containing only `\N` becomes missing. An empty cell remains an empty string. Inside this function, `\\`, `\n`, `\r` and `\t` decode to one backslash, LF, CR and tab. Other escapes and a trailing backslash give E4010 at the function name. An array with numeric samples gives E4004 at the argument. String literal syntax is unchanged.
 - Arithmetic always gives double-precision floating point, even for integer arrays. Integer types are only for storage.
 - Comparisons and logical operations give `1` (true) or `0` (false). Where a condition is expected, any non-zero value is true.
 
@@ -283,6 +284,16 @@ Expressions are written as operations on whole arrays (there is no implicit per-
 - The names a command creates (e.g. `fit2.curve` created by `fit … into=fit2`) are listed in `commands.json`. The checking tools use this for name resolution in later statements.
 - A command that creates names fails if the name already exists (E3008). Add `replace=true` to replace it. Every command that creates arrays, variables, folders, graphs, or traces has this option.
 - Sources (`source`) are not names in folders. Running `source` again with a registered name keeps the stored access.
+
+#### Recording Quick Plot commands
+
+Use the command table for option types and [the replay cases](replay.md) for complete examples.
+
+- For date-time X, `axis g bottom time=calendar` uses calendar labels and a linear scale. `time=elapsed` shows elapsed seconds. In both modes, zero is the first valid timestamp of the full X array. Use seconds from that origin for ranges, fit intervals and time-valued parameters. Keep the array in absolute seconds.
+- `axis g both` sets a complete view in one operation. Supply exactly `xscale`, `yscale`, `xlimits`, `ylimits` and `hidden`. These options belong only to `both`. Each scale is `linear` or `log`. Both limits must be `auto` or both must be closed, finite, increasing ranges in plot coordinates. Log limits are base-ten exponents. The ordinary single-axis `range` still uses data units. List distinct trace names as strings in `hidden`. Every unlisted trace becomes visible.
+- `plot` accepts `barmode` with `style=bars`. Use `group` or `stack` with a category column after `vs`. Use `count` or `histogram` with just the original input array. Only `histogram` takes `bins`, a required integer from 1 to 100000.
+- `style g trace overlay="root.fit1"` binds a fit result folder to a whole trace. Use an absolute path. `overlay=""` removes the binding. See [spec.md 6.5.1](spec.md#651-quick-fit) for the sampling rule.
+- A missing required option gives E4006 at the command. Incompatible options give E4005 at the offending value. An option used on the wrong axis form points to its name. Check a change against the graph before applying it. An unknown trace or result folder gives E3001. A category axis cannot take a log scale, coordinate range or fit (E5010).
 
 ### 5.5 Loops (for)
 

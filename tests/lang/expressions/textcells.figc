@@ -1,0 +1,5 @@
+array tags = ["old", "B ""blue""", "old", "old", "old", "old", "old"]
+tags[2..6] = textcells(["\N", "", "a\nb", "\\n", "a\r\nb\tÅ"])
+array escaped = textcells(["\\N"])
+array bad = textcells(["ok", "bad\q"])
+tags = "skipped"
