@@ -70,6 +70,33 @@ counts 24 bytes per reserved slot on both native and wasm builds. It adds
 the byte capacity of each present string. A failed shape, coordinate,
 conversion or allocation check leaves the previous version in place.
 
+## Writing a numeric slice
+
+`Store::assign_slice` takes a path, one evaluated selector per dimension,
+an evaluated binary64 value and the remaining allocation budget.
+[The indexing rules](array-operations.md#assigning-a-slice) apply to
+the stored shape and coordinates. For example, the target `m[1, 2..]`
+selects a column starting at row 2. A vector on the right must match the
+selected row count. If both y coordinates and the vector's coordinates
+are set, the vector starts at the coordinate of row 2.
+
+The store checks every conversion before writing any samples. It checks
+a scalar once, even for an empty selection. An empty selection leaves the
+plot view intact. For an overlapping assignment, the caller must evaluate
+the entire right side before passing it to the store.
+
+A slice can update an exclusively owned buffer in place. A shared buffer,
+including one held by a cached plot view, needs space for a complete copy
+in the original storage type. If the copy exceeds the budget, the write
+fails and the old view stays valid. A successful write keeps every
+unselected sample unchanged, including the low bits of 64-bit integers.
+It preserves all attributes and invalidates the cached view.
+
+The [slice tests](../crates/figlab-core/tests/typed_slices.rs) cover
+integer, floating-point and date-time destinations. Numeric slice writes
+to text and complex arrays give E4004. The Rust API takes evaluated
+values. The runner does not yet execute indexed assignment statements.
+
 ## Plots and the language service
 
 Quick Plot stores text, date-time and numeric columns together. Imported
