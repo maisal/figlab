@@ -1,4 +1,5 @@
 import { entries } from "../../spec/commands.json";
+import type { FunctionEntry } from "./language-messages";
 export { colors } from "../../spec/commands.json";
 
 export type Field = {
@@ -43,9 +44,31 @@ export type Topic = {
 // The schema and tools/check-spec.mjs validate the table before release.
 export const topics: readonly Topic[] = entries;
 
-export function findTopics(query: string) {
+export type Model = Topic & {
+  kind: "model";
+  body: string;
+  params: NonNullable<Topic["params"]>;
+};
+
+export function isModel(topic: Topic): topic is Model {
+  return topic.kind === "model";
+}
+
+// The project catalog already formats the signature and adjacent comments.
+// A metadata-only index can still give the signature without the comments.
+export function functionTopic(entry: FunctionEntry): Topic {
+  const args = entry.inputs.join(", ");
+  const params = entry.params.length ? " | " + entry.params.join(", ") : "";
+  return {
+    name: entry.path,
+    kind: "user function",
+    doc: entry.help ?? `fn ${entry.path}(${args}${params})`,
+  };
+}
+
+export function findTopics(query: string, catalog = topics) {
   const term = query.trim().toLowerCase();
-  return topics.filter((item) =>
+  return catalog.filter((item) =>
     [
       item.name,
       item.doc,

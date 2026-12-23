@@ -1,10 +1,19 @@
-import { Formula } from "./formula";
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { FunctionEntry, Suggestion } from "./language-messages";
+import { Examples, ModelDetails } from "./model-details";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
 import {
   colors,
   defaultText,
   fieldType,
   findTopics,
+  functionTopic,
+  isModel,
   topics,
   type Field,
   type Topic,
@@ -15,6 +24,7 @@ const groups = [
   ["command", "Commands"],
   ["function", "Functions"],
   ["model", "Fit models"],
+  ["user function", "User functions"],
 ] as const;
 
 function Fields({
@@ -82,39 +92,44 @@ function Fields({
   );
 }
 
+/** Use the topic or option the language worker resolved at the cursor. */
+export function SuggestionDetails({ suggestion }: { suggestion: Suggestion }) {
+  const { entry, field, topic } = suggestion;
+  if (entry?.kind === "function")
+    return <Details topic={functionTopic(entry)} />;
+  if (field) {
+    const argument = topic?.args?.some((arg) => arg.name === field.name);
+    return <Fields fields={[field]} options={!argument} />;
+  }
+  return topic ? <Details topic={topic} /> : null;
+}
+
 export function Details({ topic }: { topic: Topic }) {
-  const {
-    name,
-    kind,
-    doc,
-    args,
-    options,
-    creates,
-    returns,
-    examples,
-    body,
-    params,
-    guess,
-    derived,
-  } = topic;
+  const { name, kind, doc, args, options, creates, returns, examples } = topic;
+  if (isModel(topic)) {
+    return (
+      <>
+        <p class="kind">Fit model</p>
+        <h1>{name}</h1>
+        <ModelDetails model={topic} />
+      </>
+    );
+  }
+  if (kind === "user function") {
+    return (
+      <>
+        <p class="kind">User function</p>
+        <h1>{name}</h1>
+        <pre>{doc}</pre>
+      </>
+    );
+  }
   return (
     <>
-      <p class="kind">{kind === "model" ? "Fit model" : kind}</p>
+      <p class="kind">{kind}</p>
       <h1>{name}</h1>
       <p class="intro">{doc}</p>
-      {body && (
-        <section>
-          <h2>Formula</h2>
-          <Formula body={body} />
-          <pre>{body}</pre>
-        </section>
-      )}
-      {!!examples?.length && (
-        <section>
-          <h2>{examples.length === 1 ? "Example" : "Examples"}</h2>
-          <pre>{examples.join("\n")}</pre>
-        </section>
-      )}
+      <Examples examples={examples} />
       {args && <Fields fields={args} />}
       {options && <Fields fields={options} options />}
       {returns && (
@@ -154,49 +169,6 @@ export function Details({ topic }: { topic: Topic }) {
           ))}
         </section>
       )}
-      {params && (
-        <section>
-          <h2>Parameters</h2>
-          <dl>
-            {params.map((p) => (
-              <div key={p.name}>
-                <dt>
-                  <code>{p.name}</code>
-                  {p.unit && <small>Unit {p.unit}</small>}
-                </dt>
-                <dd>
-                  {p.doc} {p.constraint && <code>{p.constraint}</code>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
-      {guess && (
-        <section>
-          <h2>Initial estimates</h2>
-          <p>{guess}</p>
-        </section>
-      )}
-      {!!derived?.length && (
-        <section>
-          <h2>Derived quantities</h2>
-          <dl>
-            {derived.map((d) => (
-              <div key={d.name}>
-                <dt>
-                  <code>{d.name}</code>
-                  {d.unit && <small>Unit {d.unit}</small>}
-                </dt>
-                <dd>
-                  {d.doc}
-                  <pre>{d.expr}</pre>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
     </>
   );
 }
@@ -207,17 +179,35 @@ function currentName() {
 
 // Only the public page owns the document title and fragment. The panel
 // keeps its own selection so browsing topics cannot navigate away from a plot.
-export function Reference({ panel = false }: { panel?: boolean }) {
+export function Reference({
+  panel = false,
+  functions,
+}: {
+  panel?: boolean;
+  functions?: readonly FunctionEntry[];
+}) {
+  const catalog = useMemo(
+    () =>
+      panel && functions?.length
+        ? [...topics, ...functions.map(functionTopic)]
+        : topics,
+    [panel, functions],
+  );
   const [name, setName] = useState(() => (panel ? "load" : currentName()));
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
   const Content = panel ? "article" : "main";
-  const topic = topics.find((t) => t.name === name);
-  const matches = findTopics(query);
+  const topic =
+    catalog.find((t) => t.name === name) ??
+    (panel ? topics.find((t) => t.name === "load") : undefined);
+  const matches = findTopics(query, catalog);
+  const term = query.trim();
   const best =
-    matches.find((t) => t.name === query.toLowerCase().trim()) ?? matches[0];
+    matches.find((t) => t.name === term) ??
+    matches.find((t) => t.name.toLowerCase() === term.toLowerCase()) ??
+    matches[0];
 
   const follow = useCallback(
     (next: string) => {
@@ -293,28 +283,41 @@ export function Reference({ panel = false }: { panel?: boolean }) {
                 <h2>
                   {title} <span>{items.length}</span>
                 </h2>
-                {items.map((item) => (
-                  <a
-                    key={item.name}
-                    href={(panel ? "./reference.html#" : "#") + item.name}
-                    onClick={(event) => {
-                      if (
-                        event.button === 0 &&
-                        !event.metaKey &&
-                        !event.ctrlKey &&
-                        !event.altKey &&
-                        !event.shiftKey &&
-                        (panel || location.hash === "#" + item.name)
-                      ) {
-                        event.preventDefault();
+                {items.map((item) =>
+                  item.kind === "user function" ? (
+                    <button
+                      key={item.name}
+                      type="button"
+                      aria-current={item === topic ? "page" : undefined}
+                      onClick={() => {
                         follow(item.name);
-                      }
-                    }}
-                    aria-current={item === topic ? "page" : undefined}
-                  >
-                    {item.name}
-                  </a>
-                ))}
+                      }}
+                    >
+                      {item.name}
+                    </button>
+                  ) : (
+                    <a
+                      key={item.name}
+                      href={(panel ? "./reference.html#" : "#") + item.name}
+                      onClick={(event) => {
+                        if (
+                          event.button === 0 &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.altKey &&
+                          !event.shiftKey &&
+                          (panel || location.hash === "#" + item.name)
+                        ) {
+                          event.preventDefault();
+                          follow(item.name);
+                        }
+                      }}
+                      aria-current={item === topic ? "page" : undefined}
+                    >
+                      {item.name}
+                    </a>
+                  ),
+                )}
               </section>
             ) : null;
           })}
