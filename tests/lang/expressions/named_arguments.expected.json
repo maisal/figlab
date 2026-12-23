@@ -1,0 +1,8 @@
+{
+  "doc": "The number of bins must be given by name.",
+  "mode": "run",
+  "errors": [{ "code": "E4010", "line": 1, "column": 11 }],
+  "outputs": [],
+  "arrays": {},
+  "variables": {}
+}

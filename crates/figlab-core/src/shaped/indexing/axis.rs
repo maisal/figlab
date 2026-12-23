@@ -1,6 +1,6 @@
 //! Resolve one dimension without allocating a list of points.
 
-use super::{Coordinates, IndexError, Selector, canonical};
+use super::{Coordinates, IndexError, Selector};
 
 #[derive(Clone, Copy)]
 pub(super) enum Weight {
@@ -78,7 +78,7 @@ impl Selection {
                 _ => IndexError::EmptyCoordinates(dimension),
             });
         }
-        let last = coordinate(axis, len - 1);
+        let last = axis.at(len - 1);
         if !axis.start.is_finite() || !last.is_finite() {
             return Err(IndexError::InvalidCoordinates(dimension));
         }
@@ -94,7 +94,7 @@ impl Selection {
                 Err(invalid(x))
             }
         };
-        let at = |i| ordered(coordinate(axis, i));
+        let at = |i| ordered(axis.at(i));
         match selector {
             Selector::Coordinate(_, x) => {
                 let target = ordered(check(x)?);
@@ -161,12 +161,4 @@ fn partition(len: usize, before: impl Fn(usize) -> bool) -> usize {
         }
     }
     low
-}
-
-pub(super) fn coordinate(axis: &Coordinates, index: usize) -> f64 {
-    if index == 0 {
-        axis.start
-    } else {
-        canonical(axis.start + index as f64 * axis.step)
-    }
 }

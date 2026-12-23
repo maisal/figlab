@@ -1,6 +1,7 @@
 //! Storage types in the compute worker. Numeric expressions use [`shaped`]
 //! separately, so a load, lookup or copy never rounds a 64-bit integer.
 
+mod functions;
 mod stored;
 pub use stored::Stored;
 mod text;
@@ -55,6 +56,21 @@ macro_rules! storage {
 
             fn len(&self) -> usize {
                 match self { $( Self::$kind(v) => v.len(), )+ }
+            }
+
+            fn repeated(&self, n: usize, budget: usize) -> Result<Self, ArrayError> {
+                if let Self::Text(v) = self {
+                    return functions::repeat_text(v, n, budget);
+                }
+                Ok(match self {
+                    $(Self::$kind(v) => {
+                        let mut out = reserve::<$ty>(n, budget)?;
+                        while out.len() < n {
+                            out.extend_from_slice(v);
+                        }
+                        Self::$kind(out)
+                    },)+
+                })
             }
 
             fn bytes(&self) -> usize {
@@ -435,21 +451,33 @@ impl Array {
         }
         let mut out = Vec::new();
         out.try_reserve_exact(n).map_err(|_| ArrayError::TooLarge)?;
+        self.for_each_number(|number| out.push(number))?;
+        let mut result = shaped::Array::new(self.shape, out)?;
+        for (dest, source) in result.coordinates_mut().iter_mut().zip(self.coordinates()) {
+            *dest = source.as_ref().map(copy_axis).transpose()?;
+        }
+        Ok(result)
+    }
+
+    fn for_each_number(&self, apply: impl FnMut(f64)) -> Result<(), WriteError> {
         macro_rules! convert {
             ($v:expr) => {
-                out.extend($v.iter().map(|&x| x as f64))
+                $v.iter().map(|&x| x as f64).for_each(apply)
             };
         }
         match self.samples() {
             Samples::Float64(v) | Samples::DateTime(v) => convert!(v),
-            Samples::Float32(v) => out.extend(v.iter().map(|&x| {
-                // Cross-width casts can produce target-dependent NaN payloads.
-                if x.is_nan() {
-                    f64::from_bits(0x7ff8_0000_0000_0000)
-                } else {
-                    f64::from(x)
-                }
-            })),
+            Samples::Float32(v) => v
+                .iter()
+                .map(|&x| {
+                    // Cross-width casts can produce target-dependent NaN payloads.
+                    if x.is_nan() {
+                        f64::from_bits(0x7ff8_0000_0000_0000)
+                    } else {
+                        f64::from(x)
+                    }
+                })
+                .for_each(apply),
             Samples::Int8(v) => convert!(v),
             Samples::Int16(v) => convert!(v),
             Samples::Int32(v) => convert!(v),
@@ -460,21 +488,25 @@ impl Array {
             Samples::Uint64(v) => convert!(v),
             Samples::Text(_) | Samples::Complex128(_) => return Err(WriteError::TypeMismatch),
         }
-        let mut result = shaped::Array::new(self.shape, out)?;
-        for (dest, source) in result.coordinates_mut().iter_mut().zip(self.coordinates()) {
-            *dest = source.as_ref().map(copy_axis).transpose()?;
-        }
-        Ok(result)
+        Ok(())
     }
 
-    /// Sample buffers and axis units charged to a numeric operation.
+    /// Sample buffers, axis units and category labels charged to an operation.
     pub fn bytes(&self) -> usize {
-        self.coordinates()
+        let mut bytes = self
+            .coordinates()
             .iter()
             .flatten()
             .fold(self.samples.bytes(), |n, axis| {
                 n.saturating_add(axis.unit.capacity())
-            })
+            });
+        for labels in self.labels().iter().flatten() {
+            bytes = bytes.saturating_add(labels.capacity().saturating_mul(TEXT_SLOT));
+            for label in labels.iter() {
+                bytes = bytes.saturating_add(label.capacity());
+            }
+        }
+        bytes
     }
 
     fn assignment_space(&self, rhs: &Value, limit: usize) -> Result<usize, ArrayError> {

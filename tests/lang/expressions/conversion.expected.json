@@ -1,0 +1,8 @@
+{
+  "doc": "Conversion rejects a length.",
+  "mode": "run",
+  "errors": [{ "code": "E5008", "line": 1, "column": 16 }],
+  "outputs": [],
+  "arrays": {},
+  "variables": {}
+}

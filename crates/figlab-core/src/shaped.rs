@@ -10,6 +10,7 @@ mod operators;
 use crate::array::Coordinates;
 pub use indexing::{IndexError, Selector, assignment};
 pub(crate) use indexing::{Slice, destination};
+pub(crate) use operators::canonical;
 pub use operators::{Binary, Unary};
 
 const LIMIT: usize = 2_000_000_000;

@@ -17,6 +17,8 @@ pub enum AggregateError {
     NoFiniteSamples,
     /// The bin width, centers or boundaries cannot be represented.
     InvalidRange,
+    /// The requested operation needs a different sample type.
+    TypeMismatch,
     /// The memory estimate exceeds the budget or an allocation failed.
     TooLarge,
 }
@@ -33,20 +35,31 @@ fn copy_text(text: &str) -> Result<String, AggregateError> {
 /// Count finite samples in equal-width bins. The first coordinate is the
 /// center of the first bin. The step is the bin width in the input data unit.
 pub fn histogram(input: &NumericArray, bins: usize) -> Result<NumericArray, AggregateError> {
+    histogram_values(input.values(), &input.data_unit, bins, BUDGET)
+}
+
+pub(crate) fn histogram_values(
+    values: &[f64],
+    unit: &str,
+    bins: usize,
+    budget: usize,
+) -> Result<NumericArray, AggregateError> {
     if bins == 0 {
         return Err(ZeroBins);
     }
     // Allow one count and one internal boundary per bin.
-    if input
-        .len()
-        .saturating_mul(8)
-        .saturating_add(input.data_unit.len().saturating_mul(2))
-        .saturating_add(bins.saturating_mul(16))
-        > BUDGET
+    let space = bins.saturating_mul(16).saturating_add(unit.len());
+    if space > budget
+        || values
+            .len()
+            .saturating_mul(8)
+            .saturating_add(unit.len())
+            .saturating_add(space)
+            > BUDGET
     {
         return Err(TooLarge);
     }
-    let finite = input.values().iter().copied().filter(|v| v.is_finite());
+    let finite = values.iter().copied().filter(|v| v.is_finite());
     let mut low = f64::INFINITY;
     let mut high = f64::NEG_INFINITY;
     let mut samples = 0usize;
@@ -123,7 +136,7 @@ pub fn histogram(input: &NumericArray, bins: usize) -> Result<NumericArray, Aggr
     result.set_coordinates(Some(Coordinates {
         start,
         step,
-        unit: copy_text(&input.data_unit)?,
+        unit: copy_text(unit)?,
     }));
     Ok(result)
 }
@@ -131,12 +144,20 @@ pub fn histogram(input: &NumericArray, bins: usize) -> Result<NumericArray, Aggr
 /// Count exact strings in order of first appearance. Only `None` is missing.
 /// The result has one dimension label per count and no numeric coordinates.
 pub fn count(input: &[Option<String>]) -> Result<NumericArray, AggregateError> {
+    count_values(input, BUDGET)
+}
+
+pub(crate) fn count_values(
+    input: &[Option<String>],
+    budget: usize,
+) -> Result<NumericArray, AggregateError> {
     let mut remaining = BUDGET
         .checked_sub(input.len().saturating_mul(24))
         .ok_or(TooLarge)?;
     for value in input.iter().flatten() {
         remaining = remaining.checked_sub(value.len()).ok_or(TooLarge)?;
     }
+    remaining = remaining.min(budget);
     let mut positions = HashMap::<&str, usize>::new();
     let mut labels = Vec::new();
     let mut counts = Vec::new();

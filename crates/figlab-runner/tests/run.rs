@@ -121,6 +121,49 @@ fn run(session: &mut Session, host: &mut TestHost, script: &[u8]) -> Result<(), 
 }
 
 #[test]
+fn catalog_formulas_match_the_fit_models() {
+    use figlab_core::{fit::models::Builtin, store::Variable};
+    use std::fmt::Write;
+
+    for entry in figlab_lang::help::BUILTINS
+        .iter()
+        .filter(|e| e.kind == "model")
+    {
+        let model = Builtin::from_name(entry.name).unwrap();
+        let spec: Value = serde_json::from_str(entry.json).unwrap();
+        let mut script = String::from("let x = 1.25\n");
+        let mut params = Vec::new();
+        for (i, name) in model.parameter_names().iter().enumerate() {
+            let value = (i + 1) as f64 * 0.25;
+            writeln!(script, "let {name} = {value}").unwrap();
+            params.push(value);
+        }
+        let mut session = Session::default();
+        let mut host = TestHost::default();
+        run(&mut session, &mut host, script.as_bytes()).unwrap();
+        let mut check = |expr: &Value, expected: f64| {
+            let command = format!("let actual = {}\n", expr.as_str().unwrap());
+            run(&mut session, &mut host, command.as_bytes()).unwrap();
+            let Variable::Number(actual) = session.store().variable("actual").unwrap() else {
+                panic!("expected a numeric result from {expr}");
+            };
+            assert!(
+                (actual - expected).abs() <= 1e-14 * expected.abs().max(1.0),
+                "{} {expr} returned {actual}, expected {expected}",
+                entry.name
+            );
+        };
+        check(&spec["body"], model.value(1.25, &params));
+        let derived = model.derived(&params, &[0.0; 16]);
+        let expressions = spec["derived"].as_array().map_or(&[][..], Vec::as_slice);
+        assert_eq!(derived.len(), expressions.len());
+        for (item, expected) in expressions.iter().zip(derived) {
+            check(&item["expr"], expected.value);
+        }
+    }
+}
+
+#[test]
 fn m2_fixtures() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/lang/m2");
     for entry in fs::read_dir(root).unwrap() {

@@ -3,6 +3,7 @@
 //! The compute side owns the arrays. The host owns the graph model and
 //! filesystem. Await each host reply before starting the next statement.
 
+mod builtin;
 mod eval;
 pub mod points;
 mod prepare;
