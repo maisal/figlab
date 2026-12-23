@@ -83,9 +83,13 @@ as set coordinates. The data unit is independent of the coordinate units.
 same-type buffer without converting it. Each write installs a new version,
 so later changes to the source leave the destination intact. This also
 preserves integers outside the exact range of binary64.
+Each stored name counts toward the limit even when two names share samples.
+A whole-array assignment reserves any increase in sample storage before
+it switches buffers. The destination keeps its own attributes.
 
-`to_numbers` converts a numeric array for an expression. Only this
-conversion can round a stored integer to binary64. `from_expression`
+`to_numbers` converts a numeric array for an expression. Arithmetic,
+interpolation and reading a point into a numeric variable use binary64.
+Those operations can round a wide integer. `from_expression`
 takes the result buffer and its coordinates. `assign_numbers` checks a
 whole numeric result or scalar before writing. An integer destination
 rejects fractions, infinities, NaNs and values outside its range (E5005).
@@ -121,10 +125,24 @@ fails and the old view stays valid. A successful write keeps every
 unselected sample unchanged, including the low bits of 64-bit integers.
 It preserves all attributes and invalidates the cached view.
 
+The runner executes indexed assignments. `Array::read_stored` copies a
+range in its original storage type and keeps the data unit. A point read
+keeps a single sample, without holding a reference to its whole buffer.
+A direct copy to a matching destination uses `Store::assign_stored`.
+For example, both `raw[0] = raw[1]` and `raw[0..0] = raw[1..1]` preserve
+all bits of a 64-bit integer. A coordinate between samples needs
+interpolation. An exact match can use the stored point.
+
+Direct copies between signed and unsigned 64-bit arrays use integer
+range checks and keep every value from zero through `i64::MAX` exact.
+This applies to points, slices and whole arrays. A negative value in
+an unsigned destination or a value above `i64::MAX` in a signed one
+gives E5005 before the first write.
+
 The [slice tests](../crates/figlab-core/tests/typed_slices.rs) cover
-integer, floating-point and date-time destinations. Numeric slice writes
-to text and complex arrays give E4004. The Rust API takes evaluated
-values. The runner does not yet execute indexed assignment statements.
+integer, floating-point, date-time and complex copies. Assigning a
+numeric expression to text or complex data gives E4004. Strings have
+their own path for reading and writing variable-sized samples.
 
 ## Plots and the language service
 
@@ -144,5 +162,5 @@ sample buffers, variable values, notes or labels
 ([ADR 0012](adr/0012-data-transfer-between-workers.md)).
 The runner exposes the registered names through `Session::sources`.
 
-These are Rust APIs. The command forms that the runner can execute are
-listed in [spec.md 6.7.1](spec.md#671-csv-to-svg-in-m2).
+See [the expression examples](../tests/lang/README.md#expressions) and
+[the CSV-to-SVG commands](spec.md#671-csv-to-svg-in-m2) for runnable scripts.

@@ -1,0 +1,7 @@
+{
+  "doc": "A mixed array reports the first incompatible element on its physical line.",
+  "mode": "run",
+  "errors": [{ "code": "E4004", "line": 2, "column": 5 }],
+  "outputs": [],
+  "arrays": {}
+}

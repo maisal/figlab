@@ -15,7 +15,8 @@ Exit status is 0 on success, 1 on failure and 2 for incorrect usage.
 An empty suite, an incomplete or ambiguous pair, a malformed expectation or a link inside the tree fails the run.
 An empty source file is a valid case.
 
-The CLI supports `parse` and the [M2 commands](m2/README.md) in `run`.
+The CLI supports `parse`. In `run` it executes the [M2 commands](m2/README.md)
+and [expression statements, definitions and assignments](#expressions).
 A `check` case or a `.figf` file in `run` mode fails as unsupported.
 The Rust CI job runs the CLI on `tests/lang` through its integration tests.
 
@@ -143,6 +144,29 @@ The CLI compares floating-point bits, including the sign of zero. Any NaN matche
 Decimal strings preserve every integer even when a JSON reader uses binary64 for numbers.
 A variable of type `string` requires a literal string.
 
+## Expressions
+
+Try the [precedence example](expressions/precedence.figc) in an existing project directory.
+
+```sh
+mise exec -- cargo run --locked -p figlab-cli -- run tests/lang/expressions/precedence.figc --project .
+```
+
+Each expression on its own writes one result to standard output.
+Strings use double quotes as in the source. Commas separate samples and a semicolon separates matrix rows.
+The example prints `[507, 0.5, 1, 0, nan, inf, -inf]` and then `"a""b!"`.
+The test host suppresses the log to keep the report separate.
+
+`let` and `array` replace an existing variable or array of the same kind.
+Assignment keeps the destination type, shape and coordinates. It computes all the new values
+before writing any of them. The [overlap example](expressions/overlap.figc) uses the same array on both sides.
+Numeric operations and coordinate interpolation use binary64.
+[Direct slice copies](../../docs/data-store.md#writing-a-numeric-slice)
+keep the original storage type and exact sample values.
+String slices keep missing samples. Reading a missing string as a scalar or interpolating text gives E4004.
+The runner reports E5011 when an operation cannot fit in the compute memory budget.
+It parses `for` and reports E5011 at the header before executing any of its body.
+
 ## Folders
 
 | Folder | Content |
@@ -150,6 +174,7 @@ A variable of type `string` requires a literal string.
 | `syntax/accept/` | Files that must parse with no errors |
 | `syntax/reject/` | Files with exactly one error each, so that the tests do not depend on how a parser recovers after an error |
 | [`m2/`](m2/README.md) | The CSV-to-SVG example and execution errors for the M2 runner. All of these files must parse. |
+| [`expressions/`](expressions/) | Expression values, definitions, assignments and the state at the first error |
 
 ## Byte-exact files
 

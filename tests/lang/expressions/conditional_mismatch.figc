@@ -1,0 +1,3 @@
+array w = [1, 2]
+array w = if true then w else [3]
+w = 0

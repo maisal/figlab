@@ -1,5 +1,5 @@
 {
-  "doc": "A valid definition stops the M2 runner before export.",
+  "doc": "A for loop stops execution before the body and export.",
   "mode": "run",
   "errors": [
     {
@@ -8,5 +8,6 @@
       "column": 1
     }
   ],
-  "outputs": []
+  "outputs": [],
+  "variables": {}
 }

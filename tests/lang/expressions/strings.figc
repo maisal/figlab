@@ -1,0 +1,10 @@
+array labels = ["a", "b", "c", ""]
+array old = labels
+labels[1..] = labels[..2]
+labels[0] += "!"
+let point = labels[1]
+labels[1..2] = "?"
+array blank = labels
+blank = ""
+labels[1..] = ["x"]
+labels = "skipped"

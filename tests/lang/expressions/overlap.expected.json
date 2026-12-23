@@ -1,0 +1,82 @@
+{
+  "doc": "Read every right side before writing any part of the destination.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "arrays": {
+    "root.w": {
+      "type": "float64",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        2,
+        3,
+        -5,
+        3
+      ]
+    },
+    "root.old": {
+      "type": "float64",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        10,
+        20,
+        30,
+        40
+      ]
+    },
+    "root.selected": {
+      "type": "float64",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        3,
+        4,
+        0,
+        4
+      ]
+    },
+    "root.mask": {
+      "type": "float64",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        0,
+        1,
+        0,
+        1
+      ]
+    }
+  },
+  "variables": {
+    "root.pos": {
+      "type": "number",
+      "value": -4
+    },
+    "root.pick": {
+      "type": "number",
+      "value": 3
+    }
+  }
+}

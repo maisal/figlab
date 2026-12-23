@@ -30,9 +30,14 @@ struct TestHost {
     events: Rc<RefCell<Vec<&'static str>>>,
     outputs: Vec<String>,
     pages: Vec<String>,
+    log: Vec<String>,
 }
 
 impl Host for TestHost {
+    fn log(&mut self, value: &dyn std::fmt::Display) {
+        self.log.push(value.to_string());
+    }
+
     fn show_help(&mut self, page: Page<'_>) {
         self.pages.push(page.to_string());
     }
@@ -284,7 +289,7 @@ fn checks_command_table_before_subset_and_name_resolution() {
         ("plot g y x who=1", "E4001", 12),
         ("load \"a\" from=q missing=[1]", "E4004", 26),
         ("graph g font=\"Other\" width=1mm", "E5011", 1),
-        ("let a = unknown + 1", "E5011", 1),
+        ("let a = unknown + 1", "E3001", 9),
         ("load \"../a\" from=q", "E5011", 1),
         ("load \"*.csv\" from=q", "E5011", 1),
         ("export g \"../a.svg\"", "E5011", 1),
@@ -488,4 +493,276 @@ fn help_uses_only_the_current_session_and_stops_at_unknown_topics() {
     assert!(host.pages[2].starts_with("fit (command)"));
     let error = run(&mut Session::default(), &mut host, b"help slope").unwrap_err();
     assert_eq!(error.code, "E3001");
+}
+
+#[test]
+fn definitions_replace_only_the_same_kind_and_use_the_current_folder() {
+    use figlab_core::store::OnConflict::Reject;
+
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    session.store_mut().create_folder("scan", Reject).unwrap();
+    session.store_mut().change_folder("scan").unwrap();
+    let script = br#"let root.k = 2
+let k = "old"
+let k = root.k + 1
+array w = [k, root.k]
+array root.copy = w
+root.copy = 9
+w
+root.copy
+nameof(root.scan)
+"#;
+    run(&mut session, &mut host, script).unwrap();
+    assert_eq!(host.log, ["[3, 2]", "[9, 9]", "\"scan\""]);
+    for (source, code, column) in [
+        ("let w = 0", "E3002", 5),
+        ("array W = w", "E3003", 7),
+        ("let root = 0", "E3004", 5),
+        ("let root.plot.x = 0", "E3004", 10),
+        ("let other = w", "E4004", 13),
+        ("array other = 1", "E4004", 15),
+        ("root.k = \"two\"", "E4004", 1),
+        ("w[0] = [1]", "E5003", 1),
+        ("w[3] = 1", "E5001", 1),
+        ("w[.., 1]", "E4009", 1),
+        ("w[x=1]", "E4004", 1),
+        ("newname += 2", "E3007", 1),
+        ("root.missing.a = 2", "E3001", 6),
+        ("1 + \"2\"", "E4004", 3),
+        ("[1, \"two\"]", "E4004", 5),
+        ("2 * unknown()", "E3001", 5),
+        ("nameof(k)", "E4004", 8),
+        ("for i in 0..1 do\n    w = 9\nend", "E5011", 1),
+    ] {
+        let error = run(&mut session, &mut host, source.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (code, column), "{source}");
+    }
+    run(&mut session, &mut host, b"w\nk").unwrap();
+    assert_eq!(&host.log[3..], ["[3, 2]", "3"]);
+}
+
+#[test]
+fn typed_storage_coordinates_and_integer_failures_are_atomic() {
+    use figlab_core::{
+        array::Coordinates,
+        data::{Array, Samples},
+        shaped::Shape,
+        store::OnConflict::Reject,
+    };
+
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let mut m = Array::new(
+        Shape::Matrix {
+            columns: 3,
+            rows: 2,
+        },
+        Samples::Int16(vec![1, 2, 3, 4, 5, 6]),
+    )
+    .unwrap();
+    m.set_coordinates(
+        0,
+        Some(Coordinates {
+            start: 10.0,
+            step: 2.0,
+            unit: "s".into(),
+        }),
+    )
+    .unwrap();
+    m.set_unit("V".into());
+    session.store_mut().insert_array("m", m, Reject).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"m[x=11, 1]\narray s = m[x=12..14, 0]\ns\nm[.., 0] *= 2\nm[x=10..12, 1] += [2, 1]\nm",
+    )
+    .unwrap();
+    assert_eq!(host.log, ["4.5", "[2, 3]", "[2, 4, 6; 6, 6, 6]"]);
+    let selected = session.store().data("s").unwrap();
+    assert_eq!(selected.unit(), "V");
+    assert_eq!(selected.coordinates()[0].as_ref().unwrap().start, 12.0);
+    for (source, code) in [
+        ("m[0..1, 1] = [1, 0.5]", "E5005"),
+        ("m[.., 0] = nan", "E5005"),
+        ("m[x=10..11, 0] = 32768", "E5005"),
+        ("m[x=11..11, 0]", "E5002"),
+        ("m[0..1, 0] = s", "E5004"),
+        ("m[0..1, 0] + s", "E5004"),
+        ("m[x=10, 0] = 3", "E2003"),
+    ] {
+        let error = run(&mut session, &mut host, source.as_bytes()).unwrap_err();
+        assert_eq!(error.code, code, "{source}");
+    }
+    assert_eq!(
+        session.store().data("m").unwrap().samples(),
+        &Samples::Int16(vec![2, 4, 6, 6, 6, 6])
+    );
+
+    let exact = vec![u64::MAX, (1 << 53) + 1];
+    let a = Array::new(Shape::Vector(2), Samples::Uint64(exact.clone())).unwrap();
+    session.store_mut().insert_array("raw", a, Reject).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        b"array saved = raw\nraw = 0\nraw = saved",
+    )
+    .unwrap();
+    assert_eq!(
+        session.store().data("raw").unwrap().samples(),
+        &Samples::Uint64(exact)
+    );
+}
+
+#[test]
+fn operators_and_conditional_chains_use_an_explicit_stack() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let script = format!(
+        "{}0\n{}1\n{}42",
+        "1+".repeat(20_000),
+        "1^".repeat(20_000),
+        "if 0 then 1 else ".repeat(10_000)
+    );
+    run(&mut session, &mut host, script.as_bytes()).unwrap();
+    assert_eq!(host.log, ["20000", "1", "42"]);
+}
+
+#[test]
+fn direct_copies_of_typed_ranges_and_points_keep_every_bit() {
+    use figlab_core::{
+        data::{Array, Samples},
+        shaped::Shape,
+        store::OnConflict::Reject,
+    };
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let odd = (1u64 << 53) + 1;
+    let max = u64::MAX;
+    let array = Array::new(Shape::Vector(3), Samples::Uint64(vec![max, odd, 0])).unwrap();
+    session
+        .store_mut()
+        .insert_array("raw", array, Reject)
+        .unwrap();
+
+    run(&mut session, &mut host, b"array saved = raw[..]\nraw[..] = raw\nraw[0..0] = raw[1..1]\nraw[1] = (saved[0])\nraw[1..] = raw[..1]").unwrap();
+    let expected = Samples::Uint64(vec![odd, odd, max]);
+    assert_eq!(session.store().data("raw").unwrap().samples(), &expected);
+    assert_eq!(
+        session.store().data("saved").unwrap().samples(),
+        &Samples::Uint64(vec![max, odd, 0])
+    );
+
+    for (line, code) in [
+        ("raw[0..0] = raw", "E5003"),
+        ("raw[0] = raw[0..0]", "E5003"),
+        ("raw[1..] = [1, 2.5]", "E5005"),
+        ("raw[2] += 0", "E5005"),
+    ] {
+        let err = run(&mut session, &mut host, line.as_bytes()).unwrap_err();
+        assert_eq!(err.code, code);
+        assert_eq!(session.store().data("raw").unwrap().samples(), &expected);
+    }
+    run(
+        &mut session,
+        &mut host,
+        b"raw = saved[0]\narray calculated = raw[..] + 0",
+    )
+    .unwrap();
+    assert_eq!(
+        session.store().data("raw").unwrap().samples(),
+        &Samples::Uint64(vec![max; 3])
+    );
+    assert_eq!(
+        session.store().data("calculated").unwrap().samples(),
+        &Samples::Float64(vec![max as f64; 3])
+    );
+}
+
+#[test]
+fn array_element_type_errors_use_the_physical_position_of_the_first_mismatch() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    for source in [
+        "array a = [1,\n    \"two\", 3]",
+        "array a = [\"one\",\n    2, 3]",
+        "array a = [[1], 2]",
+    ] {
+        let error = run(&mut session, &mut host, source.as_bytes()).unwrap_err();
+        let (line, column) = if source.contains('\n') {
+            (2, 5)
+        } else {
+            (1, 12)
+        };
+        assert_eq!(
+            (error.code, error.at.line, error.at.column),
+            ("E4004", line, column)
+        );
+        assert!(session.store().data("a").is_err());
+    }
+}
+
+#[test]
+fn direct_copies_between_signed_and_unsigned_arrays_check_every_integer() {
+    use figlab_core::{
+        data::{Array, Samples},
+        shaped::Shape,
+        store::OnConflict::Reject,
+    };
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let odd = (1i64 << 53) + 1;
+    let max = i64::MAX;
+    let signed = |values: [i64; 3]| Samples::Int64(values.into());
+    let unsigned = |values: [i64; 3]| Samples::Uint64(values.map(|n| n as u64).into());
+    for (name, data) in [
+        ("s", signed([odd, max, 0])),
+        ("u", unsigned([0, 0, 0])),
+        ("negative", signed([0, 1, -1])),
+        ("overflow", Samples::Uint64(vec![0, 1, (max as u64) + 1])),
+    ] {
+        session
+            .store_mut()
+            .insert_array(name, Array::new(Shape::Vector(3), data).unwrap(), Reject)
+            .unwrap();
+    }
+    run(&mut session, &mut host, b"u = s\ns = 0\ns = u").unwrap();
+    assert_eq!(
+        session.store().data("s").unwrap().samples(),
+        &signed([odd, max, 0])
+    );
+    assert_eq!(
+        session.store().data("u").unwrap().samples(),
+        &unsigned([odd, max, 0])
+    );
+
+    run(
+        &mut session,
+        &mut host,
+        b"u[1..] = s[..1]\ns = 0\ns[..1] = u[1..]\ns[2] = u[0]\nu[0] = s[1]",
+    )
+    .unwrap();
+    let expected_s = signed([odd, max, odd]);
+    let expected_u = unsigned([max, odd, max]);
+    for script in [
+        "s = overflow",
+        "s[..1] = overflow[1..]",
+        "s = overflow[2]",
+        "u = negative",
+        "u[1..] = negative[1..]",
+        "u[0] = negative[2]",
+    ] {
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!(error.code, "E5005", "{script}");
+        assert_eq!(
+            session.store().data("s").unwrap().samples(),
+            &expected_s,
+            "{script}"
+        );
+        assert_eq!(
+            session.store().data("u").unwrap().samples(),
+            &expected_u,
+            "{script}"
+        );
+    }
 }

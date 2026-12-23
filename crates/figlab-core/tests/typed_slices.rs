@@ -229,3 +229,101 @@ fn overlapping_writes_use_the_evaluated_rhs_and_keep_unselected_bits() {
     assert_eq!(values[0].to_bits(), nan32.to_bits());
     assert_eq!(values[1].to_bits(), 0x7fc0_0000);
 }
+
+#[test]
+fn exact_stored_rows_and_points_use_the_checked_axes_and_budget() {
+    use figlab_core::data::Stored;
+    let high = (1i64 << 53) + 1;
+    let mut m = Array::new(
+        MATRIX,
+        Samples::Int64(vec![high, i64::MAX, 0, 1, 2, 3, 4, 5, 6]),
+    )
+    .unwrap();
+    m.set_coordinates(0, axis(8., -2., "s")).unwrap();
+    m.set_unit("counts".into());
+    let row = [Coordinates(1, Some(6.), Some(8.)), Point(0.)];
+    assert!(matches!(
+        m.read_stored(&row, 16),
+        Err(WriteError::Array(ArrayError::TooLarge))
+    ));
+    let selected = m.read_stored(&row, 17).unwrap().unwrap();
+    let Stored::Array(a) = &selected else {
+        panic!()
+    };
+    assert_eq!(a.samples(), &Samples::Int64(vec![high, i64::MAX]));
+    assert_eq!(a.coordinates(), &[axis(8., -2., "s")]);
+    assert_eq!(a.unit(), "counts");
+    let point = m
+        .read_stored(&[Coordinate(1, 6.), Point(0.)], 0)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(point, Stored::Point(_)));
+    assert!(
+        m.read_stored(&[Coordinate(1, 7.), ALL], 0)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut store = Store::default();
+    store.insert_array("m", m.clone(), Reject).unwrap();
+    let target = [Points(None, Some(1.)), Point(1.)];
+    let conflict = [Points(Some(1.), None), Point(1.)];
+    let error = store
+        .assign_stored("m", Some(&conflict), &selected, 72)
+        .unwrap_err();
+    assert_eq!(error.code(), Some("E5004"));
+    assert_eq!(
+        store.assign_stored("m", Some(&target), &selected, 71),
+        Err(WriteError::Array(ArrayError::TooLarge))
+    );
+    assert_eq!(store.data("m").unwrap().samples(), m.samples());
+    store
+        .assign_stored("m", Some(&target), &selected, 72)
+        .unwrap();
+    store
+        .assign_stored("m", Some(&[ALL, Point(2.)]), &point, 0)
+        .unwrap();
+    let max = i64::MAX;
+    assert_eq!(
+        store.data("m").unwrap().samples(),
+        &Samples::Int64(vec![high, max, 0, high, max, 3, max, max, max])
+    );
+}
+
+#[test]
+fn range_copies_preserve_datetimes_complex_pairs_and_nan_payloads() {
+    use figlab_core::data::Stored;
+    let nan = f32::from_bits(0xffc0_0023);
+    let mut store = Store::default();
+    for (name, samples) in [
+        ("t", Samples::DateTime(vec![9., -0.])),
+        ("z", Samples::Complex128(vec![[2., 3.], [4., 5.]])),
+        ("w", Samples::Float32(vec![nan, 1.])),
+    ] {
+        let a = Array::new(Shape::Vector(2), samples).unwrap();
+        let first = a
+            .read_stored(&[Points(Some(0.), Some(0.))], 16)
+            .unwrap()
+            .unwrap();
+        let Stored::Array(copy) = &first else {
+            panic!()
+        };
+        assert_eq!(a.samples().element_type(), copy.samples().element_type());
+        store.insert_array(name, a, Reject).unwrap();
+        store
+            .assign_stored(name, Some(&[Points(Some(1.), None)]), &first, 0)
+            .unwrap();
+    }
+    assert_eq!(
+        store.data("t").unwrap().samples(),
+        &Samples::DateTime(vec![9., 9.])
+    );
+    assert_eq!(
+        store.data("z").unwrap().samples(),
+        &Samples::Complex128(vec![[2., 3.]; 2])
+    );
+    let Samples::Float32(w) = store.data("w").unwrap().samples() else {
+        panic!()
+    };
+    assert_eq!(w[1].to_bits(), nan.to_bits());
+}

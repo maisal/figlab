@@ -1,0 +1,14 @@
+let pos = 1
+array w = [10, 20, 30, 40]
+array old = w
+w[pos..] = w[..2]
+w[0..2] += w[1..]
+w[1 + 1] *= -1
+w /= 10
+array selected = if w > 0 then w + 1 else 0
+array mask = (w > 0) and (w != 2)
+let pick = w[mask[1]]
+pos += 1
+pos -= 3
+pos *= 12
+pos /= 3

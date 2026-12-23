@@ -309,3 +309,24 @@ fn help_matches_standalone_output_without_scanning_the_project() {
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.starts_with("figure.figc:3:6: E3001: unknown help topic 'private'"));
 }
+
+#[test]
+fn expression_log_stops_at_the_first_error() {
+    let example = Example::new();
+    let script = r#"let name = "a""b"
+name + "!"
+array a = [1, -0, nan, inf]
+a
+a[0] * 2
+a[4]
+99"#;
+    fs::write(example.cwd.join("figure.figc"), script).unwrap();
+    let output = example.invoke();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"\"a\"\"b!\"\n[1, -0, nan, inf]\n2\n");
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .starts_with("figure.figc:6:1: E5001:")
+    );
+}

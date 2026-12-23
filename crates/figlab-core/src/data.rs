@@ -1,6 +1,11 @@
 //! Storage types in the compute worker. Numeric expressions use [`shaped`]
 //! separately, so a load, lookup or copy never rounds a 64-bit integer.
 
+mod stored;
+pub use stored::Stored;
+mod text;
+pub use text::TextValue;
+
 use crate::array::{Coordinates, NumericArray};
 use crate::names::NameError;
 use crate::shaped::{self, ArrayError, IndexError, Selector, Shape, Value};
@@ -8,7 +13,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-const LIMIT: usize = 2_000_000_000;
+pub(crate) const LIMIT: usize = 2_000_000_000;
 // Use the native size for text slots on both targets, as in Quick Plot.
 const TEXT_SLOT: usize = 24;
 
@@ -27,6 +32,21 @@ macro_rules! storage {
             $( $(#[$attr])* $kind(Vec<$ty>), )+
         }
 
+        enum Sample {
+            $( $kind($ty), )+
+        }
+
+        /// One checked point in the original storage type. A point never
+        /// keeps its source buffer alive after a read.
+        pub struct StoredPoint(Sample);
+
+        impl StoredPoint {
+            /// The type of this sample, before conversion to a number.
+            pub fn element_type(&self) -> ElementType {
+                match self.0 { $( Sample::$kind(_) => ElementType::$kind, )+ }
+            }
+        }
+
         impl Samples {
             /// The type of the stored samples.
             pub fn element_type(&self) -> ElementType {
@@ -43,6 +63,61 @@ macro_rules! storage {
                     return v.iter().flatten().fold(slots, |n, s| n.saturating_add(s.capacity()));
                 }
                 match self { $( Self::$kind(v) => v.capacity() * size_of::<$ty>(), )+ }
+            }
+
+            // Text has variable-sized samples. Its own path accounts for
+            // every copied string before publishing a result.
+            fn gather(&self, slice: shaped::Slice, n: usize, budget: usize) -> Result<Self, WriteError> {
+                if matches!(self, Self::Text(_)) {
+                    return Err(WriteError::TypeMismatch);
+                }
+                match self {
+                    $( Self::$kind(v) => {
+                        let mut result = reserve::<$ty>(n, budget)?;
+                        result.extend(slice.offsets().map(|i| &v[i]).cloned());
+                        Ok(Self::$kind(result))
+                    } )+
+                }
+            }
+
+            fn point(&self, index: usize) -> StoredPoint {
+                match self {
+                    $( Self::$kind(v) => StoredPoint(Sample::$kind(v[index].clone())), )+
+                }
+            }
+
+            fn put(&mut self, source: &Stored, slice: shaped::Slice) {
+                // assign_stored has checked every sign change before any write.
+                match source {
+                    Stored::Point(point) => match (self, &point.0) {
+                        (Self::Int64(to), Sample::Uint64(value)) => {
+                            for i in slice.offsets() { to[i] = *value as i64; }
+                        }
+                        (Self::Uint64(to), Sample::Int64(value)) => {
+                            for i in slice.offsets() { to[i] = *value as u64; }
+                        }
+                        $( (Self::$kind(to), Sample::$kind(value)) => {
+                            for offset in slice.offsets() {
+                                to[offset].clone_from(value);
+                            }
+                        } )+
+                        _ => unreachable!("checked point type"),
+                    },
+                    Stored::Array(array) => match (self, array.samples()) {
+                        (Self::Int64(to), Self::Uint64(from)) => {
+                            for (i, &v) in slice.offsets().zip(from) { to[i] = v as i64; }
+                        }
+                        (Self::Uint64(to), Self::Int64(from)) => {
+                            for (i, &v) in slice.offsets().zip(from) { to[i] = v as u64; }
+                        }
+                        $( (Self::$kind(to), Self::$kind(from)) => {
+                            for (offset, value) in slice.offsets().zip(from) {
+                                to[offset].clone_from(value);
+                            }
+                        } )+
+                        _ => unreachable!("checked array type"),
+                    },
+                }
             }
         }
     };
@@ -392,7 +467,8 @@ impl Array {
         Ok(result)
     }
 
-    fn bytes(&self) -> usize {
+    /// Sample buffers and axis units charged to a numeric operation.
+    pub fn bytes(&self) -> usize {
         self.coordinates()
             .iter()
             .flatten()
@@ -433,11 +509,15 @@ impl Array {
         Ok(())
     }
 
-    pub(crate) fn assign_array(&mut self, rhs: &Self) -> Result<(), WriteError> {
+    pub(crate) fn assign_array(&mut self, rhs: &Self, remaining: usize) -> Result<(), WriteError> {
         if self.samples.element_type() != rhs.samples.element_type() {
             return Err(WriteError::TypeMismatch);
         }
         self.check_axes(rhs.shape, rhs.coordinates())?;
+        // The destination keeps its attributes. Only its sample charge changes.
+        if rhs.samples.bytes().saturating_sub(self.samples.bytes()) > remaining {
+            return Err(ArrayError::TooLarge.into());
+        }
         self.samples = Arc::clone(&rhs.samples);
         self.column.take();
         Ok(())
@@ -601,6 +681,28 @@ mod tests {
             step: 1.,
             unit,
         }
+    }
+
+    #[test]
+    fn sharing_a_larger_buffer_reserves_only_the_growth_before_writing() {
+        let text = |s: &str| {
+            Array::new(Shape::Vector(1), Samples::Text(vec![Some(s.to_owned())])).unwrap()
+        };
+        let mut dst = text("old");
+        let mut src = text("new value");
+        src.set_unit("a longer source unit".into());
+        dst.set_unit("V".into());
+        let growth = src.samples.bytes() - dst.samples.bytes();
+        let old = dst.samples.clone();
+        assert!(matches!(
+            dst.assign_array(&src, growth - 1),
+            Err(WriteError::Array(ArrayError::TooLarge))
+        ));
+        assert!(Arc::ptr_eq(&dst.samples, &old));
+        dst.assign_array(&src, growth).unwrap();
+        assert!(Arc::ptr_eq(&dst.samples, &src.samples));
+        assert_eq!(dst.unit(), "V");
+        dst.assign_array(&text(""), 0).unwrap();
     }
 
     #[test]
