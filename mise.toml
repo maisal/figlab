@@ -17,6 +17,15 @@ cargo-deny = "0.20.2"
 description = "Checks to pass before opening a PR"
 depends = ["check:rust", "check:lang", "check:english", "check:deps", "check:web", "figures"]
 
+[tasks.conformance]
+description = "Check the language fixtures with the native CLI and wasm"
+run = [
+    "cargo build --locked --release -p figlab-cli",
+    "cargo build --locked --profile wasm-compute --target wasm32-unknown-unknown -p figlab-cli --example conformance_wasm",
+    'wasm-bindgen --target web --out-dir "${CARGO_TARGET_DIR:-target}/conformance" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm-compute/examples/conformance_wasm.wasm"',
+    "node tests/lang/check.mjs",
+]
+
 [tasks.numeric]
 description = "Verify NIST fits and compare all result bytes on native and wasm"
 run = [
@@ -71,6 +80,7 @@ run = [
     "node tools/check-wasm.mjs",
     "node tools/check-worker.mjs",
     "mise run --skip-tools numeric",
+    "mise run --skip-tools conformance",
     "node --test tools/pages.test.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",

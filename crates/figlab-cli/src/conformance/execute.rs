@@ -1,46 +1,13 @@
 //! A fresh virtual project per case. Script names only index the fixture map.
 
-use crate::{Project, run_sync};
+use super::Sources;
+use crate::script::{Project, run_sync};
 use figlab_core::store::Store;
 use figlab_graph::{GraphError, Model, Operation};
 use figlab_render::TextShaper;
 use figlab_runner::{ExportError, Host, Input, Session};
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs, io,
-    path::{Path, PathBuf},
-};
-
-type Sources = BTreeMap<String, BTreeMap<String, PathBuf>>;
-
-fn inputs(dir: &Path) -> io::Result<Sources> {
-    let mut sources = Sources::new();
-    if !dir.try_exists()? {
-        return Ok(sources);
-    }
-    let name = |entry: &fs::DirEntry| {
-        entry
-            .file_name()
-            .into_string()
-            .map_err(|_| io::Error::other("expected a UTF-8 fixture name"))
-    };
-    for source in fs::read_dir(dir)? {
-        let source = source?;
-        if !source.file_type()?.is_dir() {
-            return Err(io::Error::other("expected source directories under inputs"));
-        }
-        let files = sources.entry(name(&source)?).or_default();
-        for file in fs::read_dir(source.path())? {
-            let file = file?;
-            if !file.file_type()?.is_file() {
-                return Err(io::Error::other("expected regular files in each source"));
-            }
-            files.insert(name(&file)?, file.path());
-        }
-    }
-    Ok(sources)
-}
+use std::collections::BTreeSet;
 
 struct Fixture {
     project: Project,
@@ -62,15 +29,15 @@ impl Host for Fixture {
     }
 
     async fn read_csv(&mut self, source: &str, file: &str) -> Result<Input, String> {
-        let path = self
+        let read = self
             .sources
             .get(source)
             .and_then(|s| s.get(file))
             .ok_or("missing input")?;
         // Failure to read an existing fixture is a suite error. It must
         // never satisfy a script that expects a missing file diagnostic.
-        let bytes = fs::read(path).map_err(|error| {
-            self.input_error = Some(format!("{}: {error}", path.display()));
+        let bytes = read().map_err(|error| {
+            self.input_error = Some(error);
             "cannot read fixture"
         })?;
         Ok(Input {
@@ -80,7 +47,7 @@ impl Host for Fixture {
     }
 
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {
-        self.project.apply(operation).await
+        self.project.apply_graph(operation)
     }
 
     async fn export_svg(
@@ -97,16 +64,21 @@ impl Host for Fixture {
 
 pub(super) fn run(
     session: &mut Session,
-    source: &Path,
+    sources: Sources,
     bytes: &[u8],
 ) -> Result<(Vec<Value>, Vec<String>), String> {
-    let dir = source.with_file_name("inputs");
+    #[cfg(not(target_arch = "wasm32"))]
+    let shaper = TextShaper::bundled();
+    #[cfg(target_arch = "wasm32")]
+    let shaper = TextShaper::from_arimo(
+        include_bytes!("../../../../web/public/fonts/Arimo-Regular.ttf").to_vec(),
+    );
     let mut host = Fixture {
         project: Project {
             model: Model::default(),
-            shaper: TextShaper::bundled().map_err(|e| e.to_string())?,
+            shaper: shaper.map_err(|e| e.to_string())?,
         },
-        sources: inputs(&dir).map_err(|e| format!("{}: {e}", dir.display()))?,
+        sources,
         written: BTreeSet::new(),
         input_error: None,
     };

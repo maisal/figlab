@@ -4,24 +4,14 @@ mod conformance;
 mod files;
 mod formatter;
 mod help;
+mod script;
 
-use figlab_core::{
-    line::{LineError, LogAxes},
-    store::Store,
-};
-use figlab_graph::{Graph, GraphError, Model, Name, Operation, apply};
-use figlab_render::{TextShaper, layout, svg};
-use figlab_runner::{
-    ExportError, Host, Input, Session,
-    points::{LineCache, SelectionError, export_resolution},
-};
-use std::{
-    env, fs,
-    path::Path,
-    pin::pin,
-    process::ExitCode,
-    task::{Context, Poll, Waker},
-};
+use figlab_core::store::Store;
+use figlab_graph::{GraphError, Model, Operation};
+use figlab_render::TextShaper;
+use figlab_runner::{ExportError, Host, Input, Session};
+use script::{Project, run_sync};
+use std::{env, fs, path::Path, process::ExitCode};
 
 const USAGE: &str = "usage: figlab --version
        figlab run <script.figc> --project <dir>
@@ -85,24 +75,6 @@ fn run(script: &Path, dir: &Path) -> Result<(), String> {
     run_sync(&mut Session::default(), &mut project, &bytes).map_err(|error| error.to_string())
 }
 
-fn run_sync(
-    session: &mut Session,
-    host: &mut impl Host,
-    bytes: &[u8],
-) -> Result<(), figlab_runner::RunError> {
-    let mut task = pin!(session.run(host, bytes));
-    // The CLI host completes every operation synchronously.
-    let Poll::Ready(result) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
-        unreachable!("the native host never suspends")
-    };
-    result
-}
-
-struct Project {
-    model: Model,
-    shaper: TextShaper,
-}
-
 impl Host for Project {
     fn show_help(&mut self, page: figlab_lang::help::Page<'_>) {
         print!("{page}");
@@ -119,8 +91,7 @@ impl Host for Project {
     }
 
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {
-        self.model = apply(&self.model, operation)?.0;
-        Ok(())
+        self.apply_graph(operation)
     }
 
     async fn export_svg(
@@ -132,38 +103,4 @@ impl Host for Project {
         let text = self.graph_svg(graph, store)?;
         files::write_svg(file, text.as_bytes()).map_err(|e| ExportError::File(e.kind().to_string()))
     }
-}
-
-impl Project {
-    fn graph_svg(&self, graph: &str, store: &Store) -> Result<String, ExportError> {
-        let Some(graph) = self.model.get(graph) else {
-            let name = Name::new(graph).map_err(ExportError::Graph)?;
-            return Err(ExportError::Graph(GraphError::Undefined(name)));
-        };
-        render(graph, store, &self.shaper)
-    }
-}
-
-fn render(graph: &Graph, store: &Store, shaper: &TextShaper) -> Result<String, ExportError> {
-    let paths: Vec<_> = graph
-        .traces()
-        .iter()
-        .filter(|trace| trace.visible)
-        .map(|trace| (trace.x.as_str(), trace.y.as_str()))
-        .collect();
-    let resolution = export_resolution(graph.size.plot_width.pt());
-    let [x, y] = graph.axes.logs();
-    let range = graph.axes.bounds().map(|[min, max, _, _]| [min, max]);
-    let lines = LineCache::default()
-        .select_scaled(store, &paths, resolution, range, LogAxes { x, y }, |_| {
-            graph.axes.x_time_origin.unwrap_or_default() as f64
-        })
-        .map_err(|error| match error {
-            SelectionError::Line(LineError::LengthMismatch) => ExportError::LengthMismatch,
-            other => ExportError::File(other.to_string()),
-        })?;
-    let slices: Vec<_> = lines.iter().map(Vec::as_slice).collect();
-    layout(graph, &slices, shaper)
-        .and_then(|figure| svg(&figure))
-        .map_err(|e| ExportError::File(e.to_string()))
 }

@@ -19,6 +19,25 @@ The CLI supports `parse` and the [M2 commands](m2/README.md) in `run`.
 A `check` case or a `.figf` file in `run` mode fails as unsupported.
 The Rust CI job runs the CLI on `tests/lang` through its integration tests.
 
+### Running the same cases on wasm
+
+Run `mise run conformance` at the repository root.
+The web CI job also runs this task through `mise run check:web`.
+The task builds the native CLI and a separate wasm example for testing.
+Both use the same Rust parser, runner, graph rendering and result checks.
+The example embeds the bundled Arimo font. The app does not ship this module.
+
+[The Node host](check.mjs) runs the native suite first to validate the file tree.
+It passes the original source and expectation bytes to wasm.
+Only a `run` case asks the host to list its input files.
+The host binds a reader to each listed file and passes the bytes only when requested.
+A script may expect a missing file error. Failure to read an existing fixture always fails the case.
+Each case gets its own virtual project. The host checks the case count against the CLI report.
+It also changes one expected sample in memory and checks that wasm reports the mismatch.
+The [figure tests](../figures/m2/README.md) compare SVG bytes separately.
+
+### Script inputs and outputs
+
 Each `run` case starts with an empty session and graph model.
 A case can have an `inputs/` directory next to the script.
 Each directory under `inputs/` names a source and holds its input files.
@@ -123,7 +142,6 @@ Coordinates and numeric variables use the `float64` format.
 The CLI compares floating-point bits, including the sign of zero. Any NaN matches `"nan"`.
 Decimal strings preserve every integer even when a JSON reader uses binary64 for numbers.
 A variable of type `string` requires a literal string.
-The [figure tests](../figures/m2/README.md) also compare SVG bytes.
 
 ## Folders
 
@@ -143,7 +161,7 @@ Edit these files with a script, not with an editor that may change line endings.
 
 1. Write the source file and its `.expected.json` file.
 2. If the test is about a rule that language.md does not state clearly, make the rule clear in language.md in the same change.
-3. Run `mise run check:lang` and `figlab test tests/lang`.
+3. Run `mise run check:lang` and `mise run conformance`.
 
 ## Recovery cases
 

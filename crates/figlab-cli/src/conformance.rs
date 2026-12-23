@@ -7,66 +7,17 @@ use figlab_lang::parser::{FileKind, parse};
 use figlab_runner::Session;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::Path};
 
-#[derive(Default)]
-struct Case {
-    sources: Vec<(PathBuf, FileKind)>,
-    has_expected: bool,
-}
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::run;
 
-// Index both sides so a missing source or a missing expectation fails the suite.
-fn discover(root: &Path) -> Result<BTreeMap<PathBuf, Case>, String> {
-    let mut cases = BTreeMap::<PathBuf, Case>::new();
-    let mut dirs = vec![(root.to_owned(), false)];
-    while let Some((dir, in_inputs)) = dirs.pop() {
-        let read_error = |e| format!("{}: {e}", dir.display());
-        for entry in fs::read_dir(&dir).map_err(read_error)? {
-            let entry = entry.map_err(read_error)?;
-            let path = entry.path();
-            let kind = entry
-                .file_type()
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            if kind.is_dir() {
-                dirs.push((path, in_inputs || entry.file_name() == "inputs"));
-                continue;
-            }
-            if !kind.is_file() {
-                return Err(format!(
-                    "{}: expected a regular file or directory",
-                    path.display()
-                ));
-            }
-            // Validate the entire tree, even if fixture names look like cases.
-            if in_inputs {
-                continue;
-            }
-            if entry
-                .file_name()
-                .as_encoded_bytes()
-                .ends_with(b".expected.json")
-            {
-                cases.entry(path).or_default().has_expected = true;
-                continue;
-            }
-            let file = match path.extension().and_then(|ext| ext.to_str()) {
-                Some("figc") => FileKind::Command,
-                Some("figf") => FileKind::Function,
-                _ => continue,
-            };
-            cases
-                .entry(path.with_extension("expected.json"))
-                .or_default()
-                .sources
-                .push((path, file));
-        }
-    }
-    Ok(cases)
-}
+// The script can only request a file by its two fixture keys. A test host
+// provides bytes on demand and reports read failures outside the script.
+type ReadInput = Box<dyn Fn() -> Result<Vec<u8>, String>>;
+pub(crate) type Sources = BTreeMap<String, BTreeMap<String, ReadInput>>;
 
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
@@ -102,18 +53,15 @@ fn natural(value: &Value) -> Option<usize> {
     (n >= 0. && n < upper && n == (n as usize) as f64).then_some(n as usize)
 }
 
-fn run_case(expected: &Path, case: Case) -> Result<(), String> {
-    let (source, kind) = match case.sources.as_slice() {
-        [] => return Err("missing .figc or .figf source".into()),
-        [pair] => pair,
-        _ => return Err("both .figc and .figf sources exist".into()),
-    };
-    if !case.has_expected {
-        return Err(format!("missing expected result for {}", source.display()));
-    }
-    let bytes = fs::read(expected).map_err(|e| e.to_string())?;
+pub(crate) fn check(
+    source: &Path,
+    kind: FileKind,
+    raw: &[u8],
+    bytes: &[u8],
+    inputs: impl FnOnce() -> Result<Sources, String>,
+) -> Result<(), String> {
     let (doc, mut errors, execution) =
-        match serde_json::from_slice(&bytes).map_err(|e| e.to_string())? {
+        match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
             Expected::Parse { doc, errors, .. } => (doc, errors, None),
             Expected::Check => return Err("unsupported mode 'check'".into()),
             Expected::Run {
@@ -144,15 +92,14 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
             error[field] = Value::from(n);
         }
     }
-    let raw = fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let mut session = Session::default();
     let (actual, written) = if execution.is_some() {
-        if *kind != FileKind::Command {
+        if kind != FileKind::Command {
             return Err("run requires a .figc source".into());
         }
-        execute::run(&mut session, source, &raw)?
+        execute::run(&mut session, inputs()?, raw)?
     } else {
-        let errors = parse(*kind, &raw)
+        let errors = parse(kind, raw)
             .errors
             .into_iter()
             .map(|e| json!({"code":e.code,"line":e.at.line,"column":e.at.column}))
@@ -183,25 +130,5 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
         }
         state::check(session.store(), arrays, variables)?;
     }
-    Ok(())
-}
-
-pub fn run(root: &Path) -> Result<(), String> {
-    let cases = discover(root)?;
-    if cases.is_empty() {
-        return Err(format!("{}: no conformance cases found", root.display()));
-    }
-    let total = cases.len();
-    let mut failed = 0;
-    for (expected, case) in cases {
-        if let Err(error) = run_case(&expected, case) {
-            eprintln!("{}: {error}", expected.display());
-            failed += 1;
-        }
-    }
-    if failed > 0 {
-        return Err(format!("{} passed, {failed} failed", total - failed));
-    }
-    println!("{total} passed, 0 failed");
     Ok(())
 }
