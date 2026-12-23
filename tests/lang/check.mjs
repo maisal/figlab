@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkExamples } from "./examples.mjs";
+import { checkGraphs } from "./graphs.mjs";
 
 const root = join("tests", "lang");
 const target = resolve(process.env.CARGO_TARGET_DIR || "target");
@@ -32,9 +33,10 @@ function fixtures(dir) {
 }
 
 function check(path, expected) {
-  wasm.check(path, readFileSync(path), expected, {
+  const exports = wasm.check(path, readFileSync(path), expected, {
     fixtures: () => fixtures(join(dirname(path), "inputs")),
   });
+  return JSON.parse(exports);
 }
 
 const scripts = readdirSync(root, { recursive: true, withFileTypes: true })
@@ -54,6 +56,7 @@ for (const path of scripts) {
 }
 
 checkExamples(target, check);
+checkGraphs(target, check);
 
 // Neither parsing nor checking a document needs an execution host.
 for (const mode of ["parse", "check"]) {

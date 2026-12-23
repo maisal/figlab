@@ -19,6 +19,9 @@ pub use native::run;
 type ReadInput = Box<dyn Fn() -> Result<Vec<u8>, String>>;
 pub(crate) type Sources = BTreeMap<String, BTreeMap<String, ReadInput>>;
 
+// The wasm test host can collect each export in order, including repeated names.
+type SvgExports = Vec<(String, String)>;
+
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
 enum Expected {
@@ -65,6 +68,7 @@ pub(crate) fn check(
     kind: FileKind,
     raw: &[u8],
     bytes: &[u8],
+    exports: Option<&mut SvgExports>,
     inputs: impl FnOnce() -> Result<Sources, String>,
 ) -> Result<(), String> {
     let (doc, mut errors, semantic, execution) =
@@ -105,7 +109,7 @@ pub(crate) fn check(
         if kind != FileKind::Command {
             return Err("run requires a .figc source".into());
         }
-        execute::run(&mut session, inputs()?, raw, log.as_deref())?
+        execute::run(&mut session, inputs()?, raw, log.as_deref(), exports)?
     } else if semantic {
         let parsed = parse(kind, raw);
         let errors = figlab_lang::service::diagnostics(kind, &parsed, None)

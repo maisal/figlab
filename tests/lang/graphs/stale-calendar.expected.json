@@ -1,0 +1,6 @@
+{
+  "doc": "Reject export if the first date-time sample changed after the calendar was set.",
+  "mode": "run",
+  "errors": [{"code": "E4005", "line": 7, "column": 8}],
+  "outputs": []
+}

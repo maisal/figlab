@@ -36,7 +36,8 @@ pub(super) fn literal<'s>(file: &Parsed<'s>, id: ExprId) -> Option<&'s str> {
     }
 }
 
-fn number(file: &Parsed<'_>, mut id: ExprId) -> Option<f64> {
+/// Read a numeric literal with optional parentheses and signs.
+pub fn number(file: &Parsed<'_>, mut id: ExprId) -> Option<f64> {
     let mut sign = 1.0;
     loop {
         match file[id].kind {

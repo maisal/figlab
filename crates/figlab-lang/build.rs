@@ -92,9 +92,12 @@ fn rules(entry: &Value, field: &str) -> String {
 }
 
 fn rules_table(table: &Value) -> String {
-    let colors: Vec<_> = table["colors"].as_object().unwrap().keys().collect();
-    let mut code =
-        format!("const COLORS: &[&str] = &{colors:?};\nconst COMMANDS: &[Command] = &[\n");
+    let palette = table["colors"].as_object().unwrap();
+    let colors: Vec<_> = palette.keys().collect();
+    let rgb: Vec<_> = palette.values().map(|v| v.as_str().unwrap()).collect();
+    let mut code = format!(
+        "const COLORS: &[&str] = &{colors:?};\nconst RGB: &[&str] = &{rgb:?};\nconst COMMANDS: &[Command] = &[\n"
+    );
     for entry in table["entries"].as_array().unwrap() {
         if entry["kind"] == "command" {
             writeln!(

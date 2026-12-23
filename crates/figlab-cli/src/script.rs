@@ -8,7 +8,7 @@ use figlab_graph::{Graph, GraphError, Model, Name, Operation, apply};
 use figlab_render::{TextShaper, layout, svg};
 use figlab_runner::{
     ExportError, Host, Session,
-    points::{LineCache, SelectionError, export_resolution},
+    points::{LineCache, SelectionError, calendar_matches, export_resolution, time_origin},
 };
 use std::{
     pin::pin,
@@ -49,6 +49,10 @@ impl Project {
 }
 
 fn render(graph: &Graph, store: &Store, shaper: &TextShaper) -> Result<String, ExportError> {
+    // Replacing or editing an array can invalidate a saved calendar.
+    if !calendar_matches(store, graph, None) {
+        return Err(ExportError::InvalidCalendar);
+    }
     let paths: Vec<_> = graph
         .traces()
         .iter()
@@ -59,8 +63,13 @@ fn render(graph: &Graph, store: &Store, shaper: &TextShaper) -> Result<String, E
     let [x, y] = graph.axes.logs();
     let range = graph.axes.bounds().map(|[min, max, _, _]| [min, max]);
     let lines = LineCache::default()
-        .select_scaled(store, &paths, resolution, range, LogAxes { x, y }, |_| {
-            graph.axes.x_time_origin.unwrap_or_default() as f64
+        .select_scaled(store, &paths, resolution, range, LogAxes { x, y }, |path| {
+            graph
+                .axes
+                .x_time_origin
+                .map(|s| s as f64)
+                .or_else(|| time_origin(store, path))
+                .unwrap_or_default()
         })
         .map_err(|error| match error {
             SelectionError::Line(LineError::LengthMismatch) => ExportError::LengthMismatch,

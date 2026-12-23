@@ -1,0 +1,16 @@
+{
+  "doc": "Changing labels keeps the full timestamp column and the saved window.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["calendar.svg", "elapsed.svg"],
+  "arrays": {
+    "root.scan1.time": {
+      "type": "datetime", "shape": [7], "coordinates": [null], "unit": "s",
+      "values": ["nan", 1735775999, 1735776001, 1735776002, 1735776003, 1735776004, 1735776005]
+    },
+    "root.scan1.signal": {
+      "type": "float64", "shape": [7], "coordinates": [null], "unit": "",
+      "values": [0, 0, 1, 4, 7, 4, 1]
+    }
+  }
+}

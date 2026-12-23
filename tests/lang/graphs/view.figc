@@ -1,0 +1,14 @@
+array x = [1, 2, 3, 4]
+array a = [2, 4, 6, 8]
+array b = [3, 6, 9, 12]
+graph fig1 width=60mm height=45mm
+plot fig1 a vs x color=black
+plot fig1 b vs x as="other" color=blue
+axis fig1 left label="value"
+export fig1 "both.svg"
+axis fig1 both xscale=log yscale=linear xlimits=-1..2 ylimits=0..10 hidden=["other"]
+export fig1 "single.svg"
+axis fig1 both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[]
+export fig1 "reset.svg"
+unplot fig1 other
+export fig1 "removed.svg"

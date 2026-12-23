@@ -1,0 +1,10 @@
+{
+  "doc": "Plot a named fit curve at every X, including the point outside the fitted range.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["curve.svg"],
+  "log": [
+    "// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0",
+    "[2, 5, 8, 11, 14]"
+  ]
+}

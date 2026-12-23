@@ -15,8 +15,12 @@ Exit status is 0 on success, 1 on failure and 2 for incorrect usage.
 An empty suite, an incomplete or ambiguous pair, a malformed expectation or a link inside the tree fails the run.
 An empty source file is a valid case.
 
-The CLI supports `parse` and `check` for both file kinds. In `run` it executes the [M2 commands](m2/README.md)
-and [expression statements, definitions and assignments](#expressions).
+The CLI supports `parse` and `check` for both file kinds. In `run` it executes the [M2 commands](m2/README.md),
+[expression statements, definitions and assignments](#expressions) and [line graph edits](graphs/).
+The graph cases export SVGs from multiple traces, date-time columns and a named fit curve.
+They check file names, the original time data and the positions of missing or duplicate traces.
+A changed time origin also has to stop export before writing the file.
+The CLI integration tests also check the SVG paths and labels.
 A `.figf` file in `run` mode fails as unsupported.
 The Rust CI job runs the CLI on `tests/lang` through its integration tests.
 
@@ -43,7 +47,15 @@ The host binds a reader to each listed file and passes the bytes only when reque
 A script may expect a missing file error. Failure to read an existing fixture always fails the case.
 Each case gets its own virtual project. The host checks the case count against the CLI report.
 It also changes one expected sample in memory and checks that wasm reports the mismatch.
-The [figure tests](../figures/m2/README.md) compare SVG bytes separately.
+The [graph test](graphs.mjs) also runs three scripts with the real CLI in separate
+temporary projects. It compares seven fresh SVGs byte for byte with the wasm exports.
+Only the listed scripts run this way. The test sets the input and output paths itself.
+The [view case](graphs/view.figc) hides, restores and removes a trace.
+The [time case](graphs/time.figc) switches from calendar labels to elapsed seconds.
+The [curve case](graphs/curve.figc) plots the five samples of `root.fit1.curve`.
+The last X lies outside the fitted range. Its fitted value is 14 and its observed value is 20.
+The test also changes one byte in memory to check that a difference fails the comparison.
+The [M2 figure tests](../figures/m2/README.md) still compare the reviewed reference SVG.
 
 ### Script inputs and outputs
 
@@ -61,7 +73,8 @@ The synthetic `precise.npy` file stores four big-endian unsigned 64-bit integers
 Its first value is the maximum unsigned 64-bit integer. A conversion through binary64 would round it.
 Scripts can only read from this fixture map.
 The host renders SVGs in memory and records the set of paths written before the first error.
-It compares those paths to `outputs` in any order. It never saves the SVGs to disk.
+It compares those paths to `outputs` in any order. The virtual host writes no files.
+The wasm test module also returns the names and SVG text in export order.
 The `help` command resolves its topic as usual. Only the test report goes to standard output.
 The runner tests also exercise the same M2 cases with a separate host.
 `mise run check:lang` separately checks the schema, folder rules, known error codes and line numbers.

@@ -1,6 +1,6 @@
 //! A fresh virtual project per case. Script names only index the fixture map.
 
-use super::Sources;
+use super::{Sources, SvgExports};
 use crate::script::{Project, run_sync};
 use figlab_core::store::Store;
 use figlab_graph::{GraphError, Model, Operation};
@@ -33,6 +33,7 @@ struct Fixture<'a> {
     project: Project,
     sources: Sources,
     written: BTreeSet<String>,
+    exports: Option<&'a mut SvgExports>,
     input_error: Option<String>,
     log: Option<&'a [String]>,
     matched: usize,
@@ -93,6 +94,10 @@ impl Host for Fixture<'_> {
         })
     }
 
+    async fn graph(&mut self, id: &str) -> Option<figlab_graph::Graph> {
+        self.project.model.get(id).cloned()
+    }
+
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {
         self.project.apply_graph(operation)
     }
@@ -103,7 +108,10 @@ impl Host for Fixture<'_> {
         file: &str,
         store: &Store,
     ) -> Result<(), ExportError> {
-        self.project.graph_svg(graph, store)?;
+        let svg = self.project.graph_svg(graph, store)?;
+        if let Some(exports) = &mut self.exports {
+            exports.push((file.to_owned(), svg));
+        }
         self.written.insert(file.to_owned());
         Ok(())
     }
@@ -114,6 +122,7 @@ pub(super) fn run(
     sources: Sources,
     bytes: &[u8],
     log: Option<&[String]>,
+    exports: Option<&mut SvgExports>,
 ) -> Result<(Vec<Value>, Vec<String>), String> {
     #[cfg(not(target_arch = "wasm32"))]
     let shaper = TextShaper::bundled();
@@ -138,6 +147,7 @@ pub(super) fn run(
         },
         sources,
         written: BTreeSet::new(),
+        exports,
         input_error: None,
         log,
         matched: 0,

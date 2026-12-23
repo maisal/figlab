@@ -1,0 +1,6 @@
+{
+  "doc": "Stop at the missing trace in the hidden set.",
+  "mode": "run",
+  "errors": [{"code": "E3001", "line": 2, "column": 75}],
+  "outputs": []
+}

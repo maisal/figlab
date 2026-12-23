@@ -4,9 +4,18 @@ This is the recording contract and test plan for [#126](https://github.com/maisa
 It covers the actions in the M3 browser and the table edits planned for M4.
 [The command table](../spec/commands.json) and [language.md](language.md) define the language.
 The checker validates the [replay options](language.md#recording-quick-plot-commands).
-The current runner executes expressions, [built-in fits](fit-models.md#running-a-fit-command)
-and [a subset of the graph commands](spec.md#671-csv-to-svg-in-m2).
-Graph execution, recording and end-to-end replay are tracked in #133, #134 and #135.
+The shared runner executes expressions, [built-in fits](fit-models.md#running-a-fit-command)
+and the [M2 graph commands](spec.md#671-csv-to-svg-in-m2).
+The [line graph tests](../tests/lang/graphs/) also run on native and wasm.
+They cover qualified column paths, named traces, colors, `unplot`, axis labels,
+both date-time modes and committed views. The runner accepts literal option values here.
+A line uses the last part of the Y path as its default ID. Replacing a trace keeps its position.
+An explicit `as` value must be a valid name. Reserved words and command names give E5006.
+A duplicate ID gives E3008 at the opening quote of `as` or at the Y name for a default ID.
+A missing column path gives E3001 at the first missing name.
+A committed view updates the saved graph in one reversible step.
+The host supplies the current graph for the edit and owns its undo record.
+Bar charts, fit overlays and browser recording remain separate work in #133, #134 and #135.
 
 ## How to test a recording
 
@@ -164,6 +173,13 @@ Both exports use the same five selected X values from 2 through 6 and the same f
 In particular the initial center is 4.25 seconds from the origin. Avoid rebasing it to the first selected point.
 Use this convention for the bounds of time parameters too. An index selection still counts original rows.
 A missing origin or a time setting on numeric X fails before changing the figure.
+A calendar origin must be a whole second in years 1 through 9999.
+All traces must share the same date-time X column. Adding or replacing a trace checks the
+saved origin even after removing the last trace. Export checks the current column again.
+Replacing the only trace can switch to another date-time column with that origin.
+If other traces remain, the new trace must use their X column.
+Changing the column type or its first valid timestamp gives E4005 before writing the file.
+After editing the timestamps, run `axis fig1 bottom time=calendar` again to save the new origin.
 A calendar axis cannot switch to log X. First request elapsed seconds.
 
 ## Exact views and bar inputs

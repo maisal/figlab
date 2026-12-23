@@ -1,16 +1,34 @@
 //! Narrow the checked command to a supported form before looking up names.
 
-use crate::{RunError, imports::Plan};
-use figlab_graph::Graph;
+use crate::{RunError, eval, imports::Plan};
+use figlab_core::names::validate_name;
+use figlab_graph::{Color, Graph, GraphError};
 use figlab_io::{
     detect::{Decimal, Encoding, Separator},
     load::{Format, Options as LoadOptions},
 };
 use figlab_lang::{
-    checker::{Command, check_arguments},
+    checker::{Command, check_arguments, named_color},
     lexer::{Position, Token, TokenKind},
     parser::{Expr, ExprKind, NamedValue, Parsed, Statement, StatementKind},
 };
+
+mod axis;
+
+pub(super) struct Column<'a> {
+    pub path: String,
+    pub parts: &'a [Token<'a>],
+}
+
+fn column<'a>(expr: &'a Expr<'a>) -> Option<Column<'a>> {
+    let ExprKind::Ref(parts) = &expr.kind else {
+        return None;
+    };
+    Some(Column {
+        path: eval::path(parts),
+        parts,
+    })
+}
 
 pub(super) enum Action<'a> {
     Help(Option<Token<'a>>),
@@ -26,9 +44,19 @@ pub(super) enum Action<'a> {
     },
     Plot {
         graph: Token<'a>,
-        x: Token<'a>,
-        y: Token<'a>,
+        x: Column<'a>,
+        y: Column<'a>,
+        trace: (String, Position),
+        color: Color,
         replace: bool,
+    },
+    Unplot {
+        graph: Token<'a>,
+        trace: Token<'a>,
+    },
+    Axis {
+        graph: Token<'a>,
+        edit: Box<axis::Axis>,
     },
     Export {
         graph: Token<'a>,
@@ -69,8 +97,8 @@ fn unsupported(at: Position, feature: &str) -> RunError {
 }
 
 pub(super) fn prepare<'a>(
-    file: &Parsed<'a>,
-    statement: &Statement<'a>,
+    file: &'a Parsed<'a>,
+    statement: &'a Statement<'a>,
 ) -> Result<Action<'a>, RunError> {
     let StatementKind::Command {
         name,
@@ -109,11 +137,35 @@ pub(super) fn prepare<'a>(
                 replace: opts.replace,
             }
         }
-        ("plot", [graph, y, x]) => Action::Plot {
+        ("plot", [graph, y, x]) => {
+            let graph = word(graph).ok_or_else(form)?;
+            let y = column(y).ok_or_else(form)?;
+            let x = column(x).ok_or_else(form)?;
+            let opts = read_options()?;
+            let trace = opts.trace.unwrap_or_else(|| {
+                let leaf = y.parts.last().expect("a reference includes a name");
+                (leaf.text.to_owned(), leaf.start)
+            });
+            Action::Plot {
+                graph,
+                y,
+                x,
+                trace,
+                color: opts.color.unwrap_or(Color::BLACK),
+                replace: opts.replace,
+            }
+        }
+        ("unplot", [graph, trace]) => Action::Unplot {
             graph: word(graph).ok_or_else(form)?,
-            y: word(y).ok_or_else(form)?,
-            x: word(x).ok_or_else(form)?,
-            replace: read_options()?.replace,
+            trace: word(trace).ok_or_else(form)?,
+        },
+        ("axis", [graph, position]) => Action::Axis {
+            graph: word(graph).ok_or_else(form)?,
+            edit: Box::new(axis::prepare(
+                file,
+                word(position).ok_or_else(form)?,
+                options,
+            )?),
         },
         ("export", [graph, path]) => {
             let graph = word(graph).ok_or_else(form)?;
@@ -236,6 +288,8 @@ fn load<'a>(
 
 #[derive(Default)]
 struct Options<'a> {
+    trace: Option<(String, Position)>,
+    color: Option<Color>,
     width: Option<&'a str>,
     height: Option<&'a str>,
     replace: bool,
@@ -264,6 +318,20 @@ fn supported_options<'a>(
             }
             ("graph", "height") => {
                 result.height = Some(literal(expr, TokenKind::Length).ok_or_else(invalid)?)
+            }
+            ("plot", "as") => {
+                let id = string(expr).ok_or_else(invalid)?;
+                if validate_name(&id).is_err() {
+                    return Err(RunError::graph(expr.start, GraphError::InvalidName(id)));
+                }
+                result.trace = Some((id, expr.start));
+            }
+            ("plot", "color") => {
+                let rgb = literal(expr, TokenKind::Color)
+                    .or_else(|| word(expr).and_then(|token| named_color(token.text)))
+                    .ok_or_else(invalid)?;
+                result.color =
+                    Some(Color::try_from(rgb.to_ascii_lowercase()).map_err(|_| invalid())?);
             }
             ("plot", "style") if word(expr).is_some_and(|t| t.text == "line") => {
                 style = Some("line")

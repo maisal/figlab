@@ -1,0 +1,7 @@
+source raw
+load "times.csv" from=raw header=1 names=[time, signal] into=root.scan1
+graph fig1 width=60mm height=45mm
+plot fig1 root.scan1.signal vs root.scan1.time
+axis fig1 bottom time=calendar
+root.scan1.time[1] = 1735775998
+export fig1 "stale.svg"

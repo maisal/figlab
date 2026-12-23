@@ -29,6 +29,7 @@ struct TestHost {
     delay: bool,
     events: Rc<RefCell<Vec<&'static str>>>,
     outputs: Vec<String>,
+    undo: Vec<Operation>,
     pages: Vec<String>,
     log: Vec<String>,
 }
@@ -64,6 +65,7 @@ impl Host for TestHost {
         assert_eq!(source, "raw");
         let bytes = match file {
             "utf8_bom.csv" => CSV,
+            "times.csv" => include_bytes!("../../../tests/lang/graphs/inputs/raw/times.csv"),
             "bad.csv" => b"x,y\n1,2\n3,4,5\n",
             "new.csv" => b"newColumn,time\n3,4\n",
             _ => return Err("cannot open file".into()),
@@ -72,6 +74,10 @@ impl Host for TestHost {
             bytes: bytes.into(),
             modified_ms: 42,
         })
+    }
+
+    async fn graph(&mut self, id: &str) -> Option<figlab_graph::Graph> {
+        self.model.get(id).cloned()
     }
 
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {
@@ -89,7 +95,9 @@ impl Host for TestHost {
             .await;
         }
         self.events.borrow_mut().push("reply");
-        self.model = apply(&self.model, operation)?.0;
+        let (next, inverse) = apply(&self.model, operation)?;
+        self.undo.push(inverse);
+        self.model = next;
         Ok(())
     }
 
@@ -336,7 +344,7 @@ fn checks_command_table_before_subset_and_name_resolution() {
         ("plot g y vs x style=bad", "E4005", 21),
         ("plot g y vs x color=blue style=bad", "E4005", 32),
         ("plot g y vs x style=markers", "E5011", 15),
-        ("plot g y vs x color=blue style=markers", "E5011", 15),
+        ("plot g y vs x color=blue style=markers", "E5011", 26),
         ("plot g y style=markers", "E5011", 1),
         ("plot g y x", "E5011", 1),
         ("plot g y x who=1", "E4001", 12),
@@ -348,7 +356,10 @@ fn checks_command_table_before_subset_and_name_resolution() {
         ("export g \"../a.svg\"", "E5011", 1),
         ("export g \"a.pdf\"", "E5011", 1),
         ("export g (name + \".svg\")", "E5011", 1),
-        ("plot g root.y vs x", "E5011", 1),
+        ("plot g root.y vs x", "E3001", 13),
+        ("plot g root.missing vs x", "E3001", 13),
+        ("plot g root.missing.y vs x", "E3001", 13),
+        ("unplot g g", "E3001", 8),
         ("load \"a\" from=q header=1+0", "E5011", 17),
         ("plot g y vs x", "E3001", 8),
     ] {
@@ -1122,6 +1133,241 @@ fn reject_retained_note_capacity_before_commit() {
     assert!(op.commit(&mut session).is_err());
     assert!(session.store().resolve("x").is_err());
     assert_eq!(session.procedure_budget(), before);
+}
+
+#[test]
+fn replay_view_is_one_reversible_edit_and_preserves_exact_exponents() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let source = include_str!("../../../tests/lang/syntax/accept/m4-replay-view.figc");
+    let mut commands = source.lines();
+    for line in commands.by_ref() {
+        run(&mut session, &mut host, line.as_bytes()).unwrap();
+        if line.starts_with("export ") {
+            break;
+        }
+    }
+    let original = host.model.clone();
+    let before = host.undo.len();
+    let view = commands.next().unwrap();
+    run(&mut session, &mut host, view.as_bytes()).unwrap();
+    assert_eq!(host.undo.len(), before + 1);
+    let graph = host.model.get("fig1").unwrap();
+    assert_eq!(graph.axes.left.label, "value");
+    assert_eq!(graph.axes.bounds(), Some([-1., 2., 0., 10.]));
+    assert_eq!(graph.axes.logs(), [true, false]);
+    assert!(graph.traces()[0].visible);
+    assert!(!graph.traces()[1].visible);
+    assert_eq!(
+        graph.traces()[1].style.color,
+        figlab_graph::Color::quick_plot(1)
+    );
+    let (restored, _) = apply(&host.model, host.undo.last().unwrap().clone()).unwrap();
+    assert_eq!(restored, original);
+    let saved = host.model.clone();
+    let missing = view.replace(r#""b""#, r#""absent""#);
+    let err = run(&mut session, &mut host, missing.as_bytes()).unwrap_err();
+    assert_eq!(err.code, "E3001");
+    assert_eq!(host.model, saved);
+    assert_eq!(host.undo.len(), before + 1);
+    for line in commands.by_ref().take(2) {
+        run(&mut session, &mut host, line.as_bytes()).unwrap();
+    }
+    let graph = host.model.get("fig1").unwrap();
+    assert!(graph.traces().iter().all(|t| t.visible));
+    assert_eq!(graph.axes.bounds(), Some([0., 1e-18, 0., 10.]));
+    for line in commands {
+        run(&mut session, &mut host, line.as_bytes()).unwrap();
+    }
+    assert_eq!(host.outputs, ["fig1.svg", "fig1.svg"]);
+    let graph = host.model.get("fig1").unwrap();
+    assert_eq!(graph.axes.bounds(), None);
+    assert_eq!(graph.traces()[0].x.as_str(), "root.b");
+}
+
+#[test]
+fn explicit_ids_replace_in_place_and_unplot_only_the_named_trace() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        br#"array x = [1,2]
+array a = [3,4]
+graph g width=60mm height=45mm
+plot g root.a vs root.x as="chosen" color=blue
+plot g a vs x
+plot g x vs a as="chosen" color=#FfCc00 replace=true"#,
+    )
+    .unwrap();
+    let traces = host.model.get("g").unwrap().traces();
+    assert_eq!(traces.len(), 2);
+    assert_eq!(traces[0].id.as_str(), "chosen");
+    assert_eq!(traces[0].y.as_str(), "root.x");
+    assert_eq!(traces[0].style.color, figlab_graph::Color([255, 204, 0]));
+    assert_eq!(traces[1].id.as_str(), "a");
+    let saved = host.model.clone();
+    for (cmd, code, column) in [
+        (r#"plot g a vs x as="chosen""#, "E3008", 18),
+        ("plot g root.a vs x", "E3008", 13),
+        ("plot g root.a vs root.unknown", "E3001", 23),
+        (r#"plot g a vs x as="1bad""#, "E5006", 18),
+        (r#"plot g a vs x as="plot""#, "E5006", 18),
+        (r#"plot g a vs x as="if""#, "E5006", 18),
+        ("axis g bottom time=calendar", "E4005", 20),
+        ("unplot g absent", "E3001", 10),
+        ("unplot g g", "E3001", 10),
+    ] {
+        let error = run(&mut session, &mut host, cmd.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (code, column), "{cmd}");
+        assert_eq!(host.model, saved);
+    }
+    run(&mut session, &mut host, b"unplot g chosen").unwrap();
+    assert_eq!(
+        host.model.get("g").unwrap().traces(),
+        &saved.get("g").unwrap().traces()[1..]
+    );
+}
+
+#[test]
+fn calendar_rejects_log_x_before_any_view_change() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let source = include_str!("../../../tests/lang/graphs/time.figc");
+    let (calendar, _) = source.split_once("axis fig1 bottom time=elapsed").unwrap();
+    run(&mut session, &mut host, calendar.as_bytes()).unwrap();
+    let original = host.model.clone();
+    let graph = original.get("fig1").unwrap();
+    assert_eq!(graph.axes.x_time_origin, Some(1735775999));
+    assert_eq!(graph.traces()[0].id.as_str(), "signal");
+    assert_eq!(graph.traces()[0].x.as_str(), "root.scan1.time");
+    let view =
+        br#"axis fig1 both xscale=log yscale=linear xlimits=auto ylimits=auto hidden=["signal"]"#;
+    let error = run(&mut session, &mut host, view).unwrap_err();
+    assert_eq!(error.code, "E4005");
+    assert_eq!(host.model, original);
+    run(&mut session, &mut host, b"axis fig1 bottom time=elapsed").unwrap();
+    assert_eq!(host.model.get("fig1").unwrap().axes.x_time_origin, None);
+    run(&mut session, &mut host, view).unwrap();
+    assert!(host.model.get("fig1").unwrap().axes.logs()[0]);
+}
+
+#[test]
+fn calendar_origin_must_round_trip_as_a_whole_second_in_the_graph_schema() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let source = include_str!("../../../tests/lang/graphs/time.figc");
+    let (plot, _) = source.split_once("axis fig1 bottom").unwrap();
+    run(&mut session, &mut host, plot.as_bytes()).unwrap();
+    let original = host.model.clone();
+    let before = host.undo.len();
+    let calendar = b"axis fig1 bottom time=calendar";
+    for invalid in ["-1e30", "1735775999.5", "-62135596801", "253402300800"] {
+        let change = format!("root.scan1.time[1] = {invalid}");
+        run(&mut session, &mut host, change.as_bytes()).unwrap();
+        let error = run(&mut session, &mut host, calendar).unwrap_err();
+        assert_eq!((error.code, error.at.column), ("E4005", 23), "{invalid}");
+        assert_eq!(host.model, original);
+        assert_eq!(host.undo.len(), before);
+    }
+    for valid in [-62_135_596_800_i64, 253_402_300_799] {
+        let change = format!("root.scan1.time[1] = {valid}");
+        run(&mut session, &mut host, change.as_bytes()).unwrap();
+        run(&mut session, &mut host, calendar).unwrap();
+        let graph = host.model.get("fig1").unwrap();
+        assert_eq!(graph.axes.x_time_origin, Some(valid));
+        let json = serde_json::to_string(graph).unwrap();
+        let decoded: figlab_graph::Graph = serde_json::from_str(&json).unwrap();
+        assert_eq!(&decoded, graph);
+    }
+}
+
+#[test]
+fn calendar_replacement_checks_only_the_surviving_traces() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let source = include_str!("../../../tests/lang/graphs/time.figc");
+    let (calendar, _) = source.split_once("axis fig1 both").unwrap();
+    run(&mut session, &mut host, calendar.as_bytes()).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        br#"load "times.csv" from=raw header=1 names=[time, signal] into=root.scan2"#,
+    )
+    .unwrap();
+    let plot = r#"plot fig1 root.scan2.signal vs root.scan2.time as="signal""#;
+    let err = run(&mut session, &mut host, plot.as_bytes()).unwrap_err();
+    assert_eq!((err.code, err.at.column), ("E3008", 51));
+    let replace = format!("{plot} replace=true");
+    run(
+        &mut session,
+        &mut host,
+        br#"plot fig1 root.scan1.signal vs root.scan1.time as="other""#,
+    )
+    .unwrap();
+    let before = host.model.clone();
+    let err = run(&mut session, &mut host, replace.as_bytes()).unwrap_err();
+    assert_eq!(err.code, "E4005");
+    assert_eq!(host.model, before);
+    run(&mut session, &mut host, b"unplot fig1 other").unwrap();
+    run(&mut session, &mut host, replace.as_bytes()).unwrap();
+    let graph = host.model.get("fig1").unwrap();
+    assert_eq!(graph.traces()[0].x.as_str(), "root.scan2.time");
+    assert_eq!(graph.axes.x_time_origin, Some(1735775999));
+}
+
+#[test]
+fn calendar_checks_the_x_column_on_add_replace_and_after_the_last_unplot() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let source = include_str!("../../../tests/lang/graphs/time.figc");
+    let (calendar, _) = source.split_once("axis fig1 both").unwrap();
+    run(&mut session, &mut host, calendar.as_bytes()).unwrap();
+    let numeric = "plot fig1 root.scan1.signal vs root.scan1.signal";
+    let valid = "plot fig1 root.scan1.signal vs root.scan1.time";
+    for setup in ["", "unplot fig1 signal"] {
+        if !setup.is_empty() {
+            run(&mut session, &mut host, setup.as_bytes()).unwrap();
+        }
+        let saved = host.model.clone();
+        let before = host.undo.len();
+        for command in [
+            format!(r#"{numeric} as="other""#),
+            format!("{numeric} replace=true"),
+        ] {
+            let error = run(&mut session, &mut host, command.as_bytes()).unwrap_err();
+            assert_eq!((error.code, error.at.column), ("E4005", 32));
+            assert_eq!(host.model, saved);
+            assert_eq!(host.undo.len(), before);
+        }
+    }
+    run(&mut session, &mut host, valid.as_bytes()).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        format!(r#"{valid} as="other""#).as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(host.model.get("fig1").unwrap().traces().len(), 2);
+    run(&mut session, &mut host, b"root.scan1.time[1] = 1735775998").unwrap();
+    let error = run(
+        &mut session,
+        &mut host,
+        format!("{valid} replace=true").as_bytes(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "E4005");
+    run(&mut session, &mut host, b"axis fig1 bottom time=calendar").unwrap();
+    assert_eq!(
+        host.model.get("fig1").unwrap().axes.x_time_origin,
+        Some(1735775998)
+    );
+    run(
+        &mut session,
+        &mut host,
+        format!("{valid} replace=true").as_bytes(),
+    )
+    .unwrap();
 }
 
 fn fit_number(session: &Session, path: &str) -> f64 {

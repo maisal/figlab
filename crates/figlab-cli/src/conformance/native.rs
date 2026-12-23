@@ -124,7 +124,7 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
     }
     let bytes = fs::read(expected).map_err(|e| e.to_string())?;
     let raw = fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
-    check(source, *kind, &raw, &bytes, || {
+    check(source, *kind, &raw, &bytes, None, || {
         let dir = source.with_file_name("inputs");
         inputs(&dir).map_err(|e| format!("{}: {e}", dir.display()))
     })
