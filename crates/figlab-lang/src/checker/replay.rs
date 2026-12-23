@@ -1,5 +1,5 @@
 //! Constraints involving several Quick Plot options. Checks that need the
-//! current graph, source type or fit result belong to the execution host.
+//! current graph, source type or fit result use the semantic index or the execution host.
 
 use super::*;
 
@@ -23,7 +23,7 @@ fn word<'s>(file: &Parsed<'s>, id: ExprId) -> Option<&'s str> {
     }
 }
 
-fn literal<'s>(file: &Parsed<'s>, id: ExprId) -> Option<&'s str> {
+pub(super) fn literal<'s>(file: &Parsed<'s>, id: ExprId) -> Option<&'s str> {
     match file[id].kind {
         ExprKind::Literal(t) if t.kind == TokenKind::String => Some(&t.text[1..t.text.len() - 1]),
         _ => None,

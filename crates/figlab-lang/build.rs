@@ -75,12 +75,13 @@ fn rules(entry: &Value, field: &str) -> String {
         let vs = item["prefix"] == "vs";
         let parent = item["parent"] == true;
         let index = item["index"] == true;
+        let dims = item.get("dims").map_or("[]".into(), Value::to_string);
         let min = item["min"].as_f64();
         let max = item["max"].as_f64();
         let of = item["of"].as_str().as_slice().to_vec();
         writeln!(
             result,
-            "Rule {{ name: {name:?}, required: {required}, vs: {vs}, parent: {parent}, index: {index},
+            "Rule {{ name: {name:?}, dims: &{dims}, required: {required}, vs: {vs}, parent: {parent}, index: {index},
             types: &{types:?}, values: &{values:?}, default: {default:?},
             min: {min:?}, max: {max:?}, of: &{of:?} }},"
         )
@@ -105,6 +106,31 @@ fn rules_table(table: &Value) -> String {
             )
             .unwrap();
         }
+    }
+    code.push_str("];\n");
+    code.push_str("const MODELS: &[(&str, &[&str], &[&str])] = &[\n");
+    for model in table["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "model")
+    {
+        let names = |field: &str| {
+            model[field]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| v["name"].as_str().unwrap())
+                .collect::<Vec<_>>()
+        };
+        writeln!(
+            code,
+            "({:?}, &{:?}, &{:?}),",
+            model["name"].as_str().unwrap(),
+            names("params"),
+            names("derived")
+        )
+        .unwrap();
     }
     code.push_str("];\n");
     code

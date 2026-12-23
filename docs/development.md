@@ -178,7 +178,7 @@ A call inside a parameter value can use an array with the same name.
 Array options accept both functions and matching names.
 After `points=10..`, completion offers an upper bound or the next unused option.
 The `help` command also lists indexed user functions.
-The checker does not yet resolve project names or infer expression types.
+The checker uses the same metadata snapshot for name lookup and type checks.
 The external LSP server is planned for v1.
 
 ## 3. Development environment

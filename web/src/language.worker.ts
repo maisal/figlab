@@ -11,6 +11,7 @@ const startup = init().catch(
   (error: unknown) => new Error("Cannot load language wasm", { cause: error }),
 );
 let index: NameIndex = { folder: "root", entries: [] };
+let metadata: string | undefined;
 let revision = 0;
 let active: number | undefined;
 
@@ -23,6 +24,7 @@ globalThis.onmessage = async ({ data }: MessageEvent<LanguageRequest>) => {
     if (data.revision > revision) {
       revision = data.revision;
       index = data.index;
+      metadata = JSON.stringify(index);
       active = undefined;
     }
     return;
@@ -39,7 +41,7 @@ globalThis.onmessage = async ({ data }: MessageEvent<LanguageRequest>) => {
   try {
     if (module instanceof Error) throw module;
     const analysis = JSON.parse(
-      analyze(document.source, document.kind === "figf"),
+      analyze(document.source, document.kind === "figf", metadata),
     ) as Analysis;
     send({
       kind: "result",

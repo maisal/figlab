@@ -1,5 +1,7 @@
 //! Check command arguments against spec/commands.json without running a file.
 
+pub mod semantic;
+
 use crate::{
     lexer::{Position, Token, TokenKind},
     parser::{Argument, ExprId, ExprKind, NamedValue, Parsed, Statement, StatementKind},
@@ -130,6 +132,7 @@ impl Mode<'_> {
 
 struct Rule {
     name: &'static str,
+    dims: &'static [usize],
     required: bool,
     vs: bool,
     parent: bool,

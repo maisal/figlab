@@ -1,8 +1,11 @@
 //! Editor analysis of a complete document, including incomplete statements.
 
 use crate::{
-    checker::{CommandError, check_commands},
-    error_summary, functions,
+    checker::{
+        CommandError,
+        semantic::{self, Project},
+    },
+    functions,
     lexer::{Position, TokenKind, lex_with_comments},
     parser::{COMMANDS, FileKind, parse_lines},
 };
@@ -24,6 +27,15 @@ pub struct Span<'a> {
 
 /// Lex once and retain spans even for statements the parser cannot recover.
 pub fn analyze(kind: FileKind, source: &str) -> (Vec<Span<'_>>, Vec<CommandError>) {
+    analyze_with_project(kind, source, None)
+}
+
+/// Analyze a document against an optional snapshot, without reading sample data.
+pub fn analyze_with_project<'a>(
+    kind: FileKind,
+    source: &'a str,
+    project: Option<&Project>,
+) -> (Vec<Span<'a>>, Vec<CommandError>) {
     let mut spans = Vec::new();
     let mut lines = lex_with_comments(source.as_bytes(), |start, text| {
         spans.push(Span {
@@ -76,14 +88,7 @@ pub fn analyze(kind: FileKind, source: &str) -> (Vec<Span<'_>>, Vec<CommandError
     spans.sort_by_key(|span| span.start);
     let parsed = parse_lines(kind, &mut lines);
     if kind == FileKind::Function {
-        return (spans, functions::check_document(&parsed));
+        return (spans, functions::check_document(&parsed, project));
     }
-    let mut diagnostics = check_commands(&parsed);
-    diagnostics.extend(parsed.errors.into_iter().map(|e| CommandError {
-        code: e.code,
-        at: e.at,
-        message: error_summary(e.code).to_owned(),
-    }));
-    diagnostics.sort_by_key(|error| error.at);
-    (spans, diagnostics)
+    (spans, semantic::check(&parsed, project))
 }

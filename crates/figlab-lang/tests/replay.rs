@@ -36,6 +36,12 @@ fn replay_examples_are_valid_and_round_trip() {
             let file = parse(FileKind::Command, bytes);
             assert!(file.errors.is_empty());
             assert_eq!(check_commands(&file), [], "{canonical}");
+            let project = figlab_lang::checker::semantic::Project::default();
+            assert_eq!(
+                figlab_lang::checker::semantic::check(&file, Some(&project)),
+                [],
+                "{canonical}"
+            );
         }
     }
 }

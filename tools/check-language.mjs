@@ -67,6 +67,7 @@ export async function checkLanguage(t, dist, host) {
     entries: [
       ...columns.map((c) => ({
         ...vector("root." + c.name),
+        type: c.name === "x" ? "int64" : "uint64",
         samples: new Float64Array(4),
       })),
       { kind: "variable", path: "root.v", type: "number" },
@@ -171,6 +172,19 @@ export async function checkLanguage(t, dist, host) {
     true,
     false,
   ]);
+  // The native checker reads these cases with the same project metadata.
+  const fixture = new URL(
+    "../crates/figlab-lang/tests/fixtures/semantic.json",
+    import.meta.url,
+  );
+  for (const { kind, source, errors } of JSON.parse(await readFile(fixture))) {
+    const checked = await language.inspect({ kind, source });
+    assert.deepEqual(
+      checked.diagnostics.map((d) => [d.code, d.line, d.column]),
+      errors,
+      source,
+    );
+  }
   const result = await language.inspect(
     query('\uFEFFplot g y label="🚀" style=bad\r\nlet a ='),
   );

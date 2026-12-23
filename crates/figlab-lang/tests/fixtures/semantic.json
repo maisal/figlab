@@ -1,0 +1,423 @@
+[
+  {
+    "kind": "figc",
+    "source": "for d in folders(root.scans) do\n    array d.scaled = d.signal * v\nend\nplot g scans.run.scaled vs x",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "array a = [1, 2]\nlet element = a[1]\narray b = matrix[.., 0]\narray c = custom(y, 1, 2)\nplot g b vs x yerr=absent",
+    "errors": [
+      [
+        "E3001",
+        5,
+        20
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "\uFEFFplot g y label=\"🚀\" style=bad\r\nlet a =\r\narray z = missing\r\nmatrix[1]\r\nunknown = v",
+    "errors": [
+      [
+        "E4005",
+        1,
+        26
+      ],
+      [
+        "E2001",
+        2,
+        8
+      ],
+      [
+        "E3001",
+        3,
+        11
+      ],
+      [
+        "E4009",
+        4,
+        1
+      ],
+      [
+        "E3007",
+        5,
+        1
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "let a = y\narray b = v\nx = \"bad\"\nlet y = 1\narray X = x\nlet root = 1",
+    "errors": [
+      [
+        "E4004",
+        1,
+        9
+      ],
+      [
+        "E4004",
+        2,
+        11
+      ],
+      [
+        "E4004",
+        3,
+        1
+      ],
+      [
+        "E3002",
+        4,
+        5
+      ],
+      [
+        "E3003",
+        5,
+        7
+      ],
+      [
+        "E3004",
+        6,
+        5
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "fit y model=custom init=(alpha=1) fix=[beta] into=out\nplot g out.curve vs x\nout.err.alpha + out.chisq\nimage g out.covar",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "fit y model=ordinary into=bad\ncustom(v)\nplot g matrix\nplot g y yerr=v + \"s\"\nimage g x",
+    "errors": [
+      [
+        "E4011",
+        1,
+        13
+      ],
+      [
+        "E4010",
+        2,
+        1
+      ],
+      [
+        "E4004",
+        3,
+        8
+      ],
+      [
+        "E4004",
+        4,
+        17
+      ],
+      [
+        "E4004",
+        5,
+        9
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "for v in 0..4 do\n    v = 2\n    cd root\nend\nfor d in folders(scans) do\n    plot g d.bad\nend\nd.signal",
+    "errors": [
+      [
+        "E3005",
+        1,
+        5
+      ],
+      [
+        "E3006",
+        2,
+        5
+      ],
+      [
+        "E4007",
+        3,
+        5
+      ],
+      [
+        "E3001",
+        6,
+        14
+      ],
+      [
+        "E3001",
+        8,
+        1
+      ]
+    ]
+  },
+  {
+    "kind": "figf",
+    "source": "fn f(x | a) = sqrt(x) + custom(x, a, 0)\nfn other(n) = sum(ramp(n))",
+    "errors": []
+  },
+  {
+    "kind": "figf",
+    "source": "fn f(x) = sqrt(\"bad\")\nfn g(y) = x + custom(y)\nfn h(x) = ramp(x, unknown=3)",
+    "errors": [
+      [
+        "E4004",
+        1,
+        16
+      ],
+      [
+        "E3012",
+        2,
+        11
+      ],
+      [
+        "E4010",
+        2,
+        15
+      ],
+      [
+        "E4010",
+        3,
+        11
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "xvalues(x)\nsetcoord x start=0 step=1\nxvalues(x)\nyvalues(matrix)\nx + matrix\nx = [1, 2]\nx[0] = y\nx[y=2]",
+    "errors": [
+      [
+        "E4004",
+        1,
+        9
+      ],
+      [
+        "E4004",
+        4,
+        9
+      ],
+      [
+        "E5003",
+        5,
+        3
+      ],
+      [
+        "E5003",
+        6,
+        1
+      ],
+      [
+        "E5003",
+        7,
+        1
+      ],
+      [
+        "E4004",
+        8,
+        1
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "array y = [1,2]\nfit y model=gauss sigma=[1,1] into=r\nr.curve",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "mkdir data\nfor d in folders(root) do\n    load \"scan.csv\" from=src names=[y] into=d\n    d.y\nend\ndata.y",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "count(x)\ncount(y)\nx = \"abc\"\ny = \"abc\"",
+    "errors": [
+      [
+        "E4004",
+        1,
+        7
+      ],
+      [
+        "E4004",
+        2,
+        7
+      ],
+      [
+        "E4004",
+        3,
+        1
+      ],
+      [
+        "E4004",
+        4,
+        1
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "let k = 1\nmkdir empty\nfor d in folders(empty) do\n    let k = \"a\"\n    k + 1\nend\nk + 1\nfor i in 3..2 do\n    let k = \"b\"\n    array bad = 2\nend\nk + 1",
+    "errors": [
+      [
+        "E4004",
+        5,
+        7
+      ],
+      [
+        "E4004",
+        10,
+        17
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "mkdir data\nmkdir data.scan\ncd data.scan\nmkdir root.data replace=true\nlet k = 1\nroot.data.k\nroot.data.scan",
+    "errors": [
+      [
+        "E3001",
+        7,
+        11
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "fit missing model=gauss init=(bogus=1) into=r\nfit missing model=alsoMissing into=r\nr.curve",
+    "errors": [
+      [
+        "E3001",
+        1,
+        5
+      ],
+      [
+        "E4005",
+        1,
+        31
+      ],
+      [
+        "E3001",
+        2,
+        5
+      ],
+      [
+        "E3001",
+        2,
+        19
+      ],
+      [
+        "E3001",
+        3,
+        1
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "graph g\ngraph G replace=true\ngraph G\nplot g x vs x as=\"1 bad\"\nplot g y as=\"a\"\"b\"",
+    "errors": [
+      [
+        "E3003",
+        2,
+        7
+      ],
+      [
+        "E3003",
+        3,
+        7
+      ],
+      [
+        "E5006",
+        4,
+        18
+      ],
+      [
+        "E5006",
+        5,
+        13
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "graph g\nplot g x vs x\nstyle g x color=red\nplot g x vs x\nplot g y vs x as=\"data1\"\nstyle g data1 color=blue\nplot g y vs x as=\"data1\"",
+    "errors": [
+      [
+        "E3008",
+        4,
+        8
+      ],
+      [
+        "E3008",
+        7,
+        18
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "fit y vs x model=line into=result\nresult.range_max - result.range_min\nresult.model_name + \" model\"",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "plot g x vs x as=\"1 bad\"",
+    "errors": [
+      [
+        "E5006",
+        1,
+        18
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "array x = [1,2]\ngraph g\nplot g x vs x\nstyle g x overlay=\"root.unknown\"\naxis g both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[\"missing\"]",
+    "errors": [
+      [
+        "E3001",
+        4,
+        19
+      ],
+      [
+        "E3001",
+        5,
+        75
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "graph g\nplot g y vs x\nfit y model=line into=out\nstyle g y overlay=\"root.out\"\nstyle g y overlay=\"\"\naxis g both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[\"y\"]",
+    "errors": []
+  },
+  {
+    "kind": "figc",
+    "source": "array labels = [\"a\",\"b\",\"c\",\"d\"]\nplot g y vs x style=bars barmode=group\nplot g y vs x style=bars barmode=stack\nplot g y vs labels style=bars barmode=group\nplot g y vs labels style=bars barmode=stack\nplot g labels style=bars barmode=count\nplot g y style=bars barmode=histogram bins=5\nplot g y style=bars barmode=count\nplot g labels style=bars barmode=histogram bins=2",
+    "errors": [
+      [
+        "E4004",
+        2,
+        13
+      ],
+      [
+        "E4004",
+        3,
+        13
+      ],
+      [
+        "E4004",
+        8,
+        8
+      ],
+      [
+        "E4004",
+        9,
+        8
+      ]
+    ]
+  },
+  {
+    "kind": "figc",
+    "source": "load \"scan.csv\" from=src names=[data,category]\nplot g data vs category style=bars barmode=stack\nplot g data vs category style=bars barmode=group\nload \"*.csv\" from=src into=all\nstyle g data overlay=\"root.all.run.fit1\"\ngraph g\nplot g y as=nameof(x)\naxis g both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[\"x\"]",
+    "errors": []
+  }
+]
