@@ -1,0 +1,5 @@
+array labels = textcells(["a\nb", "\N", "", "a\nb", "\\n", "B ""blue"""])
+graph tags width=60mm height=45mm
+plot tags labels as="count" style=bars barmode=count
+axis tags bottom order=[textcells(["a\nb"])[0], "", "\n", "B ""blue"""]
+export tags "labels.svg"

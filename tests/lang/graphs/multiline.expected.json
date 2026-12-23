@@ -1,0 +1,21 @@
+{
+  "doc": "Keep multiline, empty, quoted and literal backslash labels distinct in an explicit order.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["labels.svg"],
+  "graphs": [
+    {
+      "id": "tags",
+      "size": {"plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto"},
+      "font": {"family": "Arimo", "size": "9pt", "tickSize": "8pt"},
+      "axes": {
+        "bottom": {"position": "bottom", "scale": "linear", "range": "auto", "label": "labels"},
+        "left": {"position": "left", "scale": "linear", "range": "auto", "label": "count"},
+        "bars": {"kind": "count", "labels": ["a\nb", "", "\\n", "B \"blue\""]}
+      },
+      "traces": [
+        {"id": "count", "type": "xy", "x": "root.labels", "y": "root.labels", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#000000", "width": "1pt", "dash": "solid"}}
+      ]
+    }
+  ]
+}

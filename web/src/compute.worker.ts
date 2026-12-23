@@ -272,7 +272,11 @@ async function plot(
   const { samples, columns, summary } = source;
   checkCancelled();
   if (selection.bars) {
-    const pending = samples.prepare_bars(JSON.stringify(selection));
+    // A preview or replacement also retains the previous table until commit.
+    const pending = samples.prepare_bars(
+      JSON.stringify(selection),
+      source === table ? functions?.procedure_budget() : importBudget(),
+    );
     try {
       for (const [step, operation] of pending.operations().entries()) {
         checkCancelled();
@@ -332,7 +336,7 @@ async function prepareProject(
       throw new Error("Cannot prepare project");
     try {
       next.register_drop();
-      project.prepare(next, graph);
+      project.prepare(next, graph, importBudget());
     } catch (error) {
       next.free();
       throw error;

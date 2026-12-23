@@ -1,33 +1,32 @@
 //! Derive a small table of bars in the worker. Keep the original columns
 //! untouched, including the row order and any missing values.
 
-use super::{Samples, file_error};
-use figlab_core::{
-    aggregate::{bars::Arrangement, count, histogram},
-    line::LogAxes,
-};
-use figlab_graph::{
-    Color, Graph, Name, Operation, Trace,
-    model::{Bars, Mode},
-};
+use super::{IMPORT_LIMIT, Samples, file_error};
+use figlab_core::aggregate::bars::Arrangement;
+use figlab_graph::{Color, Graph, Name, Operation, Trace, model::Mode};
+use figlab_runner::bars::{Kind, Order, prepare};
 use serde_json::Value;
-use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
-
-// Bars and ticks cross to the page without line decimation. Keep the
-// transfer and the resulting draw data small even on a very large file.
-const MAX_BARS: usize = 100_000;
-const MAX_LABEL_BYTES: usize = 256 * 1024;
 
 type Series = Vec<[f64; 2]>;
 
 pub(super) struct Data {
     x: String,
-    series: BTreeMap<String, Series>,
+    series: Vec<(String, Series)>,
     pub(super) arrangement: Arrangement,
 }
 
 impl Data {
+    fn new(x: String, series: Vec<(String, Series)>, arrangement: Arrangement) -> Self {
+        // Multiple trace IDs can refer to the same column. Keep one entry per
+        // trace for visibility checks and find the rows by their absolute path.
+        Self {
+            x,
+            series,
+            arrangement,
+        }
+    }
+
     pub(super) fn partially_hidden(&self, count: usize) -> bool {
         count < self.series.len()
     }
@@ -36,13 +35,15 @@ impl Data {
         if paths.len() > self.series.len() {
             return Err(JsError::new("Invalid bar selection"));
         }
+        // Hidden traces form a subsequence of the stored drawing order.
+        let mut remaining = self.series.iter();
         paths
             .iter()
             .map(|&(x, y)| {
-                self.series
-                    .get(y)
+                remaining
+                    .find(|(key, _)| key == y)
                     .filter(|_| self.x == x)
-                    .map(Vec::as_slice)
+                    .map(|(_, rows)| rows.as_slice())
                     .ok_or_else(|| JsError::new("E3001: missing bar series"))
             })
             .collect()
@@ -64,6 +65,17 @@ impl PreparedBars {
     }
 }
 
+impl Samples {
+    // The host already reserved command arrays, functions and any other
+    // table being retained. Account for this table once, as in Quick Fit.
+    fn bar_budget(&self, budget: Option<usize>) -> usize {
+        budget
+            .unwrap_or(IMPORT_LIMIT)
+            .min(IMPORT_LIMIT)
+            .saturating_sub(self.table_bytes.max(self.stored_bytes()))
+    }
+}
+
 #[wasm_bindgen]
 impl Samples {
     /// Discard the previous bar data only after all graph operations succeed.
@@ -74,8 +86,51 @@ impl Samples {
         }
     }
 
+    /// Stage the cache for a command graph before publishing the edit on the page.
+    /// Read operations before set_bars. Changed category labels or bin widths
+    /// give a replacement snapshot with the same IDs and hidden series.
+    #[cfg(feature = "projects")]
+    pub fn prepare_graph_bars(
+        &self,
+        graph: &str,
+        budget: Option<usize>,
+    ) -> Result<PreparedBars, JsError> {
+        let mut graph: Graph = serde_json::from_str(graph)?;
+        let prepared =
+            figlab_runner::bars::for_graph(&self.project.store, &graph, self.bar_budget(budget))
+                .map_err(|error| JsError::new(&format!("{}: {}", error.code, error.message)))?;
+        let arrangement = prepared.arrangement();
+        let x = graph
+            .traces()
+            .first()
+            .map_or("", |trace| trace.x.as_str())
+            .to_owned();
+        let series = graph
+            .traces()
+            .iter()
+            .zip(prepared.series)
+            .map(|(t, rows)| (t.y.as_str().to_owned(), rows))
+            .collect();
+        let mut operations = Vec::new();
+        if graph.axes.bars.as_ref() != Some(&prepared.settings) {
+            graph.axes.bars = Some(prepared.settings);
+            operations.push(serde_json::to_string(&Operation::CreateGraph {
+                graph,
+                replace: true,
+            })?);
+        }
+        Ok(PreparedBars {
+            data: Data::new(x, series, arrangement),
+            operations,
+        })
+    }
+
     /// Prepare one histogram, a frequency table or bars for selected Y columns.
-    pub fn prepare_bars(&self, selection: &str) -> Result<PreparedBars, JsError> {
+    pub fn prepare_bars(
+        &self,
+        selection: &str,
+        budget: Option<usize>,
+    ) -> Result<PreparedBars, JsError> {
         let request: Value = serde_json::from_str(selection)?;
         let bad = |message| file_error(&self.file, message);
         let x = request["x"]
@@ -85,50 +140,46 @@ impl Samples {
             .as_str()
             .ok_or_else(|| bad("missing bar type"))?;
         let mut names: Vec<String> = serde_json::from_value(request["y"].clone())?;
-        let (bars, values) = if kind == "histogram" {
-            let bins = request["bins"]
-                .as_u64()
-                .filter(|n| (1..=MAX_BARS as u64).contains(n))
-                .ok_or_else(|| bad("use 1 to 100000 histogram bins"))?
-                as usize;
-            let source = self
-                .project
-                .store
-                .array(x)
-                .map_err(|_| bad("expected a numeric histogram column"))?;
-            let counts = histogram(&source.array, bins)
-                .map_err(|_| bad("cannot represent these histogram bins"))?;
-            let width = counts.coordinates().unwrap().step;
-            let points = counts
-                .values()
-                .iter()
-                .enumerate()
-                .map(|(i, &n)| [counts.coordinate_at(i).unwrap(), n])
-                .collect();
-            (
-                Bars::Histogram {
-                    bins: bins as u32,
-                    width,
-                },
-                vec![points],
-            )
-        } else {
-            self.categories(kind, x, &names, &request["order"])
-                .map_err(bad)?
+        let kind = match kind {
+            "histogram" => Kind::Histogram(
+                request["bins"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or_else(|| bad("use 1 to 100000 histogram bins"))?,
+            ),
+            "count" => Kind::Count,
+            "group" => Kind::Group,
+            "stack" => Kind::Stack,
+            _ => return Err(bad("expected grouped or stacked bars")),
         };
-        let arrangement = match &bars {
-            Bars::Histogram { width, .. } => Arrangement::Histogram { width: *width },
-            Bars::Stack { .. } => Arrangement::Stack,
-            _ => Arrangement::Group,
+        let labels;
+        let order = match &request["order"] {
+            _ if matches!(kind, Kind::Histogram(_)) => Order::Data,
+            Value::Null => Order::Data,
+            Value::String(name) if name == "data" => Order::Data,
+            Value::String(name) if name == "name" => Order::Name,
+            Value::String(name) if name == "value" => Order::Value,
+            Value::Array(_) => {
+                labels = serde_json::from_value::<Vec<String>>(request["order"].clone())
+                    .map_err(|_| bad("list each category once"))?;
+                Order::Custom(&labels)
+            }
+            _ => return Err(bad("list each category once")),
         };
-        arrangement
-            .visit(
-                &values.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-                LogAxes::default(),
-                |_| {},
-            )
-            .ok_or_else(|| bad("cannot represent the bar range"))?;
-        let counts = matches!(bars, Bars::Count { .. } | Bars::Histogram { .. });
+        let columns = names.iter().map(String::as_str).collect::<Vec<_>>();
+        let prepared = prepare(
+            &self.project.store,
+            kind,
+            x,
+            &columns,
+            order,
+            self.bar_budget(budget),
+        )
+        .map_err(|e| bad(e.message))?;
+        let arrangement = prepared.arrangement();
+        let values = prepared.series;
+        let bars = prepared.settings;
+        let counts = kind.counts();
         let mut graph = Graph::new(self.graph_id(), "60mm", "45mm")?;
         graph.axes.bars = Some(bars);
         if counts {
@@ -147,7 +198,7 @@ impl Samples {
             .resolve(x)
             .map_err(super::name_error)?
             .to_owned();
-        let mut series = BTreeMap::new();
+        let mut series = Vec::with_capacity(names.len());
         for (i, (name, points)) in names.iter().zip(values).enumerate() {
             let y = self
                 .project
@@ -158,7 +209,7 @@ impl Samples {
             // During restore the graph already owns the IDs. Only its
             // cache is needed and a column can be an absolute path.
             if request["restore"].as_bool() == Some(true) {
-                series.insert(y, points);
+                series.push((y, points));
                 continue;
             }
             let mut trace = Trace::line(if counts { "count" } else { name }, &x, &y)?;
@@ -169,133 +220,11 @@ impl Samples {
                 trace,
                 replace: false,
             })?);
-            series.insert(y, points);
+            series.push((y, points));
         }
         Ok(PreparedBars {
-            data: Data {
-                x,
-                series,
-                arrangement,
-            },
+            data: Data::new(x, series, arrangement),
             operations,
         })
-    }
-}
-
-impl Samples {
-    fn categories(
-        &self,
-        kind: &str,
-        x: &str,
-        names: &[String],
-        order: &Value,
-    ) -> Result<(Bars, Vec<Series>), &'static str> {
-        let text = self
-            .text_column(x)
-            .ok_or("expected a string category column")?;
-        let counts = count(text).map_err(|_| "category counts exceed the memory budget")?;
-        let labels = counts.dimension_labels.as_ref().unwrap();
-        if labels.is_empty() {
-            return Err("no categories to draw");
-        }
-        if labels.len() > MAX_BARS
-            || labels.iter().map(String::len).sum::<usize>() > MAX_LABEL_BYTES
-        {
-            return Err("too many category labels to draw");
-        }
-        if labels.iter().flat_map(|s| s.chars()).any(|c| {
-            matches!(c,
-                '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}'
-            )
-        }) {
-            return Err("invalid XML character in category name");
-        }
-        let mut order_ids = (0..labels.len()).collect::<Vec<_>>();
-        let by_label = labels
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.as_str(), i))
-            .collect::<BTreeMap<_, _>>();
-        let mut rows = Vec::new();
-        let mut columns = Vec::new();
-        let mut scores = counts.values().to_vec();
-        if kind != "count" {
-            if names.is_empty() || !matches!(kind, "group" | "stack") {
-                return Err("expected grouped or stacked bars");
-            }
-            if text.iter().flatten().count().saturating_mul(names.len()) > MAX_BARS {
-                return Err("more than 100000 bars. Choose category counts instead");
-            }
-            for name in names {
-                let series = self
-                    .project
-                    .store
-                    .array(name)
-                    .map_err(|_| "expected a numeric bar column")?;
-                if series.array.values().len() != text.len() {
-                    return Err("category and bar columns must have the same length");
-                }
-                columns.push(series.array);
-            }
-            scores.fill(f64::NEG_INFINITY);
-            for (row, label) in text.iter().enumerate() {
-                let Some(label) = label else { continue };
-                let index = by_label[label.as_str()];
-                let y = columns[0].values()[row];
-                if y.is_finite() {
-                    scores[index] = scores[index].max(y);
-                }
-                rows.push((index, row));
-            }
-        }
-        match order {
-            Value::Null => (),
-            Value::String(s) if s == "data" => (),
-            Value::String(s) if s == "name" => order_ids.sort_by_key(|&i| &labels[i]),
-            Value::String(s) if s == "value" => {
-                order_ids.sort_by(|&a, &b| scores[b].partial_cmp(&scores[a]).unwrap())
-            }
-            Value::Array(list) if list.len() == labels.len() => {
-                let mut seen = vec![false; labels.len()];
-                for (id, name) in order_ids.iter_mut().zip(list) {
-                    *id = *name
-                        .as_str()
-                        .and_then(|key| by_label.get(key))
-                        .ok_or("unknown category in order")?;
-                    if std::mem::replace(&mut seen[*id], true) {
-                        return Err("repeated category in order");
-                    }
-                }
-            }
-            _ => return Err("list each category once"),
-        }
-        let labels = order_ids.iter().map(|&i| labels[i].clone()).collect();
-        if kind == "count" {
-            let values = order_ids
-                .iter()
-                .enumerate()
-                .map(|(i, &id)| [i as f64, counts.values()[id]])
-                .collect();
-            return Ok((Bars::Count { labels }, vec![values]));
-        }
-        let mut position = vec![0; order_ids.len()];
-        for (i, id) in order_ids.into_iter().enumerate() {
-            position[id] = i;
-        }
-        rows.sort_by_key(|&(id, _)| position[id]);
-        let values = columns
-            .into_iter()
-            .map(|array| {
-                rows.iter()
-                    .map(|&(id, row)| [position[id] as f64, array.values()[row]])
-                    .collect()
-            })
-            .collect();
-        let bars = if kind == "group" {
-            Bars::Group { labels }
-        } else {
-            Bars::Stack { labels }
-        };
-        Ok((bars, values))
     }
 }

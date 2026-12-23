@@ -16,7 +16,7 @@ An empty suite, an incomplete or ambiguous pair, a malformed expectation or a li
 An empty source file is a valid case.
 
 The CLI supports `parse` and `check` for both file kinds. In `run` it executes the [M2 commands](m2/README.md),
-[expression statements, definitions and assignments](#expressions) and [line graph edits](graphs/).
+[expression statements, definitions and assignments](#expressions) and [graph edits](graphs/).
 The graph cases export SVGs from multiple traces, date-time columns and a named fit curve.
 They check file names, the original time data and the positions of missing or duplicate traces.
 A changed time origin also has to stop export before writing the file.
@@ -47,10 +47,13 @@ The host binds a reader to each listed file and passes the bytes only when reque
 A script may expect a missing file error. Failure to read an existing fixture always fails the case.
 Each case gets its own virtual project. The host checks the case count against the CLI report.
 It also changes one expected sample in memory and checks that wasm reports the mismatch.
-The [graph test](graphs.mjs) also runs three scripts with the real CLI in separate
-temporary projects. It compares seven fresh SVGs byte for byte with the wasm exports.
+The [graph test](graphs.mjs) also runs selected scripts with the real CLI in separate
+temporary projects. It compares fresh SVGs byte for byte with the wasm exports.
 Only the listed scripts run this way. The test sets the input and output paths itself.
 The [view case](graphs/view.figc) hides, restores and removes a trace.
+The [bar case](graphs/bars.figc) covers grouping, stacking, counts and a numeric histogram.
+The [multiline case](graphs/multiline.figc) keeps empty labels and skips missing cells.
+Both check the number of drawn bars. A changed trace ID must fail the graph comparison.
 The [time case](graphs/time.figc) switches from calendar labels to elapsed seconds.
 The [curve case](graphs/curve.figc) plots the five samples of `root.fit1.curve`.
 The last X lies outside the fitted range. Its fitted value is 14 and its observed value is 20.
@@ -60,6 +63,9 @@ The [M2 figure tests](../figures/m2/README.md) still compare the reviewed refere
 ### Script inputs and outputs
 
 Each `run` case starts with an empty session and graph model.
+The optional `graphs` field lists the complete saved graphs at the end of execution.
+Both targets deserialize each entry as a stored graph and compare the typed models.
+They compare graphs by ID and traces in drawing order. An empty list requires no graphs.
 A case can have an `inputs/` directory next to the script.
 Each directory under `inputs/` names a source and holds its input files.
 All files under `inputs/` are fixture data, even names ending in `.figc`, `.figf` or `.expected.json`.

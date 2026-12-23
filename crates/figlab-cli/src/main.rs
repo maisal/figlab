@@ -129,8 +129,9 @@ impl Host for Project {
         graph: &str,
         file: &str,
         store: &Store,
+        budget: usize,
     ) -> Result<(), ExportError> {
-        let text = self.graph_svg(graph, store)?;
+        let text = self.graph_svg(graph, store, budget)?;
         files::write_svg(file, text.as_bytes()).map_err(|e| ExportError::File(e.kind().to_string()))
     }
 }

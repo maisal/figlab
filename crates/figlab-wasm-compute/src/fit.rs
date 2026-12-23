@@ -422,7 +422,7 @@ mod tests {
             (r#"{"x":"x","bars":"histogram","bins":2,"y":[]}"#, "E5014"),
             (r#"{"x":"kind","bars":"count","y":[]}"#, "E5010"),
         ] {
-            let bars = table.prepare_bars(selection).unwrap();
+            let bars = table.prepare_bars(selection, None).unwrap();
             table.set_bars(Some(bars));
             assert!(
                 run(&table, options, IMPORT_LIMIT)

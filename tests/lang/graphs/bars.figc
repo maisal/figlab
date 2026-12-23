@@ -1,0 +1,26 @@
+array sample = ["z", "a", "m", "a"]
+array reading = [4, 1, 7, 2]
+array other = [1, -2, 3, 4]
+graph grouped width=60mm height=45mm
+plot grouped reading vs sample style=bars color=black barmode=group
+plot grouped other vs sample style=bars color=blue barmode=group
+axis grouped bottom order=value
+axis grouped left label="value"
+export grouped "grouped.svg"
+axis grouped both xscale=linear yscale=log xlimits=auto ylimits=auto hidden=["reading"]
+export grouped "hidden.svg"
+graph stacked width=60mm height=45mm
+plot stacked reading vs sample style=bars color=black barmode=stack
+plot stacked other vs sample style=bars color=blue barmode=stack
+axis stacked bottom order=["a", "z", "m"]
+axis stacked left label="value"
+export stacked "stacked.svg"
+graph counts width=60mm height=45mm
+plot counts sample as="count" style=bars barmode=count
+axis counts bottom order=value
+export counts "counts.svg"
+array values1 = [0, 1, 1, 2]
+graph bins1 width=60mm height=45mm
+plot bins1 values1 as="count" style=bars barmode=histogram bins=2
+axis bins1 both xscale=log yscale=log xlimits=-1..1 ylimits=-1..1 hidden=[]
+export bins1 "bins.svg"

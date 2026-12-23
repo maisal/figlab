@@ -20,6 +20,9 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+#[path = "run/bars.rs"]
+mod bars;
+
 const SCRIPT: &[u8] = include_bytes!("../../../tests/lang/m2/figure.figc");
 const CSV: &[u8] = include_bytes!("../../../tests/import/utf8_bom.csv");
 
@@ -106,6 +109,7 @@ impl Host for TestHost {
         graph: &str,
         file: &str,
         store: &Store,
+        budget: usize,
     ) -> Result<(), ExportError> {
         self.events.borrow_mut().push("export");
         let Some(graph) = self.model.get(graph) else {
@@ -113,11 +117,16 @@ impl Host for TestHost {
                 Name::new(graph).unwrap(),
             )));
         };
-        for trace in graph.traces() {
-            let x = store.array(trace.x.as_str()).unwrap().array;
-            let y = store.array(trace.y.as_str()).unwrap().array;
-            if x.len() != y.len() {
-                return Err(ExportError::LengthMismatch);
+        if graph.axes.bars.is_some() {
+            figlab_runner::bars::for_graph(store, graph, budget)
+                .map_err(|e| ExportError::File(e.message.to_owned()))?;
+        } else {
+            for trace in graph.traces() {
+                let x = store.array(trace.x.as_str()).unwrap().array;
+                let y = store.array(trace.y.as_str()).unwrap().array;
+                if x.len() != y.len() {
+                    return Err(ExportError::LengthMismatch);
+                }
             }
         }
         if file == "deny.svg" {
@@ -344,6 +353,10 @@ fn checks_command_table_before_subset_and_name_resolution() {
         ("plot g y vs x style=bad", "E4005", 21),
         ("plot g y vs x color=blue style=bad", "E4005", 32),
         ("plot g y vs x style=markers", "E5011", 15),
+        (r#"plot g y vs x[0] label="bad""#, "E5011", 1),
+        ("axis g bottom range=1..2 scale=log", "E5011", 15),
+        ("axis g bottom scale=log range=1..2", "E5011", 15),
+        ("axis g left order=name", "E4005", 13),
         ("plot g y vs x color=blue style=markers", "E5011", 26),
         ("plot g y style=markers", "E5011", 1),
         ("plot g y x", "E5011", 1),
