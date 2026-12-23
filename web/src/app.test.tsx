@@ -36,6 +36,7 @@ it("reports drops while busy and releases a connection made after unmount", asyn
     open,
     runCommand: vi.fn(),
     history: vi.fn(),
+    editor: vi.fn(),
     clearFit: vi.fn(),
     runImport: vi.fn(),
     replaceFunctions: vi.fn(),

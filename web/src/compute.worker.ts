@@ -8,7 +8,7 @@ import init, {
   FunctionFiles,
   FunctionSession,
 } from "../wasm/compute.js";
-import type { FunctionEntry } from "./language-messages";
+import type { FunctionEntry, NameIndex } from "./language-messages";
 import { ProjectSession, type PlotSamples } from "./project";
 import * as quick from "../wasm/compute.js";
 import {
@@ -208,18 +208,23 @@ function describe(samples: PlotSamples, name: string): Table {
   parts.push(["no header", "header", "header and units"][s.header] ?? "");
   if (s.comment) parts.push(s.comment + " comments");
   if (s.decimal === "comma") parts.push("decimal comma");
-  for (const column of columns) {
-    if (column.type !== "datetime") continue;
-    for (const key of ["min", "max"] as const) {
-      const value = column[key];
-      if (typeof value === "number")
-        column[key] = new Date(value * 1000)
-          .toISOString()
-          .slice(0, 19)
-          .replace("T", " ");
-    }
-  }
+  for (const column of columns) formatExtremes(column);
   return { samples, name, columns, summary: parts.join(" · ") };
+}
+
+function formatExtremes(column: Column) {
+  if (column.type !== "datetime") return;
+  for (const key of ["min", "max"] as const) {
+    const value = column[key];
+    if (
+      typeof value === "number" &&
+      Number.isFinite(new Date(value * 1000).getTime())
+    )
+      column[key] = new Date(value * 1000)
+        .toISOString()
+        .slice(0, 19)
+        .replace("T", " ");
+  }
 }
 
 function firstPlot(source: Table, histogram?: boolean): Selection | null {
@@ -375,13 +380,29 @@ async function run(request: Request) {
     }
     await prepareProject(project, table, request.graph);
     if (request.kind === "command") {
-      if (request.action.type === "run")
+      if (request.action.type === "run" || request.action.type === "editor")
         await installProcedures(project, table);
       const { samples } = table;
       if (!(samples instanceof backend.Samples))
         throw new Error("Project is not ready");
       const { action, graph } = request;
-      if (action.type === "history") {
+      if (action.type === "editor") {
+        const index = JSON.parse(samples.editor_index()) as NameIndex;
+        if (functions)
+          index.entries.push(
+            ...(JSON.parse(functions.index()) as FunctionEntry[]),
+          );
+        const editor = {
+          connected: Array.from(project.sources.entries(), ([name]) => name),
+          index,
+          history: samples.history(action.text),
+          procedures: JSON.parse(samples.procedure_text()) as Record<
+            string,
+            string
+          >,
+        };
+        send({ kind: "command", id, reply: { editor } });
+      } else if (action.type === "history") {
         send({
           kind: "command",
           id,
@@ -414,7 +435,30 @@ async function run(request: Request) {
       } else {
         const reply = JSON.parse(
           samples.command(action.text, graph && JSON.stringify(graph)),
-        ) as import("./messages").CommandReply & { changed: boolean };
+        ) as import("./messages").CommandReply & {
+          changed: boolean;
+          edited?: string;
+        };
+        if (reply.edited) {
+          const i = table.columns.findIndex((c) => c.name === reply.edited);
+          const old = table.columns[i];
+          if (old) {
+            const json = samples.quick_column(old.name);
+            const column = json ? (JSON.parse(json) as Column) : undefined;
+            if (
+              column &&
+              column.count === old.count &&
+              column.type === old.type
+            ) {
+              formatExtremes(column);
+              table.columns[i] = column;
+            } else {
+              // Discard the shared row range and selectors together.
+              table.columns = [];
+            }
+            reply.quickColumns = table.columns;
+          }
+        }
         if (reply.changed) {
           project.changed(samples.source_names());
           reply.paths = samples.root_paths();

@@ -491,6 +491,16 @@ if (!isMainThread) {
     await bridge.draw(640,capture);
     assert.ok(Math.abs(effective[3]-4.515)<1e-10);
     assert.notEqual(await bridge.svg(),groupedSvg);
+    // Return the new hover labels before a subsequent request redraws.
+    await bridge.open(new File(["material,a\nFe,1\nNi,2\n"],"bar.csv"));
+    const relabeled = await bridge.runCommand('material[0] = "Cu"');
+    assert.deepEqual(relabeled.graph.axes.bars.labels, ["Ni","Cu"]);
+    const unplottable = await bridge.runCommand('array material = ["Au"]');
+    assert.equal(unplottable.graph, undefined);
+    assert.match(unplottable.warning, /Cannot update the plot/);
+    assert.match(await bridge.history(), /array material = \["Au"\]/);
+    const repaired = await bridge.runCommand('array material = ["Au", "Ag"]');
+    assert.deepEqual(repaired.graph.axes.bars.labels, ["Au","Ag"]);
     const counts = await bridge.open(new File(["group,a\nFe,1\nNi,2\nFe,3\n,4\nCo,5\nNi,6\n"], "repeat.csv"));
     assert.equal(counts.selection.bars,"group");
     assert.equal((await bridge.svg()).match(/class="trace"/g).length,5);
@@ -700,6 +710,13 @@ if (!isMainThread) {
     sendFit();
     await Promise.all([latest,lastRead]);
     const recorded = await bridge.history();
+    const snapshot = await bridge.editor();
+    assert.equal(snapshot.history, recorded);
+    assert.deepEqual(snapshot.index.graphs, { fig1: ["y"] });
+    assert.deepEqual(snapshot.index.sources, ["raw"]);
+    assert.deepEqual(snapshot.index.entries.find(e => e.path === "root.y"), {
+      kind: "array", path: "root.y", type: "float64", shape: [4], coordinates: [false],
+    });
     assert.match(recorded,/chisq=.*a=.* ± /);
     assert.match(recorded,/x\[0\]\nfit root\.y vs root\.x/);
     assert.match(recorded,/overlay="root\.fit1"\ny\[0\]/);
@@ -718,6 +735,9 @@ if (!isMainThread) {
     assert.doesNotMatch(afterPreview,/into=root\.fit1 replace=true/);
     assert.match(afterPreview,/overlay=""\nexport .*\nstyle .*overlay="root.fit1"/);
     await bridge.replaceFunctions([new File(["fn twice(x) = 2*x\n"],"double.figf")]);
+    const savedFiles = await bridge.editor();
+    assert.equal(savedFiles.procedures["double.figf"], "fn twice(x) = 2*x\n");
+    assert.ok(savedFiles.index.entries.some(e => e.kind === "function" && e.path === "twice"));
     assert.equal((await bridge.runCommand("twice(3)")).log.join("").trim(),"6");
     assert.match((await bridge.runCommand("help twice")).log.join(""),/twice/);
     await bridge.open(new File(["x,y,z\n0,2,4\n1,5,3\n2,8,2\n3,11,1\n"],"twice.csv"));
@@ -737,11 +757,22 @@ if (!isMainThread) {
     const beforeRejected=await bridge.history();
     await assert.rejects(bridge.svg(),/E4005/);
     assert.equal(await bridge.history(),beforeRejected);
+    await bridge.open(new File(["x,y,z\n0,1,\n2,3,\n"],"editable.csv"));
+    const revised = await bridge.runCommand("z[0] = 7");
+    assert.equal(revised.quickColumns[2].missing, 1);
+    assert.equal(revised.quickColumns[2].min, 7);
+    assert.equal(revised.quickColumns[2].hasFinite, true);
+    await bridge.select({x:"x", y:["z"]});
+    const shorter = await bridge.runCommand("array root.y = [8]");
+    assert.deepEqual(shorter.quickColumns, []);
+    await assert.rejects(bridge.cells({row:1,rows:1,column:1,columns:1}), /Invalid table range/);
+    await assert.rejects(bridge.select({x:"x", y:["y"]}), /Invalid column selection/);
     const selectedTable = new File(["x,y\n0,2\n1,5\n2,8\n3,11\n"],"visible.csv");
     await bridge.open(selectedTable);
     const otherData = new Map([["raw",new File(["x,y\n0,10\n1,20\n2,30\n3,40\n"],"other.csv")]]);
     await bridge.runCommand('load "other.csv" from=raw into=root.scan1',otherData);
     await bridge.runCommand("cd root.scan1");
+    assert.equal((await bridge.editor()).index.folder, "root.scan1");
     await bridge.runCommand('load "other.csv" from=raw replace=true',otherData);
     await assert.rejects(bridge.runCommand('load "other.csv" from=raw into=root replace=true',otherData),/E3008/);
     const fitted = await bridge.fit(optionsFit,freshSignal);

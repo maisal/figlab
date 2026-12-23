@@ -995,6 +995,8 @@ Operations on graphs are described in 12.3.
 
 ### 12.1 Command line and editor
 
+See [Using the Commands panel](editor.md) for keyboard controls, script execution and project saves.
+
 The command line and the editor use the same editor component (CodeMirror 6) and the same language service. They share these features:
 
 | Feature | Description | Phase [Proposal] |

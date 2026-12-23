@@ -2,7 +2,7 @@ import type { SourceBinding } from "./source";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import type { Graph, GraphOperation, Trace } from "./graph";
-import type { FunctionEntry } from "./language-messages";
+import type { FunctionEntry, NameIndex } from "./language-messages";
 import type { Column, Selection } from "./selection";
 
 export const maxFileSize = 500_000_000;
@@ -69,7 +69,15 @@ export type Target = {
 } & ({ kind: "screen"; columns: number } | { kind: "svg"; widthPt: number });
 
 export type HoverPaths = [Trace["x"], Trace["y"]][];
+export type EditorSnapshot = {
+  connected: string[];
+  history: string;
+  index: NameIndex;
+  procedures: Record<string, string>;
+};
 export type CommandReply = {
+  quickColumns?: Column[];
+  editor?: EditorSnapshot;
   refreshed?: Graph;
   operation?: GraphOperation;
   log?: string[];
@@ -87,6 +95,7 @@ export type Request =
       action:
         | { type: "run"; text: string }
         | { type: "history"; text: string }
+        | { type: "editor"; text: string }
         | { type: "plot" }
         | { type: "overlay"; path: string };
     }

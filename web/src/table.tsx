@@ -57,7 +57,11 @@ function shorten(text: string) {
 }
 
 function display(value: string | number, column: Column) {
-  if (column.type === "datetime" && typeof value === "number")
+  if (
+    column.type === "datetime" &&
+    typeof value === "number" &&
+    Number.isFinite(new Date(value * 1000).getTime())
+  )
     return new Date(value * 1000).toISOString().slice(0, 19);
   if (typeof value === "string") return shorten(value);
   return Object.is(value, -0) ? "-0" : String(value);

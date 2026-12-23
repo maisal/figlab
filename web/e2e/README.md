@@ -132,3 +132,13 @@ wasm and the sum of all buffers in flight.
 
 This covers part of [the speed targets](../../docs/spec.md#13-non-functional-requirements).
 Continuous frame rates and data with many gaps still need separate checks.
+
+## Check the command editor
+
+Run `node web/e2e/editor.mjs` after building the app. The test uses Chrome
+and replaces the folder picker with private directory handles.
+It tests completion, hover, diagnostics, command entry, script ranges,
+history, function replacement, reopening and the first plot from a script.
+It checks source picker errors, reconnecting a source to another folder
+and updating Quick Plot columns after an edit.
+It saves the result to `target/screenshots/editor.png`.

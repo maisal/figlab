@@ -78,5 +78,6 @@ The [compute bridge](../web/src/bridge.ts) exposes the same operation as
 `replaceFunctions(files)` for an array of `File` objects. On success, include
 the returned entries in the next [editor index](development.md#23-language-service-in-m4).
 On failure, keep the previous index. Completion and hover receive the
-ordered signature and plain text help. Function bodies stay in the compute
-worker. The editor UI and its automatic save notifications are separate work.
+ordered signature and plain text help. The [editor](editor.md) can request
+the checked source text from the compute worker. Only the current
+document and the name index go to the language worker.
