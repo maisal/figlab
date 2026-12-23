@@ -141,7 +141,10 @@ export class Stage {
   private parts = new Map<string, Blob[]>();
   private current: Blob[] = [];
 
-  constructor(private readonly previous?: Snapshot) {}
+  constructor(
+    private readonly previous?: Snapshot,
+    private readonly removedGraph?: string,
+  ) {}
 
   begin(path: string) {
     // Only a save without data changes supplies a previous snapshot.
@@ -177,6 +180,8 @@ export class Stage {
     // retire a tracked file if its replacement is part of this save.
     const retired = [...files.keys()].filter((path) => {
       if (this.parts.has(path)) return false;
+      if (this.removedGraph && path === "graphs/" + this.removedGraph + ".json")
+        return true;
       // A full save may replace a fit folder or remove a procedure.
       // The snapshot contains only files tracked by the old manifest.
       if (this.parts.has("data/_folder.json"))

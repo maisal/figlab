@@ -88,6 +88,7 @@ impl Session {
     /// accepted set is live. Hosts check this before allocating file buffers.
     pub fn procedure_budget(&self) -> usize {
         LIMIT
+            .saturating_sub(self.reserved)
             .saturating_sub(self.store.value_bytes())
             .saturating_sub(self.functions.memory)
     }

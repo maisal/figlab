@@ -243,7 +243,12 @@ impl Samples {
 
     /// Commands are single statements. In particular a second statement
     /// cannot read a graph before its owner accepts the first operation.
-    pub fn command(&mut self, text: &str, graph: Option<String>) -> Result<String, JsError> {
+    pub fn command(
+        &mut self,
+        text: &str,
+        graph: Option<String>,
+        retained: Option<usize>,
+    ) -> Result<String, JsError> {
         let parsed = parse(FileKind::Command, text.as_bytes());
         if let Some(&error) = parsed.errors.first() {
             return Err(figlab_runner::RunError::from(error).into());
@@ -259,7 +264,11 @@ impl Samples {
             current: graph.as_deref().map(serde_json::from_str).transpose()?,
             ..Command::default()
         };
-        let mut session = Session::default();
+        let outside = self
+            .stored_bytes()
+            .saturating_sub(self.project.store.value_bytes())
+            .saturating_add(retained.unwrap_or_default());
+        let mut session = Session::with_reserved(outside);
         if !self.project.procedures.is_empty() {
             session.replace_functions(self.project.procedures.clone())?;
         }

@@ -1,4 +1,5 @@
 import { tableCommands } from "./table-edit";
+import { UndoData, undoLimit } from "./undo-worker";
 import { maxRows, maxColumns, type TableArray } from "./table-data";
 import { runImport } from "./imports";
 import { Sources } from "./source";
@@ -46,6 +47,7 @@ let functions: FunctionSession | undefined;
 let procedures: Map<string, Uint8Array> | undefined;
 let active: number | undefined;
 let cancelled = false;
+const undo = new UndoData();
 
 function checkCancelled() {
   if (cancelled) throw new Error("Import cancelled");
@@ -64,14 +66,17 @@ function send(message: WorkerMessage) {
 
 const CHUNK = 1024 * 1024;
 
+function workBudget() {
+  return Math.max(
+    0,
+    (functions?.procedure_budget() ?? 2_000_000_000) - undo.retained,
+  );
+}
+
 // Keep the current plot until its replacement succeeds. The runner
 // already reserves the active command arrays and procedure snapshot.
 function importBudget(): number {
-  return Math.max(
-    0,
-    (functions?.procedure_budget() ?? 2_000_000_000) -
-      (table?.samples.stored_bytes() ?? 0),
-  );
+  return Math.max(0, workBudget() - (table?.samples.stored_bytes() ?? 0));
 }
 
 async function incremental(
@@ -221,7 +226,9 @@ function tableIndex(
   source: Table,
   refresh = false,
 ) {
-  const arrays = JSON.parse(samples.table_arrays(refresh)) as TableArray[];
+  const arrays = JSON.parse(
+    samples.table_arrays(refresh, workBudget()),
+  ) as TableArray[];
   const byName = new Map(
     arrays
       .filter((a) => a.displayed && a.width === undefined)
@@ -313,7 +320,7 @@ async function plot(
     // A preview or replacement also retains the previous table until commit.
     const pending = samples.prepare_bars(
       JSON.stringify(selection),
-      source === table ? functions?.procedure_budget() : importBudget(),
+      source === table ? workBudget() : importBudget(),
     );
     try {
       for (const [step, operation] of pending.operations().entries()) {
@@ -412,6 +419,46 @@ async function run(request: Request) {
     send({ kind: "command", id, reply: { arrays, quickTable: true } });
     return;
   }
+  if (request.kind === "command") {
+    const { action } = request;
+    // On a fresh drop the Quick Plot module already has the arrays.
+    // Rebuild only the selected cache. The main thread restored the graph.
+    if (action.type === "plot" && action.selection && project?.input && table) {
+      const pending = action.selection.bars
+        ? table.samples.prepare_bars(
+            JSON.stringify(action.selection),
+            workBudget(),
+          )
+        : undefined;
+      table.samples.set_bars(pending);
+      send({ kind: "command", id, reply: {} });
+      return;
+    }
+    if (action.type === "forget") {
+      undo.forget(action.ids);
+      send({ kind: "command", id, reply: {} });
+      return;
+    }
+    // A size check must not reread a large drop or load the project
+    // module just to find out that the arrays exceed the undo limit.
+    if (action.type === "undoSize" && (!table || project?.input)) {
+      send({
+        kind: "command",
+        id,
+        reply: { bytes: table?.samples.stored_bytes() ?? 0 },
+      });
+      return;
+    }
+    if (
+      action.type === "checkpoint" &&
+      project?.input &&
+      table &&
+      table.samples.stored_bytes() > undoLimit
+    ) {
+      send({ kind: "command", id, reply: {} });
+      return;
+    }
+  }
   if (request.kind === "command" || request.kind === "import") {
     const module = await startup;
     if (module instanceof Error) throw module;
@@ -426,7 +473,16 @@ async function run(request: Request) {
         columns: [],
       };
     }
-    await prepareProject(project, table, request.graph);
+    try {
+      await prepareProject(project, table, request.graph);
+    } catch (error) {
+      // An optional checkpoint must not prevent the original Quick Plot
+      // session from processing a fit if an upgrade cannot fit in memory.
+      if (request.kind !== "command" || request.action.type !== "checkpoint")
+        throw error;
+      send({ kind: "command", id, reply: {} });
+      return;
+    }
     if (request.kind === "command") {
       if (
         request.action.type === "run" ||
@@ -438,7 +494,32 @@ async function run(request: Request) {
       if (!(samples instanceof backend.Samples))
         throw new Error("Project is not ready");
       const { action, graph } = request;
-      if (action.type === "editor") {
+      if (action.type === "checkpoint") {
+        const reserve = action.fitY ? samples.fit_reserve(action.fitY) : 0;
+        const checkpoint = undo.remember(
+          samples,
+          table,
+          importBudget(),
+          reserve,
+        );
+        send({ kind: "command", id, reply: { checkpoint } });
+      } else if (action.type === "undoSize") {
+        send({
+          kind: "command",
+          id,
+          reply: { bytes: undo.size(samples, table) },
+        });
+      } else if (action.type === "restore") {
+        const reply = undo.restore(
+          samples,
+          table,
+          action.id,
+          graph,
+          workBudget(),
+        );
+        project.changed(samples.source_names());
+        send({ kind: "command", id, reply });
+      } else if (action.type === "editor") {
         const index = JSON.parse(samples.editor_index()) as NameIndex;
         if (functions)
           index.entries.push(
@@ -461,6 +542,9 @@ async function run(request: Request) {
           reply: { arrays: tableIndex(samples, table) },
         });
       } else if (action.type === "edit") {
+        const suffix = action.historyBytes ?? 0;
+        if (!Number.isSafeInteger(suffix) || suffix < 0)
+          throw new Error("Invalid history size");
         const recorded = tableCommands(
           action.edit,
           tableIndex(samples, table),
@@ -470,7 +554,7 @@ async function run(request: Request) {
           samples.table_edit(
             recorded,
             graph && JSON.stringify(graph),
-            functions?.procedure_budget(),
+            Math.max(0, workBudget() - suffix),
           ),
         ) as import("./messages").CommandReply;
         project.changed(samples.source_names());
@@ -493,11 +577,10 @@ async function run(request: Request) {
           reply: { history: samples.history(action.text) },
         });
       } else if (action.type === "plot") {
+        if (graph && !graph.axes.bars)
+          samples.check_plot(JSON.stringify(graph));
         const pending = graph?.axes.bars
-          ? samples.prepare_graph_bars(
-              JSON.stringify(graph),
-              functions?.procedure_budget(),
-            )
+          ? samples.prepare_graph_bars(JSON.stringify(graph), workBudget())
           : undefined;
         if (pending) {
           try {
@@ -516,9 +599,13 @@ async function run(request: Request) {
           id,
           reply: { curve: samples.fitOverlay(action.path) },
         });
-      } else {
+      } else if (action.type === "run") {
         const reply = JSON.parse(
-          samples.command(action.text, graph && JSON.stringify(graph)),
+          samples.command(
+            action.text,
+            graph && JSON.stringify(graph),
+            undo.retained,
+          ),
         ) as import("./messages").CommandReply & {
           changed: boolean;
           edited?: string;
@@ -535,7 +622,7 @@ async function run(request: Request) {
               column.type === old.type
             ) {
               formatExtremes(column);
-              table.columns[i] = column;
+              table.columns = table.columns.with(i, column);
             } else {
               // Discard the shared row range and selectors together.
               table.columns = [];
@@ -583,6 +670,7 @@ async function run(request: Request) {
       const module = await startup;
       if (module instanceof Error) throw module;
       const next = await ProjectSession.open(action.dir, importBudget());
+      undo.forget();
       table?.samples.free();
       functions?.free();
       table = next.table;
@@ -714,6 +802,7 @@ async function run(request: Request) {
         samples.free();
         return;
       }
+      undo.forget();
       table?.samples.free();
       table = next;
       functions?.free();
@@ -801,10 +890,7 @@ async function display(
   if (request.kind === "select") return plot(id, table, request.selection);
   if (request.kind === "fit") {
     const fit = JSON.parse(
-      table.samples.quick_fit(
-        JSON.stringify(request.options),
-        functions?.procedure_budget(),
-      ),
+      table.samples.quick_fit(JSON.stringify(request.options), workBudget()),
     ) as FitResult;
     send({ kind: "fit", id, fit });
     return;

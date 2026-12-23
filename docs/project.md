@@ -40,7 +40,9 @@ The worker uses those exact bytes to move a drop into the project module
 on its first save or command import. Later saves reuse that module's arrays.
 The worker reads and writes project arrays in chunks of at most 128 KiB.
 No project arrays pass through the page.
-Saving appends the accepted commands to `history.figc`.
+Saving writes the opened history and the current sequence of accepted commands to `history.figc`.
+[Undo and Redo](replay.md#undo-and-redo) change the sequence in memory.
+Save again to replace the previous sequence on disk. Reopening starts a new undo stack.
 The [recording](replay.md) includes import settings, graph and view edits,
 the last accepted fit in each group and successful SVG exports.
 Opening restores the saved result folders and draws the curve without running a fit.

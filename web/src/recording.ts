@@ -92,6 +92,7 @@ export function binding(graph: Graph, trace: Trace, path = "") {
 }
 
 type Entry = {
+  previous?: Entry;
   sequence: number;
   text: string;
   fit?: {
@@ -119,15 +120,43 @@ export class Recording {
       reason instanceof Error ? reason : new Error("Cannot record the file");
   }
   private sequence = 0;
-  private entries: Entry[] = [];
+  private last?: Entry;
+  private sealed = 0;
+
+  // The immutable prefix can be shared by every graph edit. An undo step
+  // must not copy the entire recording or reformat earlier statements.
+  fork() {
+    return Object.assign(new Recording(), this);
+  }
+
+  private append(entry: Entry, replace = false) {
+    this.last = {
+      ...entry,
+      previous: replace ? this.last?.previous : this.last,
+    };
+  }
+
+  get revision() {
+    return this.sequence;
+  }
+
+  coalesces(key: string) {
+    return this.sequence > this.sealed && this.last?.fit?.key === key;
+  }
+
   private names = new Set<string>();
   private results = new Map<string, string>();
   private applied = 0;
 
   reserve(paths: string[]) {
+    let changed = false;
     for (const path of paths) {
       const first = path.split(".")[1];
-      if (first) this.names.add(first.toLowerCase());
+      if (first && !this.names.has(first.toLowerCase())) {
+        if (!changed) this.names = new Set(this.names);
+        changed = true;
+        this.names.add(first.toLowerCase());
+      }
     }
   }
 
@@ -138,7 +167,7 @@ export class Recording {
   }
 
   add(text: string) {
-    this.entries.push({
+    this.append({
       sequence: ++this.sequence,
       text: text.trimEnd() + "\n",
     });
@@ -148,8 +177,8 @@ export class Recording {
   // makes the previous fit observable and starts another group.
   planFit(graph: Graph, trace: Trace, request: FitRequest, result: FitResult) {
     const key = graph.id + "." + trace.id;
-    const previous = this.entries.at(-1);
-    const tail = previous?.fit?.key === key ? previous.fit : undefined;
+    const previous = this.last;
+    const tail = this.coalesces(key) ? previous?.fit : undefined;
     const known = this.results.get(key);
     const path = known ?? this.free("fit");
     const replace = tail?.replace ?? !!known;
@@ -200,26 +229,37 @@ export class Recording {
     return {
       path,
       commit: () => {
-        if (tail) this.entries.pop();
         this.reserve([path]);
-        this.results.set(key, path);
-        this.entries.push({
-          sequence: ++this.sequence,
-          text: [
-            ...clear,
-            command,
-            summary,
-            binding(graph, trace, path),
-            "",
-          ].join("\n"),
-          fit: { key, path, replace, installed, command: live, clear },
-        });
+        this.results = new Map(this.results).set(key, path);
+        this.append(
+          {
+            sequence: ++this.sequence,
+            text: [
+              ...clear,
+              command,
+              summary,
+              binding(graph, trace, path),
+              "",
+            ].join("\n"),
+            fit: { key, path, replace, installed, command: live, clear },
+          },
+          !!tail,
+        );
       },
     };
   }
 
+  // A graph-only step shares its data with the current state, even
+  // when a later save or inspection has since installed the fit folder.
+  shareData(current: Recording) {
+    this.applied = current.applied;
+  }
+
   pending() {
-    return this.entries.filter((e) => e.sequence > this.applied && e.fit);
+    const pending: Entry[] = [];
+    for (let e = this.last; e && e.sequence > this.applied; e = e.previous)
+      if (e.fit) pending.push(e);
+    return pending.reverse();
   }
 
   materialized(sequence: number) {
@@ -228,10 +268,14 @@ export class Recording {
 
   text() {
     if (this.error) throw this.error;
-    return this.entries.map((e) => e.text).join("");
+    const parts: string[] = [];
+    for (let e = this.last; e; e = e.previous) parts.push(e.text);
+    return parts.reverse().join("");
   }
 
   saved() {
-    this.entries = [];
+    // A save ends a fit group. Keep the suffix so undo can replace the
+    // saved history with the selected branch on the next explicit save.
+    this.sealed = this.sequence;
   }
 }

@@ -52,6 +52,7 @@ function selectionFor(
 export class ProjectSession {
   private disk?: Snapshot;
   private original?: string;
+  private activeGraph?: string;
   private fresh = false;
   private changedData = false;
 
@@ -172,6 +173,7 @@ export class ProjectSession {
       project.disk = disk;
       project.info = info;
       project.original = JSON.stringify(savedGraph ?? undefined);
+      project.activeGraph = info.plot?.graph.id;
       project.files = files;
       return { project, table, functions, info };
     } catch (error) {
@@ -206,7 +208,11 @@ export class ProjectSession {
       this.disk && (await dir.isSameEntry(this.disk.dir))
         ? this.disk
         : undefined;
-    const stage = new Stage(this.changedData ? undefined : previous);
+    // Undo can remove a graph saved during this session. The other
+    // graphs in a loaded project still belong to that project.
+    const removed =
+      this.activeGraph !== graph?.id ? this.activeGraph : undefined;
+    const stage = new Stage(this.changedData ? undefined : previous, removed);
     const revision = BigInt(previous?.revision ?? 0) + 1n;
     const changed = graph && JSON.stringify(graph) !== this.original;
     const backend = await import("../wasm/projects.js");
@@ -219,6 +225,7 @@ export class ProjectSession {
       changed ? JSON.stringify(graph) : undefined,
       commands || undefined,
       this.fresh,
+      removed,
     );
     let disk: Snapshot;
     try {
@@ -229,13 +236,15 @@ export class ProjectSession {
       pending.free();
       throw error;
     }
-    samples.accept_save(pending);
+    const graphs = samples.accept_save(pending, true);
     this.fresh = false;
     this.changedData = false;
     this.original = JSON.stringify(graph);
+    this.activeGraph = graph?.id;
     this.disk = disk;
     this.info = {
       ...this.info,
+      graphs,
       revision: disk.revision,
       recovery: disk.recovery,
     };

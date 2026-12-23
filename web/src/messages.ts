@@ -76,8 +76,13 @@ export type EditorSnapshot = {
   index: NameIndex;
   procedures: Record<string, string>;
 };
+export type Checkpoint = { id: number; bytes: number };
 export type CommandReply = {
   quickColumns?: Column[];
+  checkpoint?: Checkpoint;
+  bytes?: number;
+  sources?: string[];
+  summary?: string;
   editor?: EditorSnapshot;
   refreshed?: Graph;
   operation?: GraphOperation;
@@ -102,8 +107,12 @@ export type Request =
         | { type: "history"; text: string }
         | { type: "editor"; text: string }
         | { type: "arrays" }
-        | { type: "edit"; edit: TableEdit }
-        | { type: "plot" }
+        | { type: "edit"; edit: TableEdit; historyBytes?: number }
+        | { type: "checkpoint"; fitY?: string }
+        | { type: "restore"; id: number }
+        | { type: "forget"; ids: number[] }
+        | { type: "undoSize" }
+        | { type: "plot"; selection?: Selection }
         | { type: "overlay"; path: string };
     }
   | {

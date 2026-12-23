@@ -34,6 +34,8 @@ it("reports drops while busy and releases a connection made after unmount", asyn
   });
   finish({
     open,
+    undoStatus: vi.fn(),
+    travel: vi.fn(),
     runCommand: vi.fn(),
     history: vi.fn(),
     editor: vi.fn(),
@@ -67,7 +69,9 @@ it("shows a rejected file and allows another selection", async () => {
     .mockRejectedValueOnce(new Error("Missing column"))
     .mockRejectedValueOnce(new Error("Over budget"));
   const dispose = vi.fn();
-  const connect = vi.fn().mockResolvedValue({ open, dispose });
+  const connect = vi
+    .fn()
+    .mockResolvedValue({ open, dispose, undoStatus: vi.fn() });
   render(<App connect={connect} />, root);
   expect(root.textContent).toContain("Choose file");
   expect(connect).not.toHaveBeenCalled();

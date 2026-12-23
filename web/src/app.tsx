@@ -101,6 +101,8 @@ export function App({
     },
     [],
   );
+  const revision = editorRevision.value;
+  const availability = bridge.current?.undoStatus();
   const plot = current.value;
   const repaired = useRef<Graph | undefined>(undefined);
   const tableButton = (
@@ -379,6 +381,41 @@ export function App({
         };
   }
 
+  async function changeHistory(direction: "undo" | "redo") {
+    const session = bridge.current;
+    if (!session || busy.peek() || !session.undoStatus()[direction]) return;
+    busy.value = direction === "undo" ? "Undoing…" : "Redoing…";
+    error.value = "";
+    try {
+      const state = await session.travel(direction);
+      const { graph, info, sources } = state;
+      if (graph && info && graph.traces.length) {
+        resetPlot();
+        const view = definedView(graph);
+        logX.value = view.logX;
+        logY.value = view.logY;
+        hidden.value = [...view.hidden];
+        const source = state.file;
+        current.value = {
+          ...info,
+          graph,
+          file: source?.name ?? project.peek()?.dir.name ?? graph.id,
+          source: source ? { file: source, overrides: state.overrides } : null,
+        };
+      } else commandGraph(graph, []);
+      const opened = project.peek();
+      if (opened && sources)
+        project.value = { ...opened, info: { ...opened.info, sources } };
+      notice.value =
+        direction === "undo" ? "Undid the last change." : "Redid the change.";
+      editorRevision.value++;
+    } catch (reason) {
+      error.value = statusMessage(reason);
+    } finally {
+      busy.value = "";
+    }
+  }
+
   async function openFile(
     file: File | undefined,
     overrides?: Source["overrides"],
@@ -565,8 +602,26 @@ export function App({
       event.preventDefault();
       void folder(event.shiftKey ? "copy" : "save");
     }
+    function historyKey(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        document.querySelector("dialog[open]") ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        !(event.target instanceof HTMLElement) ||
+        event.target.isContentEditable ||
+        event.target.closest("input,select,textarea,dialog,.cm-editor")
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      event.preventDefault();
+      void changeHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+    }
+    window.addEventListener("keydown", historyKey);
     window.addEventListener("keydown", saveProject);
     return () => {
+      window.removeEventListener("keydown", historyKey);
       window.removeEventListener("keydown", saveProject);
     };
   });
@@ -641,6 +696,32 @@ export function App({
           figlab
         </div>
         <span class="section">Quick Plot</span>
+        {availability &&
+          (plot ||
+            commandsStarted.value ||
+            availability.undo ||
+            availability.redo) && (
+            <div
+              role="group"
+              aria-label="Project changes"
+              class="change-buttons"
+            >
+              <button
+                title="Undo project change (Ctrl or ⌘ Z)"
+                disabled={!!busy.value || !availability.undo}
+                onClick={() => void changeHistory("undo")}
+              >
+                Undo
+              </button>
+              <button
+                title="Redo project change (Ctrl or ⌘ Shift Z)"
+                disabled={!!busy.value || !availability.redo}
+                onClick={() => void changeHistory("redo")}
+              >
+                Redo
+              </button>
+            </div>
+          )}
         <input
           ref={input}
           type="file"
@@ -807,7 +888,7 @@ export function App({
           session={bridge.current}
           visible={showingEditor.value}
           disabled={!!busy.value}
-          revision={editorRevision.value}
+          revision={revision}
           projectId={editorProject.value}
           begin={(label) => {
             if (busy.peek()) return false;
@@ -827,6 +908,11 @@ export function App({
             functions.value = entries;
           }}
         />
+      )}
+      {availability?.limited && (
+        <p class="undo-limit" role="status">
+          Earlier changes are outside the 100 MB data undo limit.
+        </p>
       )}
       <div class="stage">
         {importing.value && (

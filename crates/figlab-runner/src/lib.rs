@@ -168,12 +168,21 @@ async fn target_graph(host: &mut impl Host, graph: Token<'_>) -> Result<Graph, R
 #[derive(Debug, Default)]
 pub struct Session {
     store: Store,
+    reserved: usize,
     sources: BTreeSet<String>,
     functions: std::sync::Arc<functions::Snapshot>,
     help: Catalog,
 }
 
 impl Session {
+    /// Reserve memory held by the host, including worker undo snapshots.
+    pub fn with_reserved(reserved: usize) -> Self {
+        Self {
+            reserved,
+            ..Self::default()
+        }
+    }
+
     /// Borrow the current arrays for rendering or inspection.
     pub fn store(&self) -> &Store {
         &self.store
@@ -194,8 +203,15 @@ impl Session {
     pub async fn run(&mut self, host: &mut impl Host, source: &[u8]) -> Result<(), RunError> {
         let file = parse(FileKind::Command, source);
         let sources = self.functions.clone();
-        let functions =
-            functions::Functions::new(&sources, LIMIT.saturating_sub(self.store.value_bytes()))?;
+        let mut functions = functions::Functions::new(
+            &sources,
+            LIMIT
+                .saturating_sub(self.reserved)
+                .saturating_sub(self.store.value_bytes()),
+        )?;
+        // Expressions, fit commands and bar ordering all reserve this
+        // space for the duration of a run.
+        functions.bytes = functions.bytes.saturating_add(self.reserved);
         let first = file.errors.first().copied();
         for statement in &file.statements {
             if let Some(error) = first
