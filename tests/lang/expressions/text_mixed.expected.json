@@ -1,0 +1,16 @@
+{
+  "doc": "A numeric array cannot be appended to strings. The failed compound write leaves every sample intact.",
+  "mode": "run",
+  "errors": [{ "code": "E4004", "line": 2, "column": 6 }],
+  "outputs": [],
+  "variables": {},
+  "arrays": {
+    "root.tags": {
+      "type": "string",
+      "shape": [1],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["old"]
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "doc": "Text arrays support concatenation, comparisons and selection with the same shape and coordinate rules as numbers.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "variables": {},
+  "arrays": {
+    "root.labels": {
+      "type": "string",
+      "shape": [3],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["aa", "baa", "b"]
+    },
+    "root.mask": {
+      "type": "float64",
+      "shape": [3],
+      "coordinates": [{ "start": -1, "step": 1, "unit": "s" }],
+      "unit": "",
+      "values": [0, 0, 1]
+    },
+    "root.chosen": {
+      "type": "string",
+      "shape": [3],
+      "coordinates": [{ "start": -1, "step": 1, "unit": "s" }],
+      "unit": "",
+      "values": ["aa", "b", "pos"]
+    },
+    "root.tags": {
+      "type": "string",
+      "shape": [3],
+      "coordinates": [{ "start": -1, "step": 1, "unit": "s" }],
+      "unit": "",
+      "values": ["item-aa!", "item-b!", "item-pos!"]
+    },
+    "root.pair": {
+      "type": "string",
+      "shape": [3, 2],
+      "coordinates": [null, null],
+      "unit": "",
+      "values": ["aa+", "b-", "*", "aa+", "b-", "*"]
+    },
+    "root.same": {
+      "type": "float64",
+      "shape": [3],
+      "coordinates": [null],
+      "unit": "",
+      "values": [1, 0, 1]
+    },
+    "root.names": {
+      "type": "string",
+      "shape": [3, 2],
+      "coordinates": [null, null],
+      "unit": "",
+      "values": ["aa+", "?", "*", "aa+", "?", "*"]
+    },
+    "root.fixed": {
+      "type": "string",
+      "shape": [3],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["fixed", "fixed", "fixed"]
+    },
+    "root.ordered": {
+      "type": "float64",
+      "shape": [3],
+      "coordinates": [null],
+      "unit": "",
+      "values": [0, 1, 0]
+    },
+    "root.flags": {
+      "type": "string",
+      "shape": [3],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["set", "set", "empty"]
+    }
+  }
+}
