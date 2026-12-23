@@ -159,7 +159,11 @@ dependencies = [
  "csv",
  "encoding_rs",
  "figlab-core",
+ "figlab-graph",
+ "figlab-lang",
+ "serde",
  "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

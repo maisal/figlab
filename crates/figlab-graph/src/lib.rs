@@ -35,6 +35,11 @@ impl TryFrom<Vec<Graph>> for Model {
 }
 
 impl Model {
+    /// Saved graphs in ID order. The caller can write each file separately.
+    pub fn graphs(&self) -> &[Graph] {
+        &self.0
+    }
+
     /// Look up a graph by its explicit name.
     pub fn get(&self, id: &str) -> Option<&Graph> {
         self.0.iter().find(|g| g.id.as_str() == id)

@@ -26,6 +26,15 @@ run = [
     "node tests/lang/check.mjs",
 ]
 
+[tasks.project]
+description = "Compare saved folder projects on native and wasm"
+run = [
+    "cargo build --locked --release -p figlab-io --example project_native",
+    "cargo build --locked --profile wasm-compute --target wasm32-unknown-unknown -p figlab-io --example project_wasm",
+    'wasm-bindgen --target web --out-dir "${CARGO_TARGET_DIR:-target}/project" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm-compute/examples/project_wasm.wasm"',
+    "node tests/project/check.mjs",
+]
+
 [tasks.numeric]
 description = "Verify NIST fits and compare all result bytes on native and wasm"
 run = [
@@ -81,6 +90,7 @@ run = [
     "node tools/check-worker.mjs",
     "mise run --skip-tools numeric",
     "mise run --skip-tools conformance",
+    "mise run --skip-tools project",
     "node --test tools/pages.test.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",
