@@ -20,7 +20,7 @@ pub enum OnConflict {
 }
 
 /// Scalar values from `let`. Assignment preserves the type.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Variable {
     /// A binary64 number.
     Number(f64),
@@ -57,7 +57,7 @@ pub struct Index {
     pub entries: BTreeMap<String, Metadata>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Value {
     Folder(String),
     Variable(Variable, String),
@@ -74,7 +74,7 @@ impl Value {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Entry {
     path: String,
     value: Value,
@@ -153,6 +153,38 @@ impl Store {
                 }
                 Value::Variable(Variable::Number(_), note) | Value::Folder(note) => note.capacity(),
             })
+        })
+    }
+
+    /// Stage a group of writes in this worker. Arrays share immutable buffers
+    /// until written. Charge owned names, notes and scalar text before copying.
+    /// The caller reserves any old sample buffers retained across writes.
+    pub fn snapshot(&self, budget: usize) -> Option<(Self, usize)> {
+        let mut cost = self.current.len();
+        for (key, entry) in &self.entries {
+            let owned = match &entry.value {
+                Value::Array(_) => 128,
+                Value::Variable(Variable::Text(text), note) => {
+                    text.len().checked_add(note.len())?
+                }
+                Value::Variable(Variable::Number(_), note) | Value::Folder(note) => note.len(),
+            };
+            cost = cost
+                // A fixed allowance for key, entry and tree node on both
+                // wasm32 and native. Array handles take another 128 bytes.
+                .checked_add(256)?
+                .checked_add(key.len())?
+                .checked_add(entry.path.len())?
+                .checked_add(owned)?;
+        }
+        (cost <= budget).then(|| {
+            (
+                Self {
+                    current: self.current.clone(),
+                    entries: self.entries.clone(),
+                },
+                cost,
+            )
         })
     }
 

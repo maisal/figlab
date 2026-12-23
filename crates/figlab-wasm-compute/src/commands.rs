@@ -21,7 +21,7 @@ use std::{
 use wasm_bindgen::prelude::*;
 
 #[derive(Default)]
-struct Command {
+pub(super) struct Command {
     current: Option<Graph>,
     operation: Option<Operation>,
     export: Option<String>,

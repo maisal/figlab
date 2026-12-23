@@ -13,7 +13,9 @@ pub use functions::FunctionErrors;
 pub use imports::Import;
 pub mod points;
 mod prepare;
+mod table;
 pub use figlab_lang::{error_summary, functions::procedure_memory};
+pub use table::stage_table;
 
 use figlab_core::{names::NameError, store::Store};
 use figlab_graph::{Graph, GraphError, Operation};
@@ -209,7 +211,7 @@ impl Session {
                 let action = prepare::prepare(&file, statement)?;
                 self.execute(host, action, &file, &functions).await?;
             } else {
-                eval::statement(&mut self.store, &functions, &file, statement, host)?;
+                eval::statement(&mut self.store, &functions, &file, statement, host, 0)?;
             }
         }
         first.map_or(Ok(()), |error| Err(error.into()))

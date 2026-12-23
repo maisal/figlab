@@ -2008,3 +2008,47 @@ fn a_stale_calendar_blocks_binding_but_still_allows_clearing() {
         assert_eq!(host.undo.len(), before + 1);
     }
 }
+
+#[test]
+fn table_writes_are_atomic_and_replay_as_ordinary_assignments() {
+    use figlab_runner::stage_table;
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(&mut session, &mut host, b"array x = [1, 2, 3]\nlet y = 4\n").unwrap();
+    let store = session.store();
+    // One root entry and the current, original and folded paths.
+    assert_eq!(Store::default().snapshot(268).unwrap().1, 268);
+    assert!(Store::default().snapshot(267).is_none());
+    let original = store.array("x").unwrap().array;
+    let (copy, cost) = store.snapshot(usize::MAX).unwrap();
+    assert!(store.snapshot(cost - 1).is_none());
+    assert!(Rc::ptr_eq(&original, &copy.array("x").unwrap().array));
+    for (script, code) in [
+        ("x[1] = 5\nx[3] = 0", "E5001"),
+        ("array root.fresh = [1]\narray fresh = [2]", "E3008"),
+        ("x[1] = 5\narray x = [8]", "E3008"),
+        ("x[1] = 5\ny = 0", "E4004"),
+        ("x[1] = 5\nhelp", "E4004"),
+    ] {
+        let error = stage_table(store, &mut host, script.as_bytes(), 0).unwrap_err();
+        assert_eq!((error.code, error.at.line), (code, 2));
+        assert!(store.resolve("fresh").is_err());
+        assert_eq!(store.array("x").unwrap().array.values(), &[1., 2., 3.]);
+    }
+    let script = b"x[1..2] = x[0..1]\nx[0..1] = [7,8]\narray root.fresh = [9]\n";
+    assert_eq!(
+        stage_table(store, &mut host, script, usize::MAX)
+            .unwrap_err()
+            .code,
+        "E5007"
+    );
+    let (staged, _) = stage_table(store, &mut host, script, 0).unwrap();
+    assert_eq!(store.array("x").unwrap().array.values(), &[1., 2., 3.]);
+    run(&mut session, &mut host, script).unwrap();
+    for name in ["x", "fresh"] {
+        assert_eq!(
+            staged.data(name).unwrap().samples(),
+            session.store().data(name).unwrap().samples()
+        );
+    }
+}

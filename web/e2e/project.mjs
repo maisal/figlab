@@ -14,6 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import {
+  checkTable,
+  checkMatrix,
+  replayTable,
+  checkEditedOrder,
+} from "./table.mjs";
 
 const fixture = JSON.parse(
   execFileSync(
@@ -106,6 +112,13 @@ try {
       buffer: Buffer.from("x,y,z\n1,2,3\n2,3,5\n3,5,8\n"),
     });
   await button("Save SVG").waitFor();
+  // A fresh table reads the original samples, even on a machine that
+  // cannot keep two full-size copies of a large import.
+  await button("Table").click();
+  const table = page.getByRole("region", { name: "Scroll data" });
+  await table.getByRole("cell", { name: "8", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await table.waitFor({ state: "hidden" });
   assert.equal(projects.length, 0);
   await command("Save project", "cancel", /stay on this device/);
   await command("Save project", "denied", /Folder denied/);
@@ -154,6 +167,7 @@ try {
   await command("Open project", "fixture", /Opened fixture/);
   await button("Save SVG").waitFor();
   assert.equal(await page.getByLabel("Fit series").inputValue(), "signal");
+  await checkMatrix(page);
   await command("Save as", "copy", /Saved copy/);
   for (const [path, bytes] of Object.entries(fixture)) {
     if (path !== "manifest.json")
@@ -211,6 +225,7 @@ try {
     if (name === "dates") assert.ok(graph.axes.xTimeOrigin);
     if (name === "bars") {
       assert.ok(graph.axes.bars);
+      await checkEditedOrder(page);
       assert.match(await text(name, "history.figc"), /order=\["A", "B"\]/);
     }
     if (name === "long")
@@ -630,6 +645,18 @@ try {
       );
     }
     assert.match(await text("scripted", "history.figc"), /into=root.third/);
+  }
+  await checkTable(page);
+  await command("Save project", "edited", /Saved edited/);
+  const edited = await text("edited", "history.figc");
+  assert.match(edited, /root\.y\[0\] = -0/);
+  assert.doesNotMatch(edited, /bad|1\.1/);
+  assert.match(edited, /array root\.column1 = /);
+  if (server) {
+    const manifest = JSON.parse(
+      readFileSync("web/dist/.vite/manifest.json", "utf8"),
+    );
+    await replayTable(page, manifest["src/bridge.ts"].file, edited);
   }
   console.log("Chrome project folder round trip passed");
 } finally {

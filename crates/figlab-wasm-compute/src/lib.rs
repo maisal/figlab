@@ -11,6 +11,10 @@ mod overlay;
 mod overrides;
 #[cfg(feature = "projects")]
 mod project;
+#[cfg(any(feature = "projects", test))]
+mod table_read;
+#[cfg(feature = "projects")]
+mod table_write;
 
 use wasm_bindgen::prelude::*;
 

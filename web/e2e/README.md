@@ -18,7 +18,11 @@ zooms with the wheel and a box, pans with Space and resets the range.
 It compares closest and unified readings, pins them and copies their values into a test clipboard.
 It hides and isolates lines, changes the Y scale and checks the unchanged SVG.
 It changes both axes and tests recovery from a rejected column selection.
-It also checks the read-only table, index navigation and SVG output after closing it.
+It also checks the table, index navigation and SVG output after closing it.
+The project test runs [table edits](table.mjs) in Chrome. It checks a 2D array with
+coordinates, a rejected change to the time origin, two overlapping pastes, a new
+column and the saved history. It uses clipboard events with synthetic data.
+It saves an image of the selection in `target/screenshots/table.png`.
 Set `FIGLAB_MULTI_SCREENSHOT` to a PNG path to capture the multi-line plot.
 Use `FIGLAB_TABLE_SCREENSHOT` to capture the table. Set `FIGLAB_REFERENCE` to the
 [CLI output](../../tests/lang/m2/README.md) to compare both paths byte for byte.

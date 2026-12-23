@@ -1,3 +1,4 @@
+import type { TableArray, TableEdit, TableKey } from "./table-data";
 import type { SourceBinding } from "./source";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
@@ -85,6 +86,10 @@ export type CommandReply = {
   paths?: string[];
   history?: string;
   curve?: Float64Array;
+  arrays?: TableArray[];
+  quickTable?: boolean;
+  columns?: Column[];
+  recorded?: string;
 };
 
 export type Request =
@@ -96,6 +101,8 @@ export type Request =
         | { type: "run"; text: string }
         | { type: "history"; text: string }
         | { type: "editor"; text: string }
+        | { type: "arrays" }
+        | { type: "edit"; edit: TableEdit }
         | { type: "plot" }
         | { type: "overlay"; path: string };
     }
@@ -111,6 +118,13 @@ export type Request =
   | { kind: "fit"; id: number; options: FitRequest }
   | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
   | { kind: "cells"; id: number; range: TableRange }
+  | {
+      kind: "arrayCells";
+      id: number;
+      columns: TableKey[];
+      row: number;
+      rows: number;
+    }
   | {
       kind: "open";
       capture?: boolean;

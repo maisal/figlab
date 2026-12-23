@@ -150,8 +150,10 @@ pub(super) fn statement(
     file: &Parsed<'_>,
     statement: &Statement<'_>,
     host: &mut impl Host,
+    reserved: usize,
 ) -> Result<()> {
     let available = LIMIT
+        .saturating_sub(reserved)
         .saturating_sub(store.value_bytes())
         .saturating_sub(functions.bytes);
     let mut budget = available;
