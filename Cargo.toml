@@ -22,10 +22,10 @@ figlab-runner = { path = "crates/figlab-runner" }
 # (docs/language.md 10.2). See clippy.toml.
 libm = "0.2.16"
 # The solver uses the same math library on native and wasm (ADR 0015).
-nalgebra = { version = "0.34.2", default-features = false, features = ["alloc", "libm"] }
+nalgebra = { version = "0.35.0", default-features = false, features = ["alloc", "libm"] }
 num-traits = { version = "0.2.19", default-features = false, features = ["libm"] }
 # Keep this version in sync with the CLI in mise.toml.
-wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
 
 # Keep native release at 3 and optimize render for size (ADR 0013).
 [profile.wasm]
