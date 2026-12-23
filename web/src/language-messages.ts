@@ -1,5 +1,14 @@
 import type { Topic, Field } from "./catalog";
 
+export type FunctionEntry = {
+  kind: "function";
+  path: string;
+  inputs: string[];
+  params: string[];
+  /** Plain text from the checked project catalog. */
+  help?: string;
+};
+
 /** Paths are absolute. Functions have global names and ordered arguments. */
 export type Entry =
   | {
@@ -11,7 +20,7 @@ export type Entry =
     }
   | { kind: "variable"; path: string; type: "number" | "string" }
   | { kind: "folder"; path: string }
-  | { kind: "function"; path: string; inputs: string[]; params: string[] };
+  | FunctionEntry;
 
 export type NameIndex = { folder: string; entries: Entry[] };
 

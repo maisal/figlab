@@ -181,6 +181,23 @@ fn reject_invalid_arrays_and_models() {
 }
 
 #[test]
+fn procedure_parsing_is_in_the_budget_for_both_save_and_open() {
+    let mut project = sample();
+    let mut files = Files::default();
+    let oversized = vec![b' '; 4_000_000];
+    project
+        .procedures
+        .insert("line fit.figf".into(), oversized.clone());
+    let error = project.stage(&mut files, 1).unwrap_err();
+    assert!(error.to_string().contains("memory budget"));
+    assert!(files.0.is_empty());
+    let mut files = fixture();
+    files.0.insert("procedures/line fit.figf".into(), oversized);
+    let error = Project::read(&files).err().expect("oversized procedure");
+    assert!(error.to_string().contains("memory budget"));
+}
+
+#[test]
 fn reject_unsafe_output_before_staging() {
     let mut project = sample();
     project

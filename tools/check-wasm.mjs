@@ -20,6 +20,54 @@ for (const name of ["compute", "render", "lang"]) {
   assert.ok(memory instanceof WebAssembly.Memory);
   memories.add(memory);
   if (name === "compute") {
+    const session = new module.FunctionSession();
+    const files = new module.FunctionFiles();
+    try {
+      const add = (file, text) => files.add(file, new TextEncoder().encode(text));
+      const budget = session.procedure_budget();
+      const estimate = module.FunctionSession.procedure_memory;
+      assert.equal(estimate(0), 4096);
+      assert.equal(estimate(65_547), 65_547 * 512 + 4096);
+      for (const bad of [2 ** 32, 2 ** 24, -1, 0.5, NaN, Infinity])
+        assert.equal(estimate(bad), undefined);
+      // A long flat expression can need a syntax node per input byte.
+      const dense = "fn f(x) = x" + "+1".repeat(32_768);
+      const before = memory.buffer.byteLength;
+      add("dense.figf", dense);
+      assert.equal(JSON.parse(session.replace(files))[0].path, "f");
+      assert.ok(memory.buffer.byteLength - before <= estimate(dense.length));
+      assert.equal(session.replace(files), "[]");
+      const source = "fn twice(x) = 2*x";
+      add("math.figf", source);
+      const accepted = session.replace(files);
+      assert.equal(session.procedure_budget(), budget - estimate(source.length));
+      assert.deepEqual(JSON.parse(accepted), [
+        { kind: "function", path: "twice", inputs: ["x"], params: [], help: "fn twice(x)\n" },
+      ]);
+      add("math.figf", "fn twice(x) = twice(x)");
+      assert.throws(() => session.replace(files), /E3011/);
+      assert.equal(session.index(), accepted);
+      // This file alone fits exactly. The active definitions still occupy
+      // memory while a save is being checked.
+      assert.equal(estimate(3_906_242), budget);
+      files.add("large.figf", new Uint8Array(3_906_242).fill(32));
+      assert.throws(() => session.replace(files), /E5007.*memory budget/);
+      assert.equal(session.index(), accepted);
+      add("../other.figf", "");
+      assert.throws(() => session.replace(files), /E5007/);
+      files.add("math.figf", Uint8Array.of(0xff));
+      assert.throws(() => session.replace(files), /procedures\/math.figf:1:1: E1/);
+      assert.equal(session.index(), accepted);
+      assert.equal(session.replace(files), "[]");
+      assert.equal(session.procedure_budget(), budget);
+      add("math.figf", "");
+      assert.throws(() => add("math.figf", ""), /E5007/);
+      add("Math.figf", "");
+      assert.throws(() => session.replace(files), /E5007/);
+    } finally {
+      files.free();
+      session.free();
+    }
     const data = await readFile(new URL("../tests/import/datetime.csv", import.meta.url));
     const input = new module.CsvInput(data.length);
     new Uint8Array(memory.buffer, input.address(), data.length).set(data);

@@ -1,0 +1,7 @@
+{
+  "doc": "Evaluate nested positional calls across files with scalar and array arguments.",
+  "mode": "run",
+  "errors": [],
+  "log": ["11", "[7, 13]", "[4, 0]", "120", "[\"a!\", \"b?\"]"],
+  "outputs": []
+}

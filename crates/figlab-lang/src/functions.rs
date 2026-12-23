@@ -12,6 +12,22 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
+/// Estimated storage for one saved procedure, including the peak cost of
+/// parsing and checking it. Dense expressions can need a token and a tree
+/// node per source byte. Include fixed space even for an empty file.
+/// A caller must reject overflow and check the sum before reading the files.
+pub fn procedure_memory(source_bytes: usize) -> Option<usize> {
+    source_bytes.checked_mul(512)?.checked_add(4096)
+}
+
+#[test]
+fn procedure_memory_covers_dense_expressions_and_checks_both_operations() {
+    assert_eq!(procedure_memory(0), Some(4096));
+    assert_eq!(procedure_memory(65_547), Some(65_547 * 512 + 4096));
+    assert_eq!(procedure_memory(usize::MAX / 512), None);
+    assert_eq!(procedure_memory(usize::MAX), None);
+}
+
 /// An argument in the built-in function table.
 pub struct Parameter {
     /// Spelling in the signature.

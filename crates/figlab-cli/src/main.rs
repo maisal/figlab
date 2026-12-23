@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             match run(script, Path::new(dir)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("{}:{error}", script.display());
+                    eprintln!("{error}");
                     ExitCode::FAILURE
                 }
             }
@@ -63,16 +63,29 @@ fn startup_error(path: &Path, reason: impl std::fmt::Display) -> String {
 }
 
 fn run(script: &Path, dir: &Path) -> Result<(), String> {
-    let bytes = fs::read(script).map_err(|e| startup_error(script, e.kind()))?;
+    let located = |message: String| format!("{}:{message}", script.display());
+    let bytes = fs::read(script).map_err(|e| located(startup_error(script, e.kind())))?;
     // This process runs one script. Anchor all later file access to the
     // existing project directory, even if its path changes during the run.
-    env::set_current_dir(dir).map_err(|e| startup_error(dir, e.kind()))?;
+    env::set_current_dir(dir).map_err(|e| located(startup_error(dir, e.kind())))?;
+    let mut session = Session::default();
+    let files = files::procedures(session.procedure_budget())
+        .map_err(|e| located(startup_error(Path::new("procedures"), e)))?;
+    session
+        .replace_functions(files)
+        .map_err(|e| e.to_string())?;
     let mut project = Project {
         model: Model::default(),
         shaper: TextShaper::bundled()
-            .map_err(|e| startup_error(Path::new("Arimo-Regular.ttf"), e))?,
+            .map_err(|e| located(startup_error(Path::new("Arimo-Regular.ttf"), e)))?,
     };
-    run_sync(&mut Session::default(), &mut project, &bytes).map_err(|error| error.to_string())
+    run_sync(&mut session, &mut project, &bytes).map_err(|error| {
+        if error.procedure.is_some() {
+            error.to_string()
+        } else {
+            located(error.to_string())
+        }
+    })
 }
 
 impl Host for Project {

@@ -89,6 +89,8 @@ Both use the same sidecar fields.
 
 `Project::read` builds a fresh snapshot from a `Folder`. Publish it only on success.
 The shared codec charges the store values, procedures and history against the 2 GB data budget.
+Opening and saving use the same [procedure memory estimate](functions.md#saving-and-switching-projects)
+as the runner. This includes space to parse every function file together.
 It limits each encoded JSON metadata file to 2 GB, including escapes and the final LF.
 It checks the decoded UTF-8 size of string samples as it reads them.
 It decodes numeric data directly into the destination array.

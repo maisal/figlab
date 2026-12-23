@@ -5,9 +5,11 @@
 
 mod builtin;
 mod eval;
+mod functions;
+pub use functions::FunctionErrors;
 pub mod points;
 mod prepare;
-pub use figlab_lang::error_summary;
+pub use figlab_lang::{error_summary, functions::procedure_memory};
 
 use figlab_core::store::{OnConflict, Store};
 use figlab_graph::{GraphError, Operation};
@@ -19,6 +21,9 @@ use figlab_lang::{
 };
 use prepare::Action;
 use std::collections::BTreeSet;
+
+// Decimal GB, as in spec.md 13. Saved sources share the data budget.
+const LIMIT: usize = 2_000_000_000;
 
 /// A file read by the host. The command supplies its original name.
 pub struct Input {
@@ -68,6 +73,8 @@ pub trait Host {
 /// First failing statement and its physical source position.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RunError {
+    /// File in procedures/ for an error inside a function body.
+    pub procedure: Option<String>,
     /// Stable code from spec/errors.json.
     pub code: &'static str,
     /// Physical line and column.
@@ -79,6 +86,7 @@ pub struct RunError {
 impl RunError {
     fn new(code: &'static str, at: Position, message: impl Into<String>) -> Self {
         Self {
+            procedure: None,
             code,
             at,
             message: message.into(),
@@ -112,6 +120,9 @@ impl From<Diagnostic> for RunError {
 
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(name) = &self.procedure {
+            write!(f, "procedures/{name}:")?;
+        }
         write!(
             f,
             "{}:{}: {}: {}",
@@ -128,8 +139,8 @@ impl std::error::Error for RunError {}
 pub struct Session {
     store: Store,
     sources: BTreeSet<String>,
-    /// Help for the built-ins and any functions loaded for this session.
-    pub help: Catalog,
+    functions: std::sync::Arc<functions::Snapshot>,
+    help: Catalog,
 }
 
 impl Session {
@@ -152,6 +163,9 @@ impl Session {
     /// remain in effect even if a later statement fails to parse.
     pub async fn run(&mut self, host: &mut impl Host, source: &[u8]) -> Result<(), RunError> {
         let file = parse(FileKind::Command, source);
+        let sources = self.functions.clone();
+        let functions =
+            functions::Functions::new(&sources, LIMIT.saturating_sub(self.store.value_bytes()))?;
         let first = file.errors.first().copied();
         for statement in &file.statements {
             if let Some(error) = first
@@ -163,7 +177,7 @@ impl Session {
                 let action = prepare::prepare(&file, statement)?;
                 self.execute(host, action).await?;
             } else {
-                eval::statement(&mut self.store, &file, statement, host)?;
+                eval::statement(&mut self.store, &functions, &file, statement, host)?;
             }
         }
         first.map_or(Ok(()), |error| Err(error.into()))

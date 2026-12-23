@@ -43,7 +43,10 @@ Each `run` case starts with an empty session and graph model.
 A case can have an `inputs/` directory next to the script.
 Each directory under `inputs/` names a source and holds its input files.
 All files under `inputs/` are fixture data, even names ending in `.figc`, `.figf` or `.expected.json`.
-The CLI reads their bytes on demand. Their modification time in the test is zero.
+The host checks `inputs/procedures/*.figf` together before running the script.
+See [cross-file calls](functions/calls.figc). A bad procedure or an error inside
+its body fails the case. Expected diagnostic positions refer to the script.
+The CLI reads other files on demand. Their modification time in the test is zero.
 For example, `m2/inputs/raw/utf8_bom.csv` makes the CSV available under the source `raw`.
 Scripts can only read from this fixture map.
 The host renders SVGs in memory and records the set of paths written before the first error.

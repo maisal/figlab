@@ -1,8 +1,10 @@
 //! Project files. The runner accepts only simple names. Check the boundary
 //! again here before using a command argument as a path.
 
-use figlab_runner::Input;
+use figlab_runner::{Input, procedure_memory};
 use std::{
+    collections::BTreeMap,
+    ffi::OsStr,
     fs::{self, File, Metadata},
     io::{self, ErrorKind, Read, Write},
     path::Path,
@@ -25,12 +27,12 @@ pub(super) fn source(name: &str) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-fn open_csv(folder: &str, name: &str) -> io::Result<File> {
+fn open_input(folder: &File, name: &str) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags, openat};
     // Bind each lookup to its parent. NONBLOCK avoids hanging on a FIFO
     // before we can inspect the file type.
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    Ok(openat(source(folder)?, entry(name)?, flags, Mode::empty())?.into())
+    Ok(openat(folder, entry(name)?, flags, Mode::empty())?.into())
 }
 
 #[cfg(not(unix))]
@@ -45,8 +47,8 @@ pub(super) fn source(name: &str) -> io::Result<&Path> {
 }
 
 #[cfg(not(unix))]
-fn open_csv(folder: &str, name: &str) -> io::Result<File> {
-    let path = source(folder)?.join(entry(name)?);
+fn open_input(folder: &Path, name: &str) -> io::Result<File> {
+    let path = folder.join(entry(name)?);
     let meta = fs::symlink_metadata(&path)?;
     if is_link(&meta) || !meta.is_file() {
         return Err(ErrorKind::InvalidInput.into());
@@ -65,8 +67,82 @@ fn is_link(meta: &Metadata) -> bool {
     meta.is_symlink()
 }
 
+// Inspect all sizes before the first allocation. Keep the Unix directory
+// handle for enumeration and reading so a rename cannot redirect access.
+pub(super) fn procedures(mut budget: usize) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let folder = match source("procedures") {
+        Ok(folder) => folder,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e),
+    };
+    let open = |name: &str| -> io::Result<(File, u64)> {
+        let file = open_input(&folder, name)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        Ok((file, meta.len()))
+    };
+    let mut sizes = BTreeMap::new();
+    let mut add = |name: &OsStr| -> io::Result<()> {
+        if !name.as_encoded_bytes().ends_with(b".figf") {
+            return Ok(());
+        }
+        let name = name.to_str().ok_or(ErrorKind::InvalidData)?;
+        let (_, len) = open(name)?;
+        let size = procedure_size(len, &mut budget)?;
+        sizes.insert(name.to_owned(), size);
+        Ok(())
+    };
+    #[cfg(unix)]
+    for item in rustix::fs::Dir::read_from(&folder)? {
+        use std::os::unix::ffi::OsStrExt;
+        add(OsStr::from_bytes(item?.file_name().to_bytes()))?;
+    }
+    #[cfg(not(unix))]
+    for item in fs::read_dir(folder)? {
+        add(&item?.file_name())?;
+    }
+    sizes
+        .into_iter()
+        .map(|(name, size)| {
+            let (file, _) = open(&name)?;
+            Ok((name, read_procedure(file, size)?))
+        })
+        .collect()
+}
+
+pub(super) fn procedure_size(len: u64, remaining: &mut usize) -> io::Result<usize> {
+    let error = || {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            "procedure files exceed the memory budget",
+        )
+    };
+    let size = usize::try_from(len).map_err(|_| error())?;
+    *remaining = procedure_memory(size)
+        .and_then(|cost| remaining.checked_sub(cost))
+        .ok_or_else(error)?;
+    Ok(size)
+}
+
+pub(super) fn read_procedure(mut file: impl Read, size: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).map_err(io::Error::other)?;
+    bytes.resize(size, 0);
+    file.read_exact(&mut bytes)?;
+    // Reject growth without resizing the buffer or reading the remainder.
+    if file.read(&mut [0])? != 0 {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "procedure changed during read",
+        ));
+    }
+    Ok(bytes)
+}
+
 pub(super) fn read_csv(folder: &str, name: &str) -> io::Result<Input> {
-    let mut file = open_csv(folder, name)?;
+    let mut file = open_input(&source(folder)?, name)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(ErrorKind::InvalidInput.into());
@@ -206,6 +282,22 @@ pub(super) fn replace_file(path: &Path, bytes: &[u8], source: Option<&Source>) -
         return result;
     }
     Err(ErrorKind::AlreadyExists.into())
+}
+
+#[test]
+fn procedures_share_one_budget_and_do_not_read_beyond_the_checked_size() {
+    let mut budget = procedure_memory(6).unwrap() + procedure_memory(4).unwrap();
+    assert_eq!(procedure_size(6, &mut budget).unwrap(), 6);
+    assert!(procedure_size(5, &mut budget).is_err());
+    assert!(procedure_size(u64::MAX, &mut budget).is_err());
+    assert_eq!(procedure_size(4, &mut budget).unwrap(), 4);
+    assert_eq!(budget, 0);
+    assert!(procedure_size(0, &mut budget).is_err());
+    assert_eq!(read_procedure(&b"text"[..], 4).unwrap(), b"text");
+    assert!(read_procedure(&b"text"[..], 5).is_err());
+    let mut growing = &b"too long"[..];
+    assert!(read_procedure(&mut growing, 3).is_err());
+    assert_eq!(growing, b"long");
 }
 
 #[test]

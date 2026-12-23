@@ -1,0 +1,7 @@
+{
+  "doc": "User functions take positional arguments only.",
+  "mode": "run",
+  "errors": [{ "code": "E4010", "line": 1, "column": 11 }],
+  "variables": {},
+  "outputs": []
+}

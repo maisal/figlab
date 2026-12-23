@@ -1,7 +1,14 @@
 import type { FitResult } from "./fit";
 import type { Hit } from "./hover";
 import { maxFileSize } from "./messages";
-import init, { CsvInput, CsvStream, type Samples } from "../wasm/compute.js";
+import init, {
+  CsvInput,
+  CsvStream,
+  FunctionFiles,
+  FunctionSession,
+  type Samples,
+} from "../wasm/compute.js";
+import type { FunctionEntry } from "./language-messages";
 import {
   initialSelection,
   categorySelection,
@@ -30,6 +37,7 @@ type Table = {
   name: string;
 };
 let table: Table | undefined;
+let functions: FunctionSession | undefined;
 let active: number | undefined;
 let cancelled = false;
 
@@ -280,6 +288,36 @@ async function plot(
 
 async function run(request: Request) {
   const { id } = request;
+  if (request.kind === "functions") {
+    const module = await startup;
+    if (module instanceof Error) throw module;
+    functions ??= new FunctionSession();
+    // Use the runner's estimate for the entire set before any Blob read.
+    let remaining =
+      functions.procedure_budget() - (table?.samples.stored_bytes() ?? 0);
+    for (const { file } of request.files) {
+      const cost = FunctionSession.procedure_memory(file.size);
+      if (cost === undefined || cost > remaining) {
+        throw new Error("E5007: procedure files exceed the memory budget");
+      }
+      remaining -= cost;
+    }
+    const staged = new FunctionFiles();
+    try {
+      for (const { name, file } of request.files) {
+        const bytes = await file.arrayBuffer();
+        if (bytes.byteLength !== file.size) {
+          throw new Error("E5007: procedure changed during read");
+        }
+        staged.add(name, new Uint8Array(bytes));
+      }
+      const entries = JSON.parse(functions.replace(staged)) as FunctionEntry[];
+      send({ kind: "functions", id, functions: entries });
+    } finally {
+      staged.free();
+    }
+    return;
+  }
   if (request.kind === "inspect") {
     const samples = await read(request.file, true, request.overrides);
     try {

@@ -41,8 +41,9 @@ function metadata(entry: Entry): Entry {
         throw new TypeError("Invalid variable");
       return { kind, path, type: entry.type };
     case "function": {
-      const { inputs, params } = entry;
+      const { inputs, params, help } = entry;
       if (
+        (help !== undefined && typeof help !== "string") ||
         ![inputs, params].every(
           (names) =>
             Array.isArray(names) &&
@@ -50,7 +51,13 @@ function metadata(entry: Entry): Entry {
         )
       )
         throw new TypeError("Invalid signature");
-      return { kind, path, inputs: [...inputs], params: [...params] };
+      return {
+        kind,
+        path,
+        inputs: [...inputs],
+        params: [...params],
+        ...(help !== undefined && { help }),
+      };
     }
     default:
       throw new TypeError("Invalid index entry");
