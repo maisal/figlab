@@ -39,16 +39,39 @@ impl Project {
         Ok(())
     }
 
-    pub(crate) fn graph_svg(&self, graph: &str, store: &Store) -> Result<String, ExportError> {
+    pub(crate) fn graph_svg(
+        &self,
+        graph: &str,
+        store: &Store,
+        budget: usize,
+    ) -> Result<String, ExportError> {
         let Some(graph) = self.model.get(graph) else {
             let name = Name::new(graph).map_err(ExportError::Graph)?;
             return Err(ExportError::Graph(GraphError::Undefined(name)));
         };
-        render(graph, store, &self.shaper)
+        render(graph, store, &self.shaper, budget)
     }
 }
 
-fn render(graph: &Graph, store: &Store, shaper: &TextShaper) -> Result<String, ExportError> {
+fn render(
+    graph: &Graph,
+    store: &Store,
+    shaper: &TextShaper,
+    budget: usize,
+) -> Result<String, ExportError> {
+    if graph.axes.bars.is_some() {
+        let prepared = figlab_runner::bars::for_graph(store, graph, budget).map_err(|error| {
+            match error.code {
+                "E5003" => ExportError::LengthMismatch,
+                _ => ExportError::File(error.message.to_owned()),
+            }
+        })?;
+        let mut refreshed = graph.clone();
+        refreshed.axes.bars = Some(prepared.settings.clone());
+        return figlab_render::layout(&refreshed, &prepared.visible(graph), shaper)
+            .and_then(|figure| svg(&figure))
+            .map_err(|e| ExportError::File(e.to_string()));
+    }
     // Replacing or editing an array can invalidate a saved calendar.
     if !calendar_matches(store, graph, None) {
         return Err(ExportError::InvalidCalendar);

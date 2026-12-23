@@ -15,7 +15,9 @@ A duplicate ID gives E3008 at the opening quote of `as` or at the Y name for a d
 A missing column path gives E3001 at the first missing name.
 A committed view updates the saved graph in one reversible step.
 The host supplies the current graph for the edit and owns its undo record.
-Bar charts, fit overlays and browser recording remain separate work in #133, #134 and #135.
+The shared runner also handles [bars and histograms](../tests/lang/graphs/bars.figc).
+The CLI and the compute worker derive bar positions from the same input columns.
+Fit overlays and browser recording remain separate work in #134 and #135.
 
 ## How to test a recording
 
@@ -124,6 +126,27 @@ and trace colors cannot leak into a new selection.
 | Apply view to figure | `axis fig1 both xscale=log yscale=linear xlimits=-1..2 ylimits=0..10 hidden=["b"]` | One Undo restores both axes and visibility. The hidden trace remains in the graph. Use the exact limits below. |
 | Export as defined or export an unchanged view | Only `export fig1 "fig1.svg"` | First SVG in the view example has both traces on linear axes. Keep any temporary view. |
 | Export as shown | Apply the view first, then `export fig1 "fig1.svg"` | Second SVG has only `a` and a log X axis. Cancel adds nothing. If writing fails after Apply succeeds, keep the edit and omit the failed export. |
+
+The stored graph keeps the original absolute paths. Counts and histograms refer to
+one column on both axes. Use `as="count"` to give the resulting trace a stable name.
+Grouped and stacked traces share one category column. Replacing a Y keeps its position.
+The runner checks all series before publishing either a trace or its new category order.
+A failed edit leaves the old graph and Undo history intact.
+
+For `order=value`, sort by decreasing count or the largest finite value of the first Y
+in each category. Break ties by first appearance. Categories with no finite Y come last.
+Use [an explicit list](../tests/lang/graphs/multiline.figc) to fix the order of multiline labels.
+For example, `textcells(["a\nb"])[0]` inside the list gives a label with a line break.
+A plain string containing a backslash and `n` keeps both characters.
+When the data changes, export rebuilds the bars from the original columns.
+Keep surviving category names in their saved order and append new names in data order.
+A histogram keeps the bin count and recomputes the width from the new values.
+When a saved chart needs new labels or a new width, the worker returns a replacement
+graph with the prepared bars. Apply that snapshot before publishing the matching points.
+The worker checks the 100,000 bar and 256 KiB distinct label limits as it counts.
+Before plotting, reordering or exporting, reserve the memory used by live columns and
+loaded procedure files. During a preview or project switch, count the old table too.
+An over-budget chart gives E5007 before any graph change.
 
 On drop, test the [initial selection](../web/src/selection.ts) as well as manual changes.
 If lines cannot be drawn, try the first text X. With no numeric Y or more than 100,000

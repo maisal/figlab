@@ -173,10 +173,10 @@ export class ProjectSession {
     return project;
   }
 
-  prepare(samples: PlotSamples, graph?: Graph) {
+  prepare(samples: PlotSamples, graph: Graph | undefined, budget: number) {
     if (graph?.axes.bars && this.dropped) {
       const selection = selectionFor(graph, "root", this.dropped.columns);
-      samples.set_bars(samples.prepare_bars(JSON.stringify(selection)));
+      samples.set_bars(samples.prepare_bars(JSON.stringify(selection), budget));
     }
     this.input = undefined;
   }
@@ -226,6 +226,11 @@ export class ProjectSession {
           samples.set_bars(
             samples.prepare_bars(
               JSON.stringify({ ...selection, restore: true }),
+              // The incoming procedures and the old project are both live.
+              Math.max(
+                0,
+                budget - (2_000_000_000 - functions.procedure_budget()),
+              ),
             ),
           );
         // A project graph may span several folders, X axes or tables.

@@ -3,6 +3,7 @@
 //! The compute side owns the arrays. The host owns the graph model and
 //! filesystem. Await each host reply before starting the next statement.
 
+pub mod bars;
 mod builtin;
 mod eval;
 mod fitting;
@@ -19,7 +20,7 @@ use figlab_graph::{Graph, GraphError, Operation};
 use figlab_lang::{
     help::{Catalog, Page},
     lexer::{Diagnostic, Position, Token},
-    parser::{FileKind, StatementKind, parse},
+    parser::{FileKind, Parsed, StatementKind, parse},
 };
 use prepare::Action;
 use std::collections::BTreeSet;
@@ -75,11 +76,13 @@ pub trait Host {
     /// Apply one operation on the owner of the graph model (ADR 0016).
     fn apply(&mut self, operation: Operation) -> impl Future<Output = Result<(), GraphError>>;
     /// Resolve the graph, select its data at export resolution and write the SVG.
+    /// The working budget excludes live arrays and procedure files.
     fn export_svg(
         &mut self,
         graph: &str,
         file: &str,
         store: &Store,
+        budget: usize,
     ) -> impl Future<Output = Result<(), ExportError>>;
 }
 
@@ -202,7 +205,7 @@ impl Session {
                 fitting::run(&mut self.store, &functions, &file, statement, host)?;
             } else if matches!(statement.kind, StatementKind::Command { .. }) {
                 let action = prepare::prepare(&file, statement)?;
-                self.execute(host, action).await?;
+                self.execute(host, action, &file, &functions).await?;
             } else {
                 eval::statement(&mut self.store, &functions, &file, statement, host)?;
             }
@@ -210,7 +213,13 @@ impl Session {
         first.map_or(Ok(()), |error| Err(error.into()))
     }
 
-    async fn execute(&mut self, host: &mut impl Host, action: Action<'_>) -> Result<(), RunError> {
+    async fn execute(
+        &mut self,
+        host: &mut impl Host,
+        action: Action<'_>,
+        file: &Parsed<'_>,
+        functions: &functions::Functions<'_>,
+    ) -> Result<(), RunError> {
         match action {
             Action::Help(None) => host.show_help(Page::Index(&self.help)),
             Action::Help(Some(name)) => {
@@ -293,6 +302,10 @@ impl Session {
                     RunError::graph(at, error)
                 })?;
             }
+            Action::Bars { graph, plot } => {
+                plot.run(host, &self.store, graph, self.procedure_budget())
+                    .await?;
+            }
             Action::Unplot { graph, trace } => {
                 let target = target_graph(host, graph).await?;
                 let id = figlab_graph::Name::new(trace.text)
@@ -305,8 +318,8 @@ impl Session {
                 .map_err(|error| RunError::graph(trace.start, error))?;
             }
             Action::Axis { graph, edit } => {
-                let mut target = target_graph(host, graph).await?;
-                edit.update(&mut target, &self.store)?;
+                let target = target_graph(host, graph).await;
+                let target = edit.update(target, &self.store, file, functions)?;
                 host.apply(Operation::CreateGraph {
                     graph: target,
                     replace: true,
@@ -315,7 +328,7 @@ impl Session {
                 .map_err(|e| RunError::graph(graph.start, e))?;
             }
             Action::Export { graph, file, at } => {
-                host.export_svg(graph.text, &file, &self.store)
+                host.export_svg(graph.text, &file, &self.store, self.procedure_budget())
                     .await
                     .map_err(|error| match error {
                         ExportError::Graph(error) => RunError::graph(graph.start, error),

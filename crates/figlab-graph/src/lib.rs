@@ -211,36 +211,7 @@ pub fn apply(model: &Model, operation: Operation) -> Result<(Model, Operation), 
                 .iter_mut()
                 .find(|g| g.id == graph)
                 .ok_or_else(|| GraphError::Undefined(graph.clone()))?;
-            let inverse =
-                if let Some(existing) = target.traces.iter_mut().find(|t| t.id == trace.id) {
-                    if !replace {
-                        return Err(GraphError::Exists(trace.id));
-                    }
-                    AddTrace {
-                        graph,
-                        trace: std::mem::replace(existing, trace),
-                        replace: true,
-                    }
-                } else {
-                    let inverse = if target.traces.is_empty() {
-                        // The first trace can also change both labels.
-                        let original = target.clone();
-                        target.axes.label_from(&trace);
-                        CreateGraph {
-                            graph: original,
-                            replace: true,
-                        }
-                    } else {
-                        RemoveTrace {
-                            graph,
-                            trace: trace.id.clone(),
-                        }
-                    };
-                    target.traces.push(trace);
-                    inverse
-                };
-            target.check_traces()?;
-            inverse
+            target.insert_trace(trace, replace)?
         }
         RemoveTrace { graph, trace } => {
             let target = next
@@ -263,4 +234,49 @@ pub fn apply(model: &Model, operation: Operation) -> Result<(Model, Operation), 
         }
     };
     Ok((next, inverse))
+}
+
+impl Graph {
+    /// Check a trace and its new axis settings together on a detached graph.
+    /// A caller can publish the resulting snapshot as one reversible change.
+    pub fn with_trace(mut self, trace: Trace, replace: bool) -> Result<Self, GraphError> {
+        self.insert_trace(trace, replace)?;
+        Ok(self)
+    }
+
+    // Only called on a private snapshot. Failed checks discard the whole edit.
+    fn insert_trace(&mut self, trace: Trace, replace: bool) -> Result<Operation, GraphError> {
+        use Operation::*;
+        let graph = self.id.clone();
+        let inverse = if let Some(existing) = self.traces.iter_mut().find(|t| t.id == trace.id) {
+            if !replace {
+                return Err(GraphError::Exists(trace.id));
+            }
+            AddTrace {
+                graph,
+                trace: std::mem::replace(existing, trace),
+                replace: true,
+            }
+        } else {
+            let inverse = if self.traces.is_empty() {
+                // The first trace can also change both labels.
+                let original = self.clone();
+                self.axes.label_from(&trace);
+                CreateGraph {
+                    graph: original,
+                    replace: true,
+                }
+            } else {
+                RemoveTrace {
+                    graph,
+                    trace: trace.id.clone(),
+                }
+            };
+            self.traces.push(trace);
+            inverse
+        };
+        self.check_traces()?;
+
+        Ok(inverse)
+    }
 }

@@ -12,10 +12,10 @@ use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 // Omission skips the check. A present field must be a list, even when empty.
-pub(super) fn expected_log<'de, D: Deserializer<'de>>(
+pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> Result<Option<Vec<String>>, D::Error> {
-    Vec::deserialize(d).map(Some)
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 // Compare as the runner formats each sample. A large array should not require
@@ -107,8 +107,9 @@ impl Host for Fixture<'_> {
         graph: &str,
         file: &str,
         store: &Store,
+        budget: usize,
     ) -> Result<(), ExportError> {
-        let svg = self.project.graph_svg(graph, store)?;
+        let svg = self.project.graph_svg(graph, store, budget)?;
         if let Some(exports) = &mut self.exports {
             exports.push((file.to_owned(), svg));
         }
@@ -122,6 +123,7 @@ pub(super) fn run(
     sources: Sources,
     bytes: &[u8],
     log: Option<&[String]>,
+    graphs: Option<&Model>,
     exports: Option<&mut SvgExports>,
 ) -> Result<(Vec<Value>, Vec<String>), String> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -174,6 +176,11 @@ pub(super) fn run(
             "expression log differs at result {}",
             host.matched + 1
         ));
+    }
+    if let Some(expected) = graphs
+        && *expected != host.project.model
+    {
+        return Err("graph model differs".into());
     }
     Ok((errors, host.written.into_iter().collect()))
 }

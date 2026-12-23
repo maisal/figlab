@@ -1,6 +1,6 @@
 //! Narrow the checked command to a supported form before looking up names.
 
-use crate::{RunError, eval, imports::Plan};
+use crate::{RunError, bars, eval, imports::Plan};
 use figlab_core::names::validate_name;
 use figlab_graph::{Color, Graph, GraphError};
 use figlab_io::{
@@ -49,6 +49,10 @@ pub(super) enum Action<'a> {
         trace: (String, Position),
         color: Color,
         replace: bool,
+    },
+    Bars {
+        graph: Token<'a>,
+        plot: Box<bars::Plot<'a>>,
     },
     Unplot {
         graph: Token<'a>,
@@ -137,22 +141,56 @@ pub(super) fn prepare<'a>(
                 replace: opts.replace,
             }
         }
-        ("plot", [graph, y, x]) => {
+        ("plot", [graph, y, rest @ ..]) if rest.len() == 1 || has("barmode") => {
             let graph = word(graph).ok_or_else(form)?;
             let y = column(y).ok_or_else(form)?;
-            let x = column(x).ok_or_else(form)?;
+            let x = match rest {
+                [] => None,
+                [x] => Some(column(x).ok_or_else(form)?),
+                _ => return Err(form()),
+            };
             let opts = read_options()?;
             let trace = opts.trace.unwrap_or_else(|| {
                 let leaf = y.parts.last().expect("a reference includes a name");
                 (leaf.text.to_owned(), leaf.start)
             });
-            Action::Plot {
-                graph,
-                y,
-                x,
-                trace,
-                color: opts.color.unwrap_or(Color::BLACK),
-                replace: opts.replace,
+            let color = opts.color.unwrap_or(Color::BLACK);
+            let replace = opts.replace;
+            if let Some(style_at) = opts.bars {
+                let kind = match opts.mode.map_or("group", |mode| mode.text) {
+                    "group" => bars::Kind::Group,
+                    "stack" => bars::Kind::Stack,
+                    "count" => bars::Kind::Count,
+                    "histogram" => bars::Kind::Histogram(opts.bins.ok_or_else(form)?),
+                    _ => return Err(form()),
+                };
+                let (input, values) = match (kind.counts(), x) {
+                    (true, None) => (y, None),
+                    (false, Some(x)) => (x, Some(y)),
+                    _ => return Err(form()),
+                };
+                Action::Bars {
+                    graph,
+                    plot: Box::new(bars::Plot {
+                        kind,
+                        input,
+                        values,
+                        trace,
+                        color,
+                        replace,
+                        style_at,
+                        mode_at: opts.mode.map_or(style_at, |mode| mode.start),
+                    }),
+                }
+            } else {
+                Action::Plot {
+                    graph,
+                    y,
+                    x: x.ok_or_else(form)?,
+                    trace,
+                    color,
+                    replace,
+                }
             }
         }
         ("unplot", [graph, trace]) => Action::Unplot {
@@ -290,6 +328,9 @@ fn load<'a>(
 struct Options<'a> {
     trace: Option<(String, Position)>,
     color: Option<Color>,
+    bars: Option<Position>,
+    mode: Option<Token<'a>>,
+    bins: Option<u32>,
     width: Option<&'a str>,
     height: Option<&'a str>,
     replace: bool,
@@ -333,8 +374,21 @@ fn supported_options<'a>(
                 result.color =
                     Some(Color::try_from(rgb.to_ascii_lowercase()).map_err(|_| invalid())?);
             }
-            ("plot", "style") if word(expr).is_some_and(|t| t.text == "line") => {
-                style = Some("line")
+            ("plot", "style") => {
+                let value = word(expr).ok_or_else(invalid)?;
+                match value.text {
+                    "line" => style = Some("line"),
+                    "bars" => result.bars = Some(value.start),
+                    _ => return Err(invalid()),
+                }
+            }
+            ("plot", "barmode") => result.mode = Some(word(expr).ok_or_else(invalid)?),
+            ("plot", "bins") => {
+                result.bins = Some(
+                    literal(expr, TokenKind::Number)
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .ok_or_else(invalid)? as u32,
+                )
             }
             _ => return Err(invalid()),
         }

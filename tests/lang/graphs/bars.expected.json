@@ -1,0 +1,62 @@
+{
+  "doc": "Replay repeated categories, mixed-sign stacks, counts and numeric bins through view edits.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["bins.svg", "counts.svg", "grouped.svg", "hidden.svg", "stacked.svg"],
+  "graphs": [
+    {
+      "id": "bins1",
+      "size": {"plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto"},
+      "font": {"family": "Arimo", "size": "9pt", "tickSize": "8pt"},
+      "axes": {
+        "bottom": {"position": "bottom", "scale": "log", "range": [-1, 1], "label": "values1"},
+        "left": {"position": "left", "scale": "log", "range": [-1, 1], "label": "count"},
+        "bars": {"kind": "histogram", "bins": 2, "width": 1}
+      },
+      "traces": [
+        {"id": "count", "type": "xy", "x": "root.values1", "y": "root.values1", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#000000", "width": "1pt", "dash": "solid"}}
+      ]
+    },
+    {
+      "id": "counts",
+      "size": {"plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto"},
+      "font": {"family": "Arimo", "size": "9pt", "tickSize": "8pt"},
+      "axes": {
+        "bottom": {"position": "bottom", "scale": "linear", "range": "auto", "label": "sample"},
+        "left": {"position": "left", "scale": "linear", "range": "auto", "label": "count"},
+        "bars": {"kind": "count", "labels": ["a", "z", "m"]}
+      },
+      "traces": [
+        {"id": "count", "type": "xy", "x": "root.sample", "y": "root.sample", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#000000", "width": "1pt", "dash": "solid"}}
+      ]
+    },
+    {
+      "id": "grouped",
+      "size": {"plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto"},
+      "font": {"family": "Arimo", "size": "9pt", "tickSize": "8pt"},
+      "axes": {
+        "bottom": {"position": "bottom", "scale": "linear", "range": "auto", "label": "sample"},
+        "left": {"position": "left", "scale": "log", "range": "auto", "label": "value"},
+        "bars": {"kind": "group", "labels": ["m", "z", "a"]}
+      },
+      "traces": [
+        {"id": "reading", "type": "xy", "x": "root.sample", "y": "root.reading", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#000000", "width": "1pt", "dash": "solid"}, "visible": false},
+        {"id": "other", "type": "xy", "x": "root.sample", "y": "root.other", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#1f77b4", "width": "1pt", "dash": "solid"}}
+      ]
+    },
+    {
+      "id": "stacked",
+      "size": {"plotWidth": "60mm", "plotHeight": "45mm", "margins": "auto"},
+      "font": {"family": "Arimo", "size": "9pt", "tickSize": "8pt"},
+      "axes": {
+        "bottom": {"position": "bottom", "scale": "linear", "range": "auto", "label": "sample"},
+        "left": {"position": "left", "scale": "linear", "range": "auto", "label": "value"},
+        "bars": {"kind": "stack", "labels": ["a", "z", "m"]}
+      },
+      "traces": [
+        {"id": "reading", "type": "xy", "x": "root.sample", "y": "root.reading", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#000000", "width": "1pt", "dash": "solid"}},
+        {"id": "other", "type": "xy", "x": "root.sample", "y": "root.other", "xAxis": "bottom", "yAxis": "left", "style": {"mode": "bars", "color": "#1f77b4", "width": "1pt", "dash": "solid"}}
+      ]
+    }
+  ]
+}

@@ -10,6 +10,8 @@ const cases = [
   ["view", ["both.svg", "single.svg", "reset.svg", "removed.svg"]],
   ["time", ["calendar.svg", "elapsed.svg"]],
   ["curve", ["curve.svg"]],
+  ["bars", ["grouped.svg", "hidden.svg", "stacked.svg", "counts.svg", "bins.svg"]],
+  ["multiline", ["labels.svg"]],
 ];
 
 function compare(name, native, wasm) {
@@ -21,7 +23,13 @@ export function checkGraphs(target, check) {
   let count = 0;
   for (const [id, names] of cases) {
     const script = join(dir, id + ".figc");
-    const exports = check(script, readFileSync(join(dir, id + ".expected.json")));
+    const expected = readFileSync(join(dir, id + ".expected.json"));
+    const exports = check(script, expected);
+    if (id === "bars") {
+      const wrong = JSON.parse(expected);
+      wrong.graphs[0].traces[0].id = "otherName";
+      assert.throws(() => check(script, Buffer.from(JSON.stringify(wrong))), /graph model differs/);
+    }
     assert.deepEqual(exports.map(([name]) => name), names, script + " export order");
 
     const project = mkdtempSync(join(target, "graph-"));
@@ -35,6 +43,10 @@ export function checkGraphs(target, check) {
         const native = readFileSync(join(project, name));
         const svg = exports[i][1];
         compare(name, native, svg);
+        if (id === "bars" || id === "multiline") {
+          const bars = id === "bars" ? [8, 3, 8, 3, 2] : [4];
+          assert.equal(svg.match(/class="trace"/g)?.length, bars[i], name);
+        }
         if (id === "curve") {
           const traces = [...svg.matchAll(/<path class="trace"[^>]* d="([^"]+)"/g)];
           assert.equal(traces.length, 1);

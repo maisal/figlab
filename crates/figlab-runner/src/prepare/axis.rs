@@ -2,13 +2,13 @@
 //! to a snapshot, so a failed lookup or validation cannot commit half a view.
 
 use super::{RunError, string, unsupported, word};
-use crate::points::time_origin;
+use crate::{bars, functions::Functions, points::time_origin};
 use figlab_core::store::Store;
 use figlab_graph::{Axes, AxisRange, Graph, GraphError, Name, Scale};
 use figlab_lang::{
     checker::literal_number,
     lexer::{Position, Token},
-    parser::{ExprKind, NamedValue, Parsed},
+    parser::{ExprId, ExprKind, NamedValue, Parsed},
 };
 
 pub(crate) enum Axis {
@@ -16,6 +16,8 @@ pub(crate) enum Axis {
         bottom: bool,
         label: Option<String>,
         time: Option<(bool, Position)>,
+        order: Option<ExprId>,
+        restricted: Option<(Position, Position)>,
     },
     View {
         xscale: Scale,
@@ -38,11 +40,35 @@ pub(super) fn prepare(
         "bottom" | "left" => {
             let mut label = None;
             let mut time = None;
+            let mut order = None;
+            let mut restricted = None;
             for option in options {
                 let expr = &file[option.value];
                 let invalid = || unsupported(option.name.start, option.name.text);
                 match option.name.text {
                     "label" => label = Some(string(expr).ok_or_else(invalid)?),
+                    "order" if position.text == "bottom" => order = Some(option.value),
+                    "order" => {
+                        return Err(RunError::new(
+                            "E4005",
+                            option.name.start,
+                            "order requires the bottom axis",
+                        ));
+                    }
+                    "scale"
+                        if position.text == "bottom"
+                            && word(expr).is_some_and(|t| t.text == "log") =>
+                    {
+                        restricted = Some((option.name.start, expr.start));
+                        break;
+                    }
+                    "range"
+                        if position.text == "bottom"
+                            && matches!(expr.kind, ExprKind::Range { .. }) =>
+                    {
+                        restricted = Some((option.name.start, expr.start));
+                        break;
+                    }
                     "time" => {
                         time = Some((
                             word(expr).ok_or_else(invalid)?.text == "calendar",
@@ -56,6 +82,8 @@ pub(super) fn prepare(
                 bottom: position.text == "bottom",
                 label,
                 time,
+                order,
+                restricted,
             })
         }
         _ => Err(unsupported(position.start, position.text)),
@@ -120,13 +148,47 @@ fn view(file: &Parsed<'_>, options: &[NamedValue<'_>]) -> Result<Axis, RunError>
 }
 
 impl Axis {
-    pub(crate) fn update(self, graph: &mut Graph, store: &Store) -> Result<(), RunError> {
+    pub(crate) fn update(
+        self,
+        target: Result<Graph, RunError>,
+        store: &Store,
+        file: &Parsed<'_>,
+        functions: &Functions<'_>,
+    ) -> Result<Graph, RunError> {
+        // Unsupported options take precedence over name lookup. A known
+        // category axis gives the more specific diagnostic at the value.
+        if let Self::Single {
+            restricted: Some((option, at)),
+            ..
+        } = self
+        {
+            if target.as_ref().is_ok_and(|graph| {
+                graph
+                    .axes
+                    .bars
+                    .as_ref()
+                    .is_some_and(|b| b.labels().is_some())
+            }) {
+                return Err(RunError::new(
+                    "E5010",
+                    at,
+                    "a category axis cannot take log scale or a coordinate range",
+                ));
+            }
+            return Err(unsupported(option, "single-axis ranges or scales"));
+        }
+        let mut graph = target?;
         match self {
             Self::Single {
                 bottom,
                 label,
                 time,
+                order,
+                ..
             } => {
+                if let Some(id) = order {
+                    bars::set_order(&mut graph, store, file, functions, id)?;
+                }
                 if let Some((calendar, at)) = time {
                     let invalid = || {
                         RunError::new(
@@ -221,6 +283,6 @@ impl Axis {
                 graph.axes.left.range = ylimits;
             }
         }
-        Ok(())
+        Ok(graph)
     }
 }

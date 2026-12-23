@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "if": { "properties": { "mode": { "const": "run" } } },
   "then": { "required": ["outputs"] },
-  "else": { "properties": { "outputs": false, "arrays": false, "variables": false, "log": false } },
+  "else": { "properties": { "outputs": false, "arrays": false, "variables": false, "log": false, "graphs": false } },
   "properties": {
     "$schema": { "type": "string" },
     "doc": {
@@ -34,6 +34,11 @@
       "description": "Each expression result in execution order, without the final newline.",
       "type": "array",
       "items": { "type": "string" }
+    },
+    "graphs": {
+      "description": "The complete stored graph model after the last executed command.",
+      "type": "array",
+      "items": { "type": "object", "required": ["id", "size", "font", "axes", "traces"] }
     },
     "outputs": {
       "description": "Files written by the script, relative to the project directory.",

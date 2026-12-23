@@ -43,8 +43,10 @@ enum Expected {
         doc: String,
         errors: Vec<Value>,
         outputs: Vec<String>,
-        #[serde(default, deserialize_with = "execute::expected_log")]
+        #[serde(default, deserialize_with = "execute::present")]
         log: Option<Vec<String>>,
+        #[serde(default, deserialize_with = "execute::present")]
+        graphs: Option<figlab_graph::Model>,
         #[serde(default, deserialize_with = "state::present")]
         arrays: Option<state::Arrays>,
         #[serde(default, deserialize_with = "state::present")]
@@ -80,10 +82,16 @@ pub(crate) fn check(
                 errors,
                 outputs,
                 log,
+                graphs,
                 arrays,
                 variables,
                 ..
-            } => (doc, errors, false, Some((outputs, arrays, variables, log))),
+            } => (
+                doc,
+                errors,
+                false,
+                Some((outputs, arrays, variables, log, graphs)),
+            ),
         };
     if doc.is_empty() {
         return Err("doc must not be empty".into());
@@ -105,11 +113,18 @@ pub(crate) fn check(
         }
     }
     let mut session = Session::default();
-    let (actual, written) = if let Some((_, _, _, log)) = &execution {
+    let (actual, written) = if let Some((_, _, _, log, graphs)) = &execution {
         if kind != FileKind::Command {
             return Err("run requires a .figc source".into());
         }
-        execute::run(&mut session, inputs()?, raw, log.as_deref(), exports)?
+        execute::run(
+            &mut session,
+            inputs()?,
+            raw,
+            log.as_deref(),
+            graphs.as_ref(),
+            exports,
+        )?
     } else if semantic {
         let parsed = parse(kind, raw);
         let errors = figlab_lang::service::diagnostics(kind, &parsed, None)
@@ -139,7 +154,7 @@ pub(crate) fn check(
             ));
         }
     }
-    if let Some((mut outputs, arrays, variables, _)) = execution {
+    if let Some((mut outputs, arrays, variables, _, _)) = execution {
         outputs.sort_unstable();
         if outputs != written {
             return Err(format!(
