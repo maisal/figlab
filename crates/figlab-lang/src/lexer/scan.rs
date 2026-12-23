@@ -120,7 +120,7 @@ fn digits(bytes: &[u8]) -> usize {
     bytes.iter().take_while(|b| b.is_ascii_digit()).count()
 }
 
-fn number(text: &str) -> (usize, Result<TokenKind, &'static str>) {
+pub(super) fn number(text: &str) -> (usize, Result<TokenKind, &'static str>) {
     let bytes = text.as_bytes();
     let mut end = digits(bytes);
     if bytes.get(end) == Some(&b'.') && bytes.get(end + 1) != Some(&b'.') {

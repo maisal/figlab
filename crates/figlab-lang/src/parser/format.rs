@@ -247,18 +247,29 @@ fn write_token(out: &mut String, token: Token<'_>) {
         _ => return out.push_str(token.text),
     };
     let value: f64 = number.parse().expect("checked number");
+    out.push_str(&format_number(value));
+    out.push_str(unit);
+}
+
+/// Canonical numeric text for both source formatting and `str()`.
+pub fn format_number(value: f64) -> String {
+    if value.is_nan() {
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return value.to_string();
+    }
     let decimal = value.to_string();
     let scientific = format!("{value:e}");
     // Moving the decimal point past the last digit can shorten the exponent
     // form further. All three use Rust's round-tripping significant digits.
     let (mantissa, exponent) = scientific.split_once('e').unwrap();
     let digits = mantissa.replace('.', "");
-    let power = exponent.parse::<i32>().unwrap() - (digits.len() as i32 - 1);
+    let power =
+        exponent.parse::<i32>().unwrap() - (digits.trim_start_matches('-').len() as i32 - 1);
     let integer = format!("{digits}e{power}");
-    let shortest = [decimal, scientific, integer]
+    [decimal, scientific, integer]
         .into_iter()
         .min_by_key(String::len)
-        .unwrap();
-    out.push_str(&shortest);
-    out.push_str(unit);
+        .unwrap()
 }

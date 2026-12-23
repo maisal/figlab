@@ -14,6 +14,17 @@ pub struct Coordinates {
     pub unit: String,
 }
 
+impl Coordinates {
+    /// Keep the exact start at point zero, even with a nonfinite step.
+    pub(crate) fn at(&self, index: usize) -> f64 {
+        if index == 0 {
+            self.start
+        } else {
+            crate::shaped::canonical(self.start + index as f64 * self.step)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Order {
     Ascending,
@@ -115,11 +126,7 @@ impl NumericArray {
         if index >= self.len() {
             return None;
         }
-        // Keep the exact start, including the sign of zero.
-        if index == 0 {
-            return Some(axis.start);
-        }
-        Some(axis.start + index as f64 * axis.step)
+        Some(axis.at(index))
     }
 }
 

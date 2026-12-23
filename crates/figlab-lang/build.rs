@@ -21,7 +21,33 @@ fn main() {
     fs::write(output.join("help.rs"), help::generate(&table)).unwrap();
     fs::write(output.join("commands.rs"), format!("&{commands:?}")).unwrap();
     fs::write(output.join("rules.rs"), rules_table(&table)).unwrap();
+    fs::write(output.join("functions.rs"), signatures(&table)).unwrap();
     messages(&output);
+}
+
+fn signatures(table: &Value) -> String {
+    let mut code = String::from("match name {\n");
+    for entry in table["entries"].as_array().unwrap() {
+        if entry["kind"] != "function" {
+            continue;
+        }
+        writeln!(code, "{:?} => Some(&[", entry["name"].as_str().unwrap()).unwrap();
+        for arg in entry["args"].as_array().unwrap() {
+            let name = arg["name"].as_str().unwrap();
+            let kind = arg["type"].as_str().unwrap();
+            let named = arg["named"] == true;
+            let optional = arg["optional"] == true;
+            let default = arg["default"].as_f64();
+            let dims = arg.get("dims").map_or("[]".into(), Value::to_string);
+            writeln!(
+                code,
+                "Parameter {{ name: {name:?}, kind: {kind:?}, named: {named}, optional: {optional}, default: {default:?}, dims: &{dims} }},"
+            ).unwrap();
+        }
+        code.push_str("]),\n");
+    }
+    code.push_str("_ => None,\n}");
+    code
 }
 
 fn rules(entry: &Value, field: &str) -> String {

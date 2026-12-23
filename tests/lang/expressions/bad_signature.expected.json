@@ -1,0 +1,8 @@
+{
+  "doc": "Reject the unknown argument before converting its value.",
+  "mode": "run",
+  "errors": [{ "code": "E4010", "line": 1, "column": 14 }],
+  "outputs": [],
+  "arrays": {},
+  "variables": {}
+}

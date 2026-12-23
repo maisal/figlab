@@ -64,6 +64,44 @@ The [category axis specification](spec.md#831-category-axes) puts
 The language calls the natural logarithm `ln`. Its name in the
 [Rust math module](../crates/figlab-core/src/math.rs) is `log`.
 
+## Running built-in functions
+
+The [runner](../crates/figlab-runner/src/builtin.rs) uses the argument
+names, types, dimensions and defaults generated from the table.
+Missing, repeated or unexpected arguments give E4010 at the function name.
+The runner checks these rules before evaluating any argument.
+An argument of the wrong type gives E4004 at its expression.
+
+```
+array grid = repeat(ramp(3, step=0.5, unit="s"), 2)
+array offset = xvalues(grid) - index(grid)
+let peak = max(offset)
+let label = "peak " + str(peak)
+```
+
+`ramp` uses its unit for both samples and coordinates.
+`repeat` keeps the storage type, unit and x axis. The y axis starts unset.
+`index` starts at zero on every row. `xvalues` and `yvalues` need set
+coordinates on that axis. They return samples in the axis unit.
+`values` removes all coordinates and keeps the storage type and data unit.
+It shares the input samples. Repeated calls on a stored array do not
+reserve another sample buffer. A temporary array still counts until
+the last operation that reads it finishes.
+For the same shape, these operations share immutable metadata and buffers
+where possible.
+
+`sum` and `max` skip missing samples. An empty or all-missing input gives
+zero for `sum` and NaN for `max`. For matrices the x index advances first.
+`histogram` and `count` use the same [rules as Quick Plot](spec.md#831-category-axes).
+The caller supplies the remaining allocation budget. Category labels count
+toward that budget along with samples and coordinate units. A result or
+temporary buffer beyond the budget gives E5011.
+
+`str` uses the [formatter's numeric spelling](format.md), including
+signed zero. `num` reads one number with an optional sign, including
+`nan` and `inf`. It rejects units, extra characters and overflowing
+decimals with E5008.
+
 ## Fits
 
 Each model's `guess` explains how it estimates starting values. See
@@ -84,6 +122,6 @@ when running these cases through the interpreter.
 
 The [core tests](../crates/figlab-core/src/fit/models/tests.rs) compare model
 metadata with the table and check numerical results against independent values.
-Those tests do not execute the formula text. Compare the evaluated `body` with
-`Builtin::value` and each `derived` expression with `Builtin::derived` once
-the interpreter can run them.
+The [runner tests](../crates/figlab-runner/tests/run.rs) execute the formulas
+in the table. They compare each `body` with `Builtin::value` and each
+`derived` expression with `Builtin::derived`.

@@ -9,6 +9,27 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
+/// An argument in the built-in function table.
+pub struct Parameter {
+    /// Spelling in the signature.
+    pub name: &'static str,
+    /// The value type in commands.json.
+    pub kind: &'static str,
+    /// Must be supplied by name.
+    pub named: bool,
+    /// May be omitted.
+    pub optional: bool,
+    /// Numeric default, if any.
+    pub default: Option<f64>,
+    /// Allowed numbers of dimensions. An empty slice allows any rank.
+    pub dims: &'static [usize],
+}
+
+/// Look up the arguments of a built-in function, excluding commands and models.
+pub fn builtin_parameters(name: &str) -> Option<&'static [Parameter]> {
+    include!(concat!(env!("OUT_DIR"), "/functions.rs"))
+}
+
 /// Check all the project's parsed function files together. Forward calls can
 /// cross files. Only a successful check returns a replacement help catalog.
 /// On failure each file has its own list of errors in source order, including

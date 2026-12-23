@@ -4,7 +4,11 @@
 mod log;
 mod operations;
 
-use super::{Host, RunError, error_summary};
+use super::{
+    Host, RunError,
+    builtin::{self, Argument},
+    error_summary,
+};
 use figlab_core::{
     data::{Array, ElementType, Stored, StoredPoint, TextValue, WriteError},
     names::{NameError, validate_name},
@@ -12,7 +16,6 @@ use figlab_core::{
     store::{OnConflict, Store, Variable},
 };
 use figlab_lang::{
-    help::BUILTINS,
     lexer::{Position, Token},
     parser::{ExprId, ExprKind, Parsed, Selection, Statement, StatementKind},
 };
@@ -20,7 +23,8 @@ use figlab_lang::{
 const LIMIT: usize = 2_000_000_000;
 type Result<T> = std::result::Result<T, RunError>;
 
-enum Value {
+#[derive(Debug, Clone)]
+pub(crate) enum Value {
     Number(f64),
     Text(String),
     Array(Array),
@@ -335,16 +339,6 @@ fn object_call(
     args: &[ExprId],
     named: bool,
 ) -> Result<Value> {
-    if !BUILTINS
-        .iter()
-        .any(|e| e.name == name.text && e.kind == "function")
-    {
-        return Err(RunError::new(
-            "E3001",
-            name.start,
-            format!("undefined function '{}'", name.text),
-        ));
-    }
     if name.text != "nameof" {
         return Err(RunError::new(
             "E5011",
@@ -399,7 +393,8 @@ fn operand(
         root = inner;
     }
     let mut work = vec![Visit(root)];
-    let mut values: Vec<Value> = Vec::new();
+    // The flag records whether the store already accounts for the samples.
+    let mut values: Vec<(Value, bool)> = Vec::new();
     while let Some(task) = work.pop() {
         let (at, result) = match task {
             Visit(id) => {
@@ -410,7 +405,7 @@ fn operand(
                         // The store budget already includes this shared buffer.
                         Value::Array(a) if id == root => return Ok(Evaluated::Reference(a)),
                         array @ Value::Array(_) => {
-                            values.push(array);
+                            values.push((array, true));
                             continue;
                         }
                         scalar => scalar,
@@ -419,7 +414,9 @@ fn operand(
                         work.push(Visit(*child));
                         continue;
                     }
-                    ExprKind::Call { name, args, named } => {
+                    ExprKind::Call { name, args, named }
+                        if matches!(name.text, "nameof" | "folders" | "arrays") =>
+                    {
                         object_call(store, file, *name, args, !named.is_empty())?
                     }
                     kind => {
@@ -445,6 +442,15 @@ fn operand(
                             ExprKind::Array(ids) => {
                                 work.extend(ids.iter().rev().copied().map(Visit))
                             }
+                            ExprKind::Call { name, args, named } => {
+                                let keys = args
+                                    .iter()
+                                    .map(|_| None)
+                                    .chain(named.iter().map(|a| Some(a.name)));
+                                builtin::layout(*name, keys)?;
+                                work.extend(named.iter().rev().map(|a| Visit(a.value)));
+                                work.extend(args.iter().rev().copied().map(Visit));
+                            }
                             ExprKind::Index { base, selections } => {
                                 for s in selections.iter().rev() {
                                     work.extend(
@@ -467,34 +473,64 @@ fn operand(
             Apply { id, base, before } => {
                 let expr = &file[id];
                 let at = expr.start;
-                let mut inputs = values.drain(base..);
-                let mut next = || inputs.next().expect("each child produces one value");
-                let value = match &expr.kind {
-                    ExprKind::Unary { op, .. } => next().unary(*op, budget)?,
-                    ExprKind::Binary { op, .. } => next().binary(*op, next(), budget)?,
-                    ExprKind::Conditional { .. } => next().select(at, next(), next(), budget)?,
-                    ExprKind::Array(ids) => Value::array(at, file, ids, inputs, budget)?,
-                    ExprKind::Index { selections, .. } => {
-                        let object = next();
-                        let s = selectors(file, selections, |_| Ok(next()))?;
-                        match object.read(at, &s, budget)? {
-                            p @ Evaluated::Point(_) if id == root => return Ok(p),
-                            other => other.value(at)?,
+                // values() drops axes but shares the input buffer. Its result
+                // stays borrowed only when its single argument was borrowed.
+                let borrowed = matches!(&expr.kind, ExprKind::Call { name, .. } if name.text == "values")
+                    && matches!(values.get(base), Some((_, true)));
+                let value = {
+                    let mut inputs = values.drain(base..).map(|(value, _)| value);
+                    let mut next = || inputs.next().expect("each child produces one value");
+                    match &expr.kind {
+                        ExprKind::Unary { op, .. } => next().unary(*op, budget)?,
+                        ExprKind::Binary { op, .. } => next().binary(*op, next(), budget)?,
+                        ExprKind::Conditional { .. } => {
+                            next().select(at, next(), next(), budget)?
                         }
+                        ExprKind::Array(ids) => Value::array(at, file, ids, inputs, budget)?,
+                        ExprKind::Call { name, args, named } => {
+                            let entries = args
+                                .iter()
+                                .map(|&id| (None, id))
+                                .chain(named.iter().map(|a| (Some(a.name), a.value)));
+                            let args = entries
+                                .zip(inputs)
+                                .map(|((name, id), value)| Argument {
+                                    name,
+                                    at: file[id].start,
+                                    value,
+                                })
+                                .collect();
+                            builtin::call(*name, args, budget)?
+                        }
+                        ExprKind::Index { selections, .. } => {
+                            let object = next();
+                            let s = selectors(file, selections, |_| Ok(next()))?;
+                            match object.read(at, &s, budget)? {
+                                p @ Evaluated::Point(_) if id == root => return Ok(p),
+                                other => other.value(at)?,
+                            }
+                        }
+                        _ => unreachable!("only composite expressions need an apply step"),
                     }
-                    _ => unreachable!("only composite expressions need an apply step"),
                 };
                 budget = before;
+                if borrowed && let Value::Array(a) = value {
+                    if id == root {
+                        return Ok(Evaluated::Reference(a));
+                    }
+                    values.push((Value::Array(a), true));
+                    continue;
+                }
                 (at, value)
             }
         };
         budget = budget
             .checked_sub(result.bytes())
             .ok_or_else(|| limit(at))?;
-        values.push(result);
+        values.push((result, false));
     }
     Ok(Evaluated::Owned(
-        values.pop().expect("an expression has a value"),
+        values.pop().expect("an expression has a value").0,
     ))
 }
 
@@ -530,6 +566,26 @@ mod tests {
             "E5011"
         );
         check_definition(&store, "b", &alias, 24, at).unwrap();
+        assert_eq!(expression(b"sum(values((a)))", 0).unwrap().to_string(), "6");
+        assert_eq!(
+            expression(b"sum(values(values(a)))", 0)
+                .unwrap()
+                .to_string(),
+            "6"
+        );
+        let file = parse(FileKind::Command, b"values((a))");
+        let StatementKind::Evaluate(id) = file.statements[0].kind else {
+            panic!()
+        };
+        assert!(matches!(
+            operand(&store, &file, id, 0),
+            Ok(Evaluated::Reference(_))
+        ));
+        assert!(matches!(
+            expression(b"sin(values(zeros(3)))", 47),
+            Err(RunError { code: "E5011", .. })
+        ));
+        assert!(expression(b"sin(values(zeros(3)))", 48).is_ok());
         assert_eq!(expression(b"a[1] + (a)[2]", 0).unwrap().to_string(), "5");
         assert_eq!(expression(b"a[1..1]", 8).unwrap().to_string(), "[2]");
         assert!(matches!(

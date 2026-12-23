@@ -10,7 +10,7 @@ mod statement;
 
 use crate::lexer::{Diagnostic, Lexed, Position, Token, TokenKind, lex};
 pub use ast::*;
-pub use format::format;
+pub use format::{format, format_number};
 
 pub(crate) const COMMANDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/commands.rs"));
 

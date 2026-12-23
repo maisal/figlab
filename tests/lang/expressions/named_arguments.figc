@@ -1,0 +1,1 @@
+array h = histogram(zeros(3), 2)

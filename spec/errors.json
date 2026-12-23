@@ -353,6 +353,7 @@
       "code": "E4010",
       "name": "wrong_function_arguments",
       "message": "wrong arguments for '{function}': {reason}",
+      "at": "the function name in the call",
       "doc": "The arguments of each built-in function are listed in spec/commands.json. User functions take their inputs and parameters, in order.",
       "section": "language.md 6"
     },
@@ -418,6 +419,7 @@
       "code": "E5008",
       "name": "number_conversion",
       "message": "cannot convert '{text}' to a number",
+      "at": "the first token of the argument to num",
       "doc": "num() needs text that is a number, such as \"1.5e3\".",
       "section": "language.md 4.2"
     },

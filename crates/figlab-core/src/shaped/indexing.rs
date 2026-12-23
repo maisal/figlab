@@ -6,7 +6,7 @@ use super::{
     Array, ArrayError, Coordinates, LIMIT, Shape, TooLarge, Value, buffer, copy_axis,
     operators::canonical, same_axis_from,
 };
-use axis::{Selection, Weight, coordinate};
+use axis::{Selection, Weight};
 
 /// One evaluated selector in source order. Omitted bounds refer to the first
 /// or last point. Coordinate names x and y refer to dimensions 1 and 2.
@@ -156,7 +156,7 @@ impl Slice {
             .into_iter()
             .zip(axes)
             .filter(|(s, _)| s.keep)
-            .map(|(s, axis)| axis.as_ref().map(|a| (a, coordinate(a, s.first))))
+            .map(|(s, axis)| axis.as_ref().map(|a| (a, a.at(s.first))))
     }
 
     fn sample(self, values: &[f64], offset: usize) -> f64 {

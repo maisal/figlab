@@ -5,6 +5,25 @@
 
 mod scan;
 
+/// Read a single signed number for `num()`, using the literal syntax.
+pub fn parse_number(text: &str) -> Option<f64> {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    match unsigned {
+        "nan" => Some(f64::NAN),
+        "inf" => Some(if text.starts_with('-') {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }),
+        _ if unsigned.as_bytes().first()?.is_ascii_digit()
+            && scan::number(unsigned) == (unsigned.len(), Ok(TokenKind::Number)) =>
+        {
+            text.parse().ok()
+        }
+        _ => None,
+    }
+}
+
 /// One-based source position before joining continuation lines.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Position {

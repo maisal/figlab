@@ -12,8 +12,44 @@
 
 pub use libm::{
     acos, acosh, asin, asinh, atan, atan2, atanh, cbrt, cos, cosh, exp, exp2, expm1, hypot, log,
-    log1p, log2, log10, pow, sin, sinh, tan, tanh,
+    log1p, log2, log10, pow, round, sin, sinh, sqrt, tan, tanh, trunc,
 };
+
+/// The element-wise numeric functions in the command table.
+#[derive(Clone, Copy, Debug)]
+pub enum Function {
+    /// Natural exponential.
+    Exp,
+    /// Natural logarithm.
+    Ln,
+    /// Square root.
+    Sqrt,
+    /// Sine in radians.
+    Sin,
+    /// Nearest integer with halves rounded away from zero.
+    Round,
+    /// Integer part.
+    Trunc,
+    /// Normalized Voigt peak with Gaussian and Lorentzian widths.
+    VoigtPeak(f64, f64),
+}
+
+impl Function {
+    /// Apply the same scalar computation on both targets.
+    pub fn apply(self, x: f64) -> f64 {
+        crate::shaped::canonical(match self {
+            Self::Exp => exp(x),
+            Self::Ln => log(x),
+            Self::Sqrt => sqrt(x),
+            Self::Sin => sin(x),
+            Self::Round => round(x),
+            Self::Trunc => trunc(x),
+            Self::VoigtPeak(wg, wl) => {
+                crate::fit::models::Builtin::Voigt.value(x, &[0.0, 1.0, 0.0, wg, wl])
+            }
+        })
+    }
+}
 
 #[cfg(test)]
 mod tests {
