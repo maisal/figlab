@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 #[derive(Default)]
 #[wasm_bindgen]
 pub struct FunctionFiles {
-    sources: BTreeMap<String, Vec<u8>>,
+    pub(super) sources: BTreeMap<String, Vec<u8>>,
 }
 
 #[wasm_bindgen]

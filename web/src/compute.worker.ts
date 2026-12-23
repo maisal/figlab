@@ -7,7 +7,6 @@ import init, {
   type CsvInput,
   FunctionFiles,
   FunctionSession,
-  type Samples,
 } from "../wasm/compute.js";
 import type { FunctionEntry } from "./language-messages";
 import { ProjectSession, type PlotSamples } from "./project";
@@ -42,6 +41,7 @@ type Table = {
 let table: Table | undefined;
 let project: ProjectSession | undefined;
 let functions: FunctionSession | undefined;
+let procedures: Map<string, Uint8Array> | undefined;
 let active: number | undefined;
 let cancelled = false;
 
@@ -189,7 +189,7 @@ type Settings = {
   comment: string | null;
 };
 
-function describe(samples: Samples, name: string): Table {
+function describe(samples: PlotSamples, name: string): Table {
   const { columns, settings: s } = JSON.parse(samples.summary()) as {
     columns: Column[];
     settings: Settings;
@@ -246,6 +246,7 @@ async function plot(
   source: Table,
   selection: Selection | null,
   preview = false,
+  commit?: () => void,
 ) {
   if (!selection)
     throw new Error(
@@ -318,7 +319,7 @@ async function plot(
       counts: [...counts],
     });
   } else {
-    if (project && source === table) project.order = selection.order;
+    commit?.();
     send({ kind: "opened", id, info: { columns, summary, selection } });
   }
 }
@@ -345,43 +346,106 @@ async function prepareProject(
     table.samples = next;
   }
 }
+async function installProcedures(active: ProjectSession, target: Table) {
+  if (!procedures) return;
+  const backend = await import("../wasm/projects.js");
+  if (!(target.samples instanceof backend.Samples))
+    throw new Error("Project is not ready");
+  const files = new backend.FunctionFiles();
+  for (const [name, bytes] of procedures) files.add(name, bytes);
+  target.samples.use_procedures(files);
+  active.changed(target.samples.source_names());
+  procedures = undefined;
+}
 async function run(request: Request) {
   const { id } = request;
+  if (request.kind === "command" || request.kind === "import") {
+    const module = await startup;
+    if (module instanceof Error) throw module;
+    const backend = await import("../wasm/projects.js");
+    await backend.default();
+    if (!table || !project) {
+      project = new ProjectSession();
+      table = {
+        name: "",
+        summary: "",
+        samples: backend.Samples.blank(),
+        columns: [],
+      };
+    }
+    await prepareProject(project, table, request.graph);
+    if (request.kind === "command") {
+      if (request.action.type === "run")
+        await installProcedures(project, table);
+      const { samples } = table;
+      if (!(samples instanceof backend.Samples))
+        throw new Error("Project is not ready");
+      const { action, graph } = request;
+      if (action.type === "history") {
+        send({
+          kind: "command",
+          id,
+          reply: { history: samples.history(action.text) },
+        });
+      } else if (action.type === "plot") {
+        const pending = graph?.axes.bars
+          ? samples.prepare_graph_bars(
+              JSON.stringify(graph),
+              functions?.procedure_budget(),
+            )
+          : undefined;
+        if (pending) {
+          try {
+            for (const [step, op] of pending.operations().entries())
+              await apply(id, step, op);
+          } catch (error) {
+            pending.free();
+            throw error;
+          }
+        }
+        samples.set_bars(pending);
+        send({ kind: "command", id, reply: {} });
+      } else if (action.type === "overlay") {
+        send({
+          kind: "command",
+          id,
+          reply: { curve: samples.fitOverlay(action.path) },
+        });
+      } else {
+        const reply = JSON.parse(
+          samples.command(action.text, graph && JSON.stringify(graph)),
+        ) as import("./messages").CommandReply & { changed: boolean };
+        if (reply.changed) {
+          project.changed(samples.source_names());
+          reply.paths = samples.root_paths();
+        }
+        send({ kind: "command", id, reply });
+      }
+      return;
+    }
+  }
   if (request.kind === "import") {
     const module = await startup;
     if (module instanceof Error) throw module;
     const sources = new Sources(
       new Map([...(project?.sources.entries() ?? []), ...request.sources]),
     );
-    let paths: string[];
-    if (project && table) {
-      await prepareProject(project, table, request.graph);
-      const backend = await import("../wasm/projects.js");
-      const { memory } = await backend.default();
-      const samples = table.samples;
-      if (!(samples instanceof backend.Samples))
-        throw new Error("Project is not ready");
-      paths = await runImport(
-        samples,
-        memory,
-        sources,
-        request.command,
-        2_000_000_000 - importBudget(),
-        checkCancelled,
-        backend.CsvInput,
-      );
-      project.record(request.command, samples.source_names());
-    } else {
-      functions ??= new FunctionSession();
-      paths = await runImport(
-        functions,
-        module.memory,
-        sources,
-        request.command,
-        0,
-        checkCancelled,
-      );
-    }
+    if (!project || !table) throw new Error("Missing project");
+    const backend = await import("../wasm/projects.js");
+    const { memory } = await backend.default();
+    const samples = table.samples;
+    if (!(samples instanceof backend.Samples))
+      throw new Error("Project is not ready");
+    const paths = await runImport(
+      samples,
+      memory,
+      sources,
+      request.command,
+      2_000_000_000 - importBudget(),
+      checkCancelled,
+      backend.CsvInput,
+    );
+    project.changed(samples.source_names());
     send({ kind: "imported", id, paths });
     return;
   }
@@ -395,15 +459,23 @@ async function run(request: Request) {
       functions?.free();
       table = next.table;
       functions = next.functions;
+      procedures = undefined;
       project = next.project;
       send({ kind: "project", id, project: next.info });
     } else {
       if (!project || !table) throw new Error("No project is open");
-      if (action.action === "save")
+      if (action.action === "save") {
         await prepareProject(project, table, action.graph);
+        await installProcedures(project, table);
+      }
       const info =
         action.action === "save"
-          ? await project.save(action.dir, table.samples, action.graph)
+          ? await project.save(
+              action.dir,
+              table.samples,
+              action.commands ?? "",
+              action.graph,
+            )
           : await project.bind(action.name, action.dir);
       send({ kind: "project", id, project: info });
     }
@@ -423,15 +495,19 @@ async function run(request: Request) {
       remaining -= cost;
     }
     const staged = new FunctionFiles();
+    const snapshot = new Map<string, Uint8Array>();
     try {
       for (const { name, file } of request.files) {
         const bytes = await file.arrayBuffer();
         if (bytes.byteLength !== file.size) {
           throw new Error("E5007: procedure changed during read");
         }
-        staged.add(name, new Uint8Array(bytes));
+        const source = new Uint8Array(bytes);
+        snapshot.set(name, source);
+        staged.add(name, source);
       }
       const entries = JSON.parse(functions.replace(staged)) as FunctionEntry[];
+      procedures = snapshot;
       send({ kind: "functions", id, functions: entries });
     } finally {
       staged.free();
@@ -463,6 +539,41 @@ async function run(request: Request) {
   }
   if (request.kind === "open" || request.kind === "preview") {
     const preview = request.kind === "preview";
+    if (request.kind === "open" && request.correction && table && project) {
+      const { previous, fresh, graph } = request.correction;
+      await prepareProject(project, table, graph);
+      const backend = await import("../wasm/projects.js");
+      const prior = table.samples;
+      if (!(prior instanceof backend.Samples))
+        throw new Error("Missing original table");
+      const samples = await read(
+        request.file,
+        false,
+        request.overrides,
+        undefined,
+        backend,
+      );
+      try {
+        if (!(samples instanceof backend.Samples))
+          throw new Error("Missing corrected table");
+        const next = describe(samples, request.file.name);
+        const original = new Set(table.columns.map((c) => c.name));
+        const replace =
+          original.size === next.columns.length &&
+          next.columns.every((c) => original.has(c.name));
+        samples.relocate(replace ? previous : fresh);
+        await plot(id, next, firstPlot(next, request.histogram), false, () => {
+          samples.accept_correction(prior, replace);
+        });
+        prior.free();
+        table = next;
+        project.changed(samples.source_names());
+      } catch (error) {
+        samples.free();
+        throw error;
+      }
+      return;
+    }
     // Keep the accepted byte slices in immutable Blobs. The optional
     // project module can then take over without reopening the source.
     const parts: Blob[] | undefined =
@@ -479,13 +590,13 @@ async function run(request: Request) {
       table = next;
       functions?.free();
       functions = undefined;
+      procedures = undefined;
       project = ProjectSession.drop(
         parts
           ? new File(parts, request.file.name, {
               lastModified: request.file.lastModified,
             })
           : request.file,
-        next.columns,
         request.overrides,
       );
     } catch (error) {
@@ -495,6 +606,36 @@ async function run(request: Request) {
     return;
   }
   if (!table) throw new Error("No file is open");
+  if (
+    project &&
+    !project.input &&
+    (request.kind === "select" ||
+      request.kind === "cells" ||
+      request.kind === "fit")
+  ) {
+    const backend = await import("../wasm/projects.js");
+    const samples = table.samples;
+    if (!(samples instanceof backend.Samples))
+      throw new Error("Project is not ready");
+    const folder = samples.table_scope();
+    try {
+      await display(table, request);
+    } finally {
+      samples.table_scope(folder);
+    }
+    return;
+  }
+  return display(table, request);
+}
+
+async function display(
+  table: Table,
+  request: Extract<
+    Request,
+    { kind: "select" | "fit" | "hover" | "cells" | "points" }
+  >,
+) {
+  const { id } = request;
   if (request.kind === "select") return plot(id, table, request.selection);
   if (request.kind === "fit") {
     const fit = JSON.parse(

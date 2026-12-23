@@ -223,6 +223,15 @@ impl Session {
         functions: &functions::Functions<'_>,
     ) -> Result<(), RunError> {
         match action {
+            Action::ChangeFolder(path, at) => {
+                self.store.change_folder(&path).map_err(|e| {
+                    RunError::new(
+                        e.code(),
+                        at,
+                        format!("{} '{path}'", error_summary(e.code())),
+                    )
+                })?;
+            }
             Action::Help(None) => host.show_help(Page::Index(&self.help)),
             Action::Help(Some(name)) => {
                 let page = self.help.lookup(name.text).ok_or_else(|| {

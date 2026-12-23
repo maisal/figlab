@@ -24,6 +24,7 @@ export type FitResult = {
   initial: number[];
   parameters: FitRow[];
   derived: FitRow[];
+  chisq?: number | null;
   chisqRed: number | null;
   npts: number;
   iterations: number;

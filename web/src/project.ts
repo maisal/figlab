@@ -1,10 +1,10 @@
-import { Sources, replayLoad } from "./source";
+import { Sources } from "./source";
 import {
   FunctionSession,
   FunctionFiles,
   type Samples,
 } from "../wasm/compute.js";
-import type { Graph } from "./graph";
+import type { Graph, GraphOperation } from "./graph";
 import type { Column, Selection } from "./selection";
 import type { FunctionEntry } from "./language-messages";
 import type { Overrides, ProjectInfo } from "./messages";
@@ -49,113 +49,20 @@ function selectionFor(
   };
 }
 
-// A save records the final Quick Plot selection. The full action recorder
-// (including fit, export and undo) is separate from snapshot persistence.
-function graphCommands(
-  graph: Graph,
-  replace: boolean,
-  order?: Selection["order"],
-) {
-  const { id, axes, size } = graph;
-  const bars = axes.bars;
-  const lines = [
-    "graph " +
-      id +
-      " width=" +
-      size.plotWidth +
-      " height=" +
-      size.plotHeight +
-      (replace ? " replace=true" : ""),
-  ];
-  for (const trace of graph.traces) {
-    const single = bars?.kind === "count" || bars?.kind === "histogram";
-    lines.push(
-      "plot " +
-        id +
-        " " +
-        (single ? trace.x : trace.y + " vs " + trace.x) +
-        " as=" +
-        JSON.stringify(trace.id) +
-        (bars ? " style=bars" : "") +
-        " color=" +
-        trace.style.color +
-        (bars ? " barmode=" + bars.kind : "") +
-        (bars?.kind === "histogram" ? " bins=" + String(bars.bins) : ""),
-    );
-  }
-  if (bars && "labels" in bars) {
-    const labels = bars.labels.map((s) => {
-      const quoted = s.replaceAll('"', '""');
-      if (!/[\r\n]/.test(s)) return '"' + quoted + '"';
-      const cell = quoted
-        .replaceAll("\\", "\\\\")
-        .replaceAll("\r", "\\r")
-        .replaceAll("\n", "\\n")
-        .replaceAll("\t", "\\t");
-      return 'textcells(["' + cell + '"])[0]';
-    });
-    const value =
-      typeof order === "string" ? order : "[" + labels.join(", ") + "]";
-    lines.push("axis " + id + " bottom order=" + value);
-  }
-  if (axes.left.label === "value")
-    lines.push("axis " + id + ' left label="value"');
-  if (
-    axes.xTimeOrigin !== undefined ||
-    axes.bottom.label.endsWith("(elapsed s)")
-  )
-    lines.push(
-      "axis " +
-        id +
-        " bottom time=" +
-        (axes.xTimeOrigin === undefined ? "elapsed" : "calendar"),
-    );
-  const limits = (range: "auto" | [number, number]) =>
-    range === "auto" ? range : range.join("..");
-  const hidden = graph.traces
-    .filter((t) => t.visible === false)
-    .map((t) => t.id);
-  if (
-    axes.left.range !== "auto" ||
-    axes.bottom.scale !== "linear" ||
-    axes.left.scale !== "linear" ||
-    hidden.length
-  )
-    lines.push(
-      "axis " +
-        id +
-        " both xscale=" +
-        axes.bottom.scale +
-        " yscale=" +
-        axes.left.scale +
-        " xlimits=" +
-        limits(axes.bottom.range) +
-        " ylimits=" +
-        limits(axes.left.range) +
-        " hidden=" +
-        JSON.stringify(hidden),
-    );
-  return lines.join("\n") + "\n";
-}
-
 export class ProjectSession {
   private disk?: Snapshot;
   private original?: string;
-  private additions = "";
-  order?: Selection["order"];
+  private fresh = false;
+  private changedData = false;
 
-  record(command: string, sources: string[]) {
-    this.additions += command.trimEnd() + "\n";
+  changed(sources: string[]) {
+    this.changedData = true;
     this.info = { ...this.info, sources };
   }
+
   private files: Record<string, number> = {};
   readonly sources = new Sources();
   input?: { file: File; overrides?: Overrides };
-  private dropped?: {
-    fileName: string;
-    columns: Column[];
-    overrides?: Overrides;
-  };
   private info: ProjectInfo = {
     revision: 0,
     recovery: false,
@@ -164,18 +71,19 @@ export class ProjectSession {
     functions: [],
   };
 
-  static drop(file: File, columns: Column[], overrides?: Overrides) {
+  static drop(file: File, overrides?: Overrides) {
     const project = new ProjectSession();
     project.sources.drop(file);
     project.input = { file, overrides };
-    project.dropped = { fileName: file.name, columns, overrides };
+    project.fresh = true;
     project.files = { [file.name]: file.lastModified };
     return project;
   }
 
   prepare(samples: PlotSamples, graph: Graph | undefined, budget: number) {
-    if (graph?.axes.bars && this.dropped) {
-      const selection = selectionFor(graph, "root", this.dropped.columns);
+    if (graph?.axes.bars && this.input) {
+      const { columns } = JSON.parse(samples.summary()) as Summary;
+      const selection = selectionFor(graph, "root", columns);
       samples.set_bars(samples.prepare_bars(JSON.stringify(selection), budget));
     }
     this.input = undefined;
@@ -204,9 +112,14 @@ export class ProjectSession {
       } finally {
         staged.free();
       }
-      const { columns, graph, graphs, folder, sources, files } = JSON.parse(
-        samples.summary(),
-      ) as Summary;
+      const {
+        columns,
+        graph: savedGraph,
+        graphs,
+        folder,
+        sources,
+        files,
+      } = JSON.parse(samples.summary()) as Summary;
       const table = {
         samples,
         columns,
@@ -219,20 +132,27 @@ export class ProjectSession {
         sources,
         graphs,
         functions: entries,
+        paths: samples.root_paths(),
       };
-      if (graph?.traces.length) {
-        const selection = selectionFor(graph, folder, columns);
-        if (selection.bars)
-          samples.set_bars(
-            samples.prepare_bars(
-              JSON.stringify({ ...selection, restore: true }),
-              // The incoming procedures and the old project are both live.
-              Math.max(
-                0,
-                budget - (2_000_000_000 - functions.procedure_budget()),
-              ),
+      if (savedGraph?.traces.length) {
+        let graph = savedGraph;
+        // Rust builds the restored model from the current columns. Keep
+        // the original on disk until the user chooses to save.
+        if (graph.axes.bars) {
+          const pending = samples.prepare_graph_bars(
+            JSON.stringify(graph),
+            Math.max(
+              0,
+              budget - (2_000_000_000 - functions.procedure_budget()),
             ),
           );
+          for (const json of pending.operations()) {
+            const op = JSON.parse(json) as GraphOperation;
+            if (op.kind === "createGraph") graph = op.graph;
+          }
+          samples.set_bars(pending);
+        }
+        const selection = selectionFor(graph, folder, columns);
         // A project graph may span several folders, X axes or tables.
         // Only offer table-based edits for one unambiguous local selection.
         const names = new Set(columns.map((c) => c.name));
@@ -251,7 +171,7 @@ export class ProjectSession {
       }
       project.disk = disk;
       project.info = info;
-      project.original = JSON.stringify(graph ?? undefined);
+      project.original = JSON.stringify(savedGraph ?? undefined);
       project.files = files;
       return { project, table, functions, info };
     } catch (error) {
@@ -279,31 +199,16 @@ export class ProjectSession {
   async save(
     dir: FileSystemDirectoryHandle,
     samples: PlotSamples,
+    commands: string,
     graph?: Graph,
   ) {
     const previous =
       this.disk && (await dir.isSameEntry(this.disk.dir))
         ? this.disk
         : undefined;
-    const stage = new Stage(this.additions ? undefined : previous);
+    const stage = new Stage(this.changedData ? undefined : previous);
     const revision = BigInt(previous?.revision ?? 0) + 1n;
     const changed = graph && JSON.stringify(graph) !== this.original;
-    const { dropped } = this;
-    let commands = "";
-    if (dropped) {
-      commands =
-        "source raw\n" +
-        replayLoad(
-          dropped.fileName,
-          "raw",
-          "root",
-          dropped.columns,
-          dropped.overrides,
-        ) +
-        "\n";
-    }
-    commands += this.additions;
-    if (changed) commands += graphCommands(graph, !!this.original, this.order);
     const backend = await import("../wasm/projects.js");
     if (!(samples instanceof backend.Samples))
       throw new Error("Project is not ready");
@@ -313,7 +218,7 @@ export class ProjectSession {
       BigInt(Date.now()),
       changed ? JSON.stringify(graph) : undefined,
       commands || undefined,
-      !!dropped,
+      this.fresh,
     );
     let disk: Snapshot;
     try {
@@ -325,8 +230,8 @@ export class ProjectSession {
       throw error;
     }
     samples.accept_save(pending);
-    this.dropped = undefined;
-    this.additions = "";
+    this.fresh = false;
+    this.changedData = false;
     this.original = JSON.stringify(graph);
     this.disk = disk;
     this.info = {

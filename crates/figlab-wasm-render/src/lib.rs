@@ -95,7 +95,11 @@ impl Renderer {
         let (mut figure, effective) =
             layout_scaled(&graph, &lines, &self.shaper, bounds, [log_x, log_y])?;
         if let Some(curve) = fit {
-            draw_fit(&mut figure, &curve, effective, [log_x, log_y])?;
+            // Saved fits are packed in visible trace order. Keep the curves
+            // separate so the last point never joins the next trace.
+            for series in curve.chunks(2 * 1025) {
+                draw_fit(&mut figure, series, effective, [log_x, log_y])?;
+            }
         }
         self.draw = figure.encode()?;
         self.bounds = Some(effective);
@@ -130,7 +134,9 @@ impl Renderer {
         let lines = unpack(&points, counts)?;
         let (mut figure, bounds) = layout_defined(&graph, &lines, &self.shaper)?;
         if let Some(curve) = fit {
-            draw_fit(&mut figure, &curve, bounds, graph.axes.logs())?;
+            for series in curve.chunks(2 * 1025) {
+                draw_fit(&mut figure, series, bounds, graph.axes.logs())?;
+            }
         }
         Ok(svg(&figure)?)
     }

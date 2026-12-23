@@ -144,8 +144,8 @@ export class Stage {
   constructor(private readonly previous?: Snapshot) {}
 
   begin(path: string) {
-    // The current UI never edits existing arrays or procedure files.
-    // A new drop starts a separate project. Save As always stages all files.
+    // Only a save without data changes supplies a previous snapshot.
+    // Save As, imports and fits always stage the complete set.
     if (
       this.previous?.files.has(path) &&
       (path.startsWith("data/") || path.startsWith("procedures/"))
@@ -176,7 +176,12 @@ export class Stage {
     // A text array and a numeric array use different payloads. Only
     // retire a tracked file if its replacement is part of this save.
     const retired = [...files.keys()].filter((path) => {
-      if (!path.startsWith("data/") || this.parts.has(path)) return false;
+      if (this.parts.has(path)) return false;
+      // A full save may replace a fit folder or remove a procedure.
+      // The snapshot contains only files tracked by the old manifest.
+      if (this.parts.has("data/_folder.json"))
+        return path.startsWith("data/") || path.startsWith("procedures/");
+      if (!path.startsWith("data/")) return false;
       if (path.endsWith(".npy"))
         return this.parts.has(path.slice(0, -4) + ".meta.json");
       if (path.endsWith(".meta.json"))

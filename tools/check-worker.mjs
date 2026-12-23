@@ -144,6 +144,7 @@ if (!isMainThread) {
     let invalidResolution = false;
     let workerFailure = false;
     let abortApply;
+    let holdFit;
     const abortImport = new AbortController();
 
     globalThis.Worker = class {
@@ -178,6 +179,13 @@ if (!isMainThread) {
           } else if (data.kind === "points") {
             sizes.push(data.points.byteLength / 16);
             lastY = new Float64Array(data.points).at(-1);
+          } else if (data.kind === "fit" && holdFit) {
+            const release = holdFit;
+            holdFit = undefined;
+            // A reply from the previous request cannot settle this one.
+            this.onmessage({ data: { ...data, id: -1, kind: "failed", error: "stale" } });
+            release(() => this.onmessage({data}));
+            return;
           } else events.push(data.kind);
           this.onmessage({ data });
         });
@@ -244,6 +252,8 @@ if (!isMainThread) {
     const replay = direct + " names=[x, rate, col3, col4, col5]";
     const paths = ["root", "root.scan", ...["col3", "col4", "col5", "rate", "x"].map((n) => "root.scan." + n)];
     assert.deepEqual(await bridge.runImport(replay, raw), paths);
+    assert.match(await bridge.history(), /into=root.scan/);
+    assert.equal((await bridge.runCommand("root.scan.x[0]")).log.length,1);
     await assert.rejects(bridge.runImport(replay, raw), /E3008/);
     await assert.rejects(bridge.runImport(replay + " replace=true", new Map()), /1:6: E5007/);
     assert.deepEqual(await bridge.runImport(replay + " replace=true", raw), paths);
@@ -668,8 +678,94 @@ if (!isMainThread) {
     const saved = await bridge.svg();
     await assert.rejects(bridge.open(custom, undefined, { ...overrides, skip: 100 }), /E5007/);
     assert.equal(await bridge.svg(), saved);
+    const timed = new File(["x,y\n0,2\n1,5\n2,8\n3,11\n"], "timed.csv");
+    await bridge.open(timed);
+    const originalHistory = await bridge.history();
+    const optionsFit = {x:"x", y:"y", model:"line", range:[0,3]};
+    const stoppedFit = new AbortController();
+    const late = new Promise(resolve=>{holdFit=resolve;});
+    const obsolete = bridge.fit(optionsFit, stoppedFit.signal);
+    const respond = await late;
+    stoppedFit.abort();
+    respond();
+    await assert.rejects(obsolete, /abort/i);
+    assert.equal(await bridge.history(),originalHistory);
+    // Queue commands in both orders around a delayed accepted reply.
+    const reply = new Promise(resolve=>{holdFit=resolve;});
+    const firstRead = bridge.runCommand("x[0]");
+    const latest = bridge.fit(optionsFit, new AbortController().signal);
+    const lastRead = bridge.runCommand("y[0]");
+    const sendFit = await reply;
+    await firstRead;
+    sendFit();
+    await Promise.all([latest,lastRead]);
+    const recorded = await bridge.history();
+    assert.match(recorded,/chisq=.*a=.* ± /);
+    assert.match(recorded,/x\[0\]\nfit root\.y vs root\.x/);
+    assert.match(recorded,/overlay="root\.fit1"\ny\[0\]/);
+    await bridge.open(timed);
+    const freshSignal = new AbortController().signal;
+    const noFit=await bridge.svg();
+    await bridge.fit(optionsFit,freshSignal);
+    await assert.rejects(bridge.runCommand("missing"),/E3001/);
+    await bridge.fit({...optionsFit,range:[0,2]},freshSignal);
+    await bridge.fit({...optionsFit,range:[1,3]},freshSignal);
+    await bridge.runCommand("x[0]");
+    const previewResult=await bridge.fit({...optionsFit,preview:true},freshSignal);
+    assert.equal(await bridge.svg({...previewResult,series:"y"}),noFit);
+    const afterPreview=await bridge.history();
+    assert.equal(afterPreview.match(/^fit /gm).length,1);
+    assert.doesNotMatch(afterPreview,/into=root\.fit1 replace=true/);
+    assert.match(afterPreview,/overlay=""\nexport .*\nstyle .*overlay="root.fit1"/);
+    await bridge.replaceFunctions([new File(["fn twice(x) = 2*x\n"],"double.figf")]);
+    assert.equal((await bridge.runCommand("twice(3)")).log.join("").trim(),"6");
+    assert.match((await bridge.runCommand("help twice")).log.join(""),/twice/);
+    await bridge.open(new File(["x,y,z\n0,2,4\n1,5,3\n2,8,2\n3,11,1\n"],"twice.csv"));
+    for (const name of ["y","z"]){
+      await bridge.runCommand("fit "+name+" vs x model=line range=0..3 into=root.f"+name);
+      await bridge.runCommand('style fig1 '+name+' overlay="root.f'+name+'"');
+    }
+    assert.equal((await bridge.svg()).match(/class="trace"/g).length,4);
+    assert.equal((await bridge.history()).match(/^\/\/ .*chisq=/gm).length,2);
+    await bridge.open(timed);
+    await bridge.select({x:"x",y:[],bars:"histogram",bins:3});
+    const firstBars=await bridge.svg();
+    await bridge.runCommand("array x = [0,1,1,20]");
+    assert.notEqual(await bridge.svg(),firstBars);
+    await bridge.open(new File(["time,rate\n2025-01-01 00:00:01,1\n2025-01-01 00:00:02,2\n"],"clock.csv"));
+    await bridge.runCommand("array time = [0,1]");
+    const beforeRejected=await bridge.history();
+    await assert.rejects(bridge.svg(),/E4005/);
+    assert.equal(await bridge.history(),beforeRejected);
+    const selectedTable = new File(["x,y\n0,2\n1,5\n2,8\n3,11\n"],"visible.csv");
+    await bridge.open(selectedTable);
+    const otherData = new Map([["raw",new File(["x,y\n0,10\n1,20\n2,30\n3,40\n"],"other.csv")]]);
+    await bridge.runCommand('load "other.csv" from=raw into=root.scan1',otherData);
+    await bridge.runCommand("cd root.scan1");
+    await bridge.runCommand('load "other.csv" from=raw replace=true',otherData);
+    await assert.rejects(bridge.runCommand('load "other.csv" from=raw into=root replace=true',otherData),/E3008/);
+    const fitted = await bridge.fit(optionsFit,freshSignal);
+    assert.ok(Math.abs(fitted.parameters[1].value-3)<1e-9);
+    assert.deepEqual(await bridge.cells({row:0,rows:1,column:0,columns:2}),[[0],[2]]);
+    assert.equal((await bridge.select({x:"x",y:["y"]})).graph.traces[0].y,"root.y");
+    await bridge.open(selectedTable,undefined,{missing:["nan"]});
+    assert.equal((await bridge.runCommand("y[0]")).log.join("").trim(),"10");
     bridge.dispose();
     await assert.rejects(bridge.svg(), /closed/);
+
+    const clockSession=await createPlotBridge();
+    t.after(()=>clockSession.dispose());
+    const clockInput=(date)=>new Map([["raw",new File([
+      "time,rate\n"+date+" 00:00:01,1\n"+date+" 00:00:02,2\n"
+    ],"clock.csv")]]);
+    await clockSession.runImport("source raw",clockInput("2025-01-01"));
+    await clockSession.runImport('load "clock.csv" from=raw',clockInput("2025-01-01"));
+    for(const line of ["graph fig1 width=60mm height=45mm","plot fig1 rate vs time","axis fig1 bottom time=calendar"])
+      await clockSession.runCommand(line);
+    await clockSession.runImport('load "clock.csv" from=raw replace=true',clockInput("2025-01-02"));
+    const oldCalendar=await clockSession.history();
+    await assert.rejects(clockSession.svg(),/E4005/);
+    assert.equal(await clockSession.history(),oldCalendar);
     // The old table survives during staging only. A fit must use the
     // current table and the current procedure and command allocations.
     const limited = await createPlotBridge();
@@ -694,8 +790,14 @@ if (!isMainThread) {
     await limited.replaceFunctions([]);
     await limited.replaceFunctions([procedure(3_905_658)]);
     assert.equal((await fitLine()).npts, 4);
+    // A command also installs the source bytes in the project for saving.
+    // Leave the same 299,008-byte window after both allocations.
+    await limited.replaceFunctions([]);
+    const active = Math.floor((2_000_000_000 - 4096 - 299008) / (512 + 1));
+    await limited.replaceFunctions([procedure(active)]);
     const extra = new Map([["raw", new File(["a,b\n", "1,2\n".repeat(2500)], "extra.csv")]]);
     await limited.runImport("source raw", extra);
+    assert.equal((await fitLine()).npts, 4);
     await limited.runImport('load "extra.csv" from=raw', extra);
     await assert.rejects(fitLine(), /E5014.*memory budget/);
     limited.dispose();

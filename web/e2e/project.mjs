@@ -2,7 +2,15 @@
 // handles. Substitute only the OS picker. Each test gets a private origin.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  utimesSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -215,6 +223,313 @@ try {
     const manifest = JSON.parse(
       readFileSync("web/dist/.vite/manifest.json", "utf8"),
     );
+    const csv = "x,y\n0,2\n1,5\n2,8\n3,11\n4,20\n";
+    const replay = await page.evaluate(
+      async ([path, csv]) => {
+        const { createPlotBridge } = await import(
+          new URL(path, document.baseURI)
+        );
+        const bridge = await createPlotBridge();
+        const clean = await createPlotBridge();
+        const file = new File([csv], "pulse.csv", { lastModified: 1000 });
+        const dir = await window.dir("recorded");
+        const attempt = async (task) => {
+          try {
+            await task();
+          } catch {
+            return;
+          }
+          throw new Error("Expected rejection");
+        };
+        try {
+          await bridge.open(file);
+          await bridge.runCommand("x[0]");
+          const options = { x: "x", y: "y", model: "line", range: [0, 4] };
+          const signal = new AbortController().signal;
+          await bridge.fit(options, signal);
+          await bridge.fit(
+            { ...options, range: [0, 3], initial: [1, 2] },
+            signal,
+          );
+          await bridge.fit({ ...options, preview: true }, signal);
+          const pending = await bridge.history();
+          await attempt(() => bridge.fit(options, AbortSignal.abort()));
+          await attempt(() =>
+            bridge.fit({ ...options, range: [1, 1] }, signal),
+          );
+          await attempt(() => bridge.select({ x: "x", y: ["missing"] }));
+          await attempt(() => bridge.runCommand("missing"));
+          await attempt(() =>
+            bridge.svg(undefined, () => {
+              throw new Error("cancelled");
+            }),
+          );
+          await bridge.draw(480, () => {}, {
+            bounds: [0, 3, 1, 12],
+            hidden: [],
+            logX: false,
+            logY: false,
+          });
+          if ((await bridge.history()) !== pending)
+            throw new Error("Failed or temporary change was recorded");
+          await bridge.applyView({
+            bounds: [0, 4, 0, 21],
+            hidden: [],
+            logX: false,
+            logY: false,
+          });
+          const first = await bridge.svg();
+          await bridge.fit(options, signal);
+          const last = await bridge.svg();
+          const history = await bridge.history();
+          await attempt(async () =>
+            bridge.project({
+              action: "save",
+              dir: await window.dir("fixture"),
+            }),
+          );
+          await bridge.project({ action: "save", dir });
+          const restored = await bridge.project({ action: "open", dir });
+          if ((await bridge.svg()) !== last)
+            throw new Error("Reopened fit changed");
+          const outputs = [];
+          const raw = new Map([["raw", file]]);
+          for (const line of history.trim().split("\n")) {
+            if (!line.trim() || line.trim().startsWith("//")) continue;
+            const reply = await clean.runCommand(line, raw);
+            if (reply.svg) outputs.push(reply.svg);
+          }
+          const copied = await window.dir("replayed");
+          await clean.project({ action: "save", dir: copied });
+          const again = await clean.project({ action: "open", dir: copied });
+          await bridge.clearFit();
+          if ((await bridge.svg()) === last)
+            throw new Error("Fit was not cleared");
+          return {
+            history,
+            first,
+            last,
+            outputs,
+            graph: restored.plot.graph,
+            replayed: again.plot.graph,
+          };
+        } finally {
+          bridge.dispose();
+          clean.dispose();
+        }
+      },
+      [manifest["src/bridge.ts"].file, csv],
+    );
+    assert.equal(await text("recorded", "history.figc"), replay.history);
+    assert.match(replay.history, /x\[0\]\nfit .*range=0\.\.3/);
+    assert.equal(replay.history.match(/^fit /gm)?.length, 2);
+    assert.match(replay.history, /\/\/ root\.fit1 line npts=4/);
+    assert.match(replay.history, /into=root\.fit1 replace=true/);
+    assert.notEqual(replay.first, replay.last);
+    assert.deepEqual(replay.outputs, [replay.first, replay.last]);
+    assert.deepEqual(replay.graph, replay.replayed);
+    for (const path of [
+      "data/x.npy",
+      "data/y.npy",
+      "data/x.json",
+      "data/y.json",
+      "data/fit1/_folder.json",
+      "data/fit1/err/_folder.json",
+      "data/fit1/covar.npy",
+      "data/fit1/curve.npy",
+      "data/fit1/resid.npy",
+    ]) {
+      assert.deepEqual(
+        await read("recorded", path),
+        await read("replayed", path),
+        path,
+      );
+    }
+    const scratch = mkdtempSync(join(tmpdir(), "figlab-history-"));
+    try {
+      mkdirSync(join(scratch, "raw"));
+      const file = join(scratch, "raw/pulse.csv");
+      writeFileSync(file, csv);
+      utimesSync(file, 1, 1);
+      const script = join(scratch, "history.figc");
+      writeFileSync(script, replay.history);
+      execFileSync(
+        join(process.env.CARGO_TARGET_DIR || "target", "release/figlab"),
+        ["run", script, "--project", scratch],
+      );
+      assert.equal(
+        readFileSync(join(scratch, "fig1.svg"), "utf8"),
+        replay.last,
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    const bars = await page.evaluate(async (path) => {
+      const { createPlotBridge } = await import(
+        new URL(path, document.baseURI)
+      );
+      const bridge = await createPlotBridge();
+      const clean = await createPlotBridge();
+      const data = "sample,x,y\na,0,2\nb,1,5\na,2,8\nc,3,11\nb,4,20\n";
+      const file = new File([data], "grouped.csv", { lastModified: 1000 });
+      const raw = new Map([["raw", file]]);
+      try {
+        await bridge.open(file);
+        const expected = [];
+        for (const selection of [
+          { x: "sample", y: ["x", "y"], bars: "group", order: "name" },
+          { x: "sample", y: ["x", "y"], bars: "stack", order: ["c", "b", "a"] },
+          { x: "sample", y: [], bars: "count", order: "value" },
+          { x: "x", y: [], bars: "histogram", bins: 3 },
+        ]) {
+          const { graph } = await bridge.select(selection);
+          const svg = await bridge.svg();
+          expected.push({ graph, svg });
+        }
+        const actual = [];
+        for (const line of (await bridge.history()).trim().split("\n")) {
+          const { graph, svg } = await clean.runCommand(line, raw);
+          if (svg) actual.push({ graph, svg });
+        }
+        return { expected, actual };
+      } finally {
+        bridge.dispose();
+        clean.dispose();
+      }
+    }, manifest["src/bridge.ts"].file);
+    assert.equal(bars.actual.length, 4);
+    for (const [i, entry] of bars.expected.entries()) {
+      assert.deepEqual(bars.actual[i].graph, entry.graph);
+      assert.equal(bars.actual[i].svg, entry.svg);
+    }
+
+    const dates = await page.evaluate(async (path) => {
+      const { createPlotBridge } = await import(
+        new URL(path, document.baseURI)
+      );
+      const bridge = await createPlotBridge();
+      const clean = await createPlotBridge();
+      const file = new File(
+        [
+          "time,reading,reading\n2025-01-01 23:59:59,1,2\n2025-01-02 00:00:00,3,4\n2025-01-02 00:00:01,5,6\n",
+        ],
+        "dates.csv",
+      );
+      try {
+        const start = await bridge.open(file);
+        const before = await bridge.svg();
+        const view = {
+          logX: false,
+          logY: false,
+          bounds: null,
+          hidden: [start.graph.traces[1].id],
+        };
+        await bridge.draw(400, () => {}, view);
+        const defined = await bridge.svg();
+        const applied = await bridge.applyView(view);
+        const shown = await bridge.svg();
+        const history = await bridge.history();
+        const actual = [];
+        let graph;
+        for (const line of history.trim().split("\n")) {
+          const reply = await clean.runCommand(line, new Map([["raw", file]]));
+          if (reply.svg) {
+            graph = reply.graph;
+            actual.push(reply.svg);
+          }
+        }
+        return { before, defined, shown, history, actual, applied, graph };
+      } finally {
+        bridge.dispose();
+        clean.dispose();
+      }
+    }, manifest["src/bridge.ts"].file);
+    assert.equal(dates.before, dates.defined);
+    assert.notEqual(dates.shown, dates.defined);
+    assert.equal(dates.history.match(/^axis .* both /gm).length, 1);
+    assert.deepEqual(dates.actual, [dates.before, dates.defined, dates.shown]);
+    assert.deepEqual(dates.applied, dates.graph);
+
+    const removed = await page.evaluate(async (path) => {
+      const { createPlotBridge } = await import(
+        new URL(path, document.baseURI)
+      );
+      const bridge = await createPlotBridge();
+      const dir = await window.dir("functions");
+      try {
+        await bridge.open(new File(["x,y\n1,2\n2,4\n"], "step.csv"));
+        await bridge.replaceFunctions([
+          new File(["fn twice(x) = 2*x\n"], "twice.figf"),
+        ]);
+        await bridge.project({ action: "save", dir });
+        const before = await bridge.project({ action: "open", dir });
+        await bridge.replaceFunctions([]);
+        await bridge.project({ action: "save", dir });
+        const after = await bridge.project({ action: "open", dir });
+        return [
+          before.revision,
+          before.functions.length,
+          after.revision,
+          after.functions.length,
+        ];
+      } finally {
+        bridge.dispose();
+      }
+    }, manifest["src/bridge.ts"].file);
+    assert.deepEqual(removed, [1, 1, 2, 0]);
+    await assert.rejects(
+      read("functions", "procedures/twice.figf"),
+      /NotFoundError/,
+    );
+
+    const correction = await page.evaluate(async (path) => {
+      const { createPlotBridge } = await import(
+        new URL(path, document.baseURI)
+      );
+      const bridge = await createPlotBridge();
+      const file = new File(["x,y\n0,1\n1,3\n2,5\n"], "reading.csv");
+      const dir = await window.dir("corrected");
+      try {
+        await bridge.open(file);
+        await bridge.project({ action: "save", dir });
+        await bridge.open(file, undefined, { missing: [], comment: "" });
+        const before = await bridge.history();
+        try {
+          await bridge.open(file, undefined, { names: ["A", "a"] });
+        } catch {}
+        if ((await bridge.history()) !== before)
+          throw new Error("Invalid correction changed history");
+        const plot = await bridge.open(file, undefined, {
+          names: ["time1", "rate"],
+        });
+        await bridge.project({ action: "save", dir });
+        await bridge.project({ action: "open", dir });
+        return {
+          history: await bridge.history(),
+          x: plot.graph.traces[0].x,
+          svg: await bridge.svg(),
+        };
+      } finally {
+        bridge.dispose();
+      }
+    }, manifest["src/bridge.ts"].file);
+    assert.equal(correction.x, "root.scan1.time1");
+    assert.match(correction.history, /^cd root\.scan1$/m);
+    assert.match(
+      correction.history,
+      /comment="" missing=\[\].*into=root replace=true/,
+    );
+    assert.equal(correction.history.match(/^source raw/gm)?.length, 1);
+    assert.match(
+      correction.history,
+      /names=\[time1, rate\] into=root\.scan1\n/,
+    );
+    assert.deepEqual(
+      await read("corrected", "data/x.npy"),
+      await read("corrected", "data/scan1/time1.npy"),
+    );
+    assert.match(correction.svg, /rate/);
+
     const result = await page.evaluate(async (path) => {
       const { createPlotBridge } = await import(
         new URL(path, document.baseURI)
