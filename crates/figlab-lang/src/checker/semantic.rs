@@ -174,16 +174,51 @@ impl Project {
 /// With no project, unresolved external names are deferred. The script's
 /// own declarations and every statically known type are still checked.
 pub fn check(file: &Parsed<'_>, project: Option<&Project>) -> Vec<CommandError> {
+    check_at(file, project, None, None).0
+}
+
+/// Names visible before the statement being edited, including local declarations.
+#[derive(Debug, Default)]
+pub struct Registries {
+    /// Registered source names.
+    pub sources: BTreeSet<String>,
+    /// Trace names by graph.
+    pub graphs: BTreeMap<String, BTreeSet<String>>,
+}
+
+pub(crate) fn check_at(
+    file: &Parsed<'_>,
+    project: Option<&Project>,
+    statement: Option<usize>,
+    unfinished: Option<&Statement<'_>>,
+) -> (Vec<CommandError>, Option<Registries>) {
     let mut checker = Checker::new(project);
+    // The worker already owns the original index. Avoid copying its names
+    // back when no statement precedes the cursor.
+    checker.cursor = statement.filter(|line| {
+        file.statements
+            .first()
+            .or(unfinished)
+            .is_some_and(|first| first.start.line < *line)
+    });
     checker.block(file, &file.statements);
-    let mut errors = checker.errors;
+    // Only the strict tree contributes semantic diagnostics. The unfinished
+    // loop can supply names to completion and hover in the same scope.
+    let mut errors = std::mem::take(&mut checker.errors);
+    if let Some(header) = unfinished
+        && checker.cursor.is_some()
+    {
+        checker.block(file, std::slice::from_ref(header));
+    }
+    // A partial statement can be absent from the recovered tree.
+    checker.capture(usize::MAX);
     errors.extend(
         file.errors
             .iter()
             .map(|e| CommandError::new(e.code, e.at, error_summary(e.code))),
     );
     errors.sort_by_key(|e| e.at);
-    errors
+    (errors, checker.registries)
 }
 
 // A function argument can be a number or an array. Its rank and element
@@ -259,6 +294,9 @@ struct Checker {
     project: Project,
     complete: bool,
     known_graphs: bool,
+    known_sources: bool,
+    cursor: Option<usize>,
+    registries: Option<Registries>,
     dynamic_traces: BTreeSet<String>,
     // Some script effects (for example a load without names) add unknown children.
     open: BTreeSet<String>,
@@ -279,11 +317,26 @@ impl Checker {
             project: project.cloned().unwrap_or_default(),
             complete: project.is_some(),
             known_graphs: project.is_some_and(|p| p.graphs.is_some()),
+            known_sources: project.is_some_and(|p| p.sources.is_some()),
+            cursor: None,
+            registries: None,
             dynamic_traces: BTreeSet::new(),
             open: BTreeSet::new(),
             locals: BTreeMap::new(),
             pure: false,
             errors: Vec::new(),
+        }
+    }
+
+    // Capture once, before this statement can change any names. A recovered
+    // statement after the cursor can also be the first one we reach.
+    fn capture(&mut self, line: usize) {
+        if self.cursor.is_some_and(|cursor| cursor <= line) {
+            self.cursor = None;
+            self.registries = Some(Registries {
+                sources: self.project.sources.clone().unwrap_or_default(),
+                graphs: self.project.graphs.clone().unwrap_or_default(),
+            });
         }
     }
 

@@ -23,8 +23,8 @@ globalThis.onmessage = async ({ data }: MessageEvent<LanguageRequest>) => {
   if (data.kind === "index") {
     if (data.revision > revision) {
       revision = data.revision;
-      index = data.index;
-      metadata = JSON.stringify(index);
+      index = data.index ?? { folder: "root", entries: [] };
+      metadata = JSON.stringify(data.index);
       active = undefined;
     }
     return;
@@ -40,14 +40,21 @@ globalThis.onmessage = async ({ data }: MessageEvent<LanguageRequest>) => {
   if (active !== id) return;
   try {
     if (module instanceof Error) throw module;
-    const analysis = JSON.parse(
-      analyze(document.source, document.kind === "figf", metadata),
-    ) as Analysis;
+    // The checker resolves earlier statements against a local copy. Keep
+    // these names in this worker and use them for this inspection only.
+    const { registries, ...analysis } = JSON.parse(
+      analyze(
+        document.source,
+        document.kind === "figf",
+        metadata,
+        document.cursor?.line,
+      ),
+    ) as Analysis & { registries?: Pick<NameIndex, "graphs" | "sources"> };
     send({
       kind: "result",
       id,
       revision,
-      inspection: inspect(analysis, document, index),
+      inspection: inspect(analysis, document, { ...index, ...registries }),
     });
   } catch (error) {
     send({

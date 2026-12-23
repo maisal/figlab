@@ -159,6 +159,9 @@ Quick Plot can run without the bridge. The editor and the automatic feed of inde
   Use absolute paths such as `root.scan.signal` and the current folder path.
   Include one size and one flag for set coordinates per dimension.
   [Saved functions](functions.md) have global names, ordered lists of inputs and parameters, and plain text help.
+  List source names in `sources`. Map each graph name to its trace names in `graphs`.
+  Omit a registry when it is unknown. Send `[]` or `{}` when it is known to be empty.
+  Use `replaceIndex(revision, undefined)` to check files without a project again.
   The bridge copies only the [metadata fields](../web/src/language-messages.ts) before posting the snapshot.
 - Use `inspect({kind, source, cursor}, signal)` for the active document.
   Set `kind` to `figc` or `figf`. Omit the cursor for highlighting and diagnostics alone.
@@ -173,12 +176,30 @@ It passes the same logical lines to the parser.
 It checks [commands](checker.md) or [function definitions](checker.md#pure-functions) according to the file kind.
 The worker uses the [web catalog](../web/src/catalog.ts) and the index for completion and hover.
 It resolves nested folder loops from the outer loop inward.
+It looks up `from` in the source registry. A trace name belongs to the graph named by the first argument.
+An array can have the same name as a graph or a trace.
+The checker captures source, graph and trace names before the active statement.
+Completion and hover see changes from earlier commands that passed their checks.
+For example, `unplot g signal` removes `signal` from later suggestions in this file.
+An incomplete last command in a loop still sees the names in that body.
+Before the user types `end`, completion and hover can use earlier declarations in the open loop.
+Diagnostics still report E1010 and follow the same rules as the native checker.
+For an empty or invalid loop, the checker discards those changes at `end`.
+The worker keeps the project's original index for the next inspection.
+Completion keeps the option being edited and excludes other keys already used in the statement.
+It offers the view options for `axis g both` and the individual axis options for `axis g bottom`.
+It excludes calendar time on a log axis and overlays on indexed traces.
+For bars, a `vs` column allows `group` or `stack`. A single column allows `count` or `histogram`.
+Only a histogram can use `bins`.
 Only the outer keys of `init` and `bounds` and the names in `fix` refer to fit parameters.
 A call inside a parameter value can use an array with the same name.
 Array options accept both functions and matching names.
 After `points=10..`, completion offers an upper bound or the next unused option.
 The `help` command also lists indexed user functions.
 The checker uses the same metadata snapshot for name lookup and type checks.
+The native and worker tests share [project cases](../crates/figlab-lang/tests/fixtures/semantic.json)
+and [registry cases](../crates/figlab-lang/tests/fixtures/registries.json).
+The registry cases also compare diagnostic messages, including errors after a Unicode file name.
 The external LSP server is planned for v1.
 
 ## 3. Development environment

@@ -22,7 +22,14 @@ export type Entry =
   | { kind: "folder"; path: string }
   | FunctionEntry;
 
-export type NameIndex = { folder: string; entries: Entry[] };
+export type NameIndex = {
+  folder: string;
+  entries: Entry[];
+  /** Omit a registry when it is unknown. An empty registry is authoritative. */
+  sources?: string[];
+  /** Each graph name maps to the names of its traces. */
+  graphs?: Record<string, string[]>;
+};
 
 /** One-based physical positions in Unicode code points, excluding the initial BOM. */
 export type Position = { line: number; column: number };
@@ -67,7 +74,7 @@ export type Inspection = Analysis & {
 };
 
 export type LanguageRequest =
-  | { kind: "index"; revision: number; index: NameIndex }
+  | { kind: "index"; revision: number; index: NameIndex | undefined }
   | { kind: "inspect"; id: number; revision: number; document: DocumentQuery }
   | { kind: "cancel"; id: number };
 

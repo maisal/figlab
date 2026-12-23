@@ -72,6 +72,8 @@ pub enum StatementKind<'a> {
         iterable: ExprId,
         /// All statements up to the matching closing delimiter.
         body: Vec<Statement<'a>>,
+        /// Physical line of the matching `end`, even if body statements failed to parse.
+        end_line: usize,
     },
     /// A definition from a function file.
     Function {

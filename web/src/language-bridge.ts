@@ -7,6 +7,14 @@ import type {
   NameIndex,
 } from "./language-messages";
 
+function copyNames(names: string[]) {
+  if (!Array.isArray(names)) throw new TypeError("Invalid name list");
+  return Array.from(names, (name) => {
+    if (typeof name !== "string") throw new TypeError("Invalid name");
+    return name;
+  });
+}
+
 // A caller may supply a richer object than the declared TypeScript type.
 // Project only metadata before structured clone can copy any array contents.
 function metadata(entry: Entry): Entry {
@@ -14,25 +22,24 @@ function metadata(entry: Entry): Entry {
   if (typeof path !== "string") throw new TypeError("Invalid name");
   switch (kind) {
     case "array": {
-      const { type, shape, coordinates } = entry;
+      const { type } = entry;
       if (
         typeof type !== "string" ||
-        !Array.isArray(shape) ||
-        !Array.isArray(coordinates) ||
-        shape.length < 1 ||
-        shape.length > 4 ||
-        coordinates.length !== shape.length ||
+        !Array.isArray(entry.shape) ||
+        !Array.isArray(entry.coordinates) ||
+        entry.shape.length < 1 ||
+        entry.shape.length > 4 ||
+        entry.coordinates.length !== entry.shape.length
+      )
+        throw new TypeError("Invalid dimensions");
+      const shape = [...entry.shape];
+      const coordinates = [...entry.coordinates];
+      if (
         !shape.every((n) => Number.isSafeInteger(n) && n >= 0) ||
         !coordinates.every((flag) => typeof flag === "boolean")
       )
         throw new TypeError("Invalid dimensions");
-      return {
-        kind,
-        path,
-        type,
-        shape: [...shape],
-        coordinates: [...coordinates],
-      };
+      return { kind, path, type, shape, coordinates };
     }
     case "folder":
       return { kind, path };
@@ -42,26 +49,38 @@ function metadata(entry: Entry): Entry {
       return { kind, path, type: entry.type };
     case "function": {
       const { inputs, params, help } = entry;
-      if (
-        (help !== undefined && typeof help !== "string") ||
-        ![inputs, params].every(
-          (names) =>
-            Array.isArray(names) &&
-            names.every((name) => typeof name === "string"),
-        )
-      )
+      if (help !== undefined && typeof help !== "string")
         throw new TypeError("Invalid signature");
       return {
         kind,
         path,
-        inputs: [...inputs],
-        params: [...params],
+        inputs: copyNames(inputs),
+        params: copyNames(params),
         ...(help !== undefined && { help }),
       };
     }
     default:
       throw new TypeError("Invalid index entry");
   }
+}
+
+function snapshot({ folder, entries, sources, graphs }: NameIndex): NameIndex {
+  if (typeof folder !== "string" || !Array.isArray(entries))
+    throw new TypeError("Invalid index");
+  const result: NameIndex = { folder, entries: Array.from(entries, metadata) };
+  if (sources !== undefined) result.sources = copyNames(sources);
+  if (graphs !== undefined) {
+    const prototype: unknown = Object.getPrototypeOf(graphs);
+    if (prototype !== Object.prototype && prototype !== null)
+      throw new TypeError("Invalid graph index");
+    result.graphs = Object.fromEntries(
+      Object.entries(graphs).map(([graph, traces]) => [
+        graph,
+        copyNames(traces),
+      ]),
+    );
+  }
+  return result;
 }
 
 /** One active editor. Edits, cursor moves and index replacements supersede pending work. */
@@ -120,17 +139,12 @@ export function createLanguageBridge() {
   };
 
   return {
-    replaceIndex(version: number, index: NameIndex) {
+    replaceIndex(version: number, index: NameIndex | undefined) {
       if (closed) throw closed;
       if (!Number.isSafeInteger(version) || version <= revision) return false;
-      if (typeof index.folder !== "string" || !Array.isArray(index.entries))
-        throw new TypeError("Invalid index");
-      const snapshot = {
-        folder: index.folder,
-        entries: index.entries.map(metadata),
-      };
+      const next = index === undefined ? undefined : snapshot(index);
       cancel();
-      send({ kind: "index", revision: version, index: snapshot });
+      send({ kind: "index", revision: version, index: next });
       revision = version;
       return true;
     },

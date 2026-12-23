@@ -3,7 +3,7 @@
 use figlab_lang::{
     checker::semantic::{Dimensions, Element, Entry, Project, Signature, check},
     parser::{FileKind, parse},
-    service::analyze_with_project,
+    service::{analyze_at, analyze_with_project, diagnostics},
 };
 use serde_json::{Value, json};
 
@@ -50,10 +50,7 @@ fn codes(source: &str, project: Option<&Project>) -> Vec<&'static str> {
         .collect()
 }
 
-#[test]
-fn shared_native_and_wasm_diagnostics() {
-    let project = project();
-    let cases: Value = serde_json::from_str(include_str!("fixtures/semantic.json")).unwrap();
+fn check_documents(cases: &Value, project: &Project, with_messages: bool) {
     for case in cases.as_array().unwrap() {
         let source = case["source"].as_str().unwrap();
         let kind = if case["kind"] == "figc" {
@@ -61,13 +58,52 @@ fn shared_native_and_wasm_diagnostics() {
         } else {
             FileKind::Function
         };
-        let errors = analyze_with_project(kind, source, Some(&project)).1;
+        let parsed = parse(kind, source.as_bytes());
+        let errors = diagnostics(kind, &parsed, Some(project));
+        assert_eq!(analyze_with_project(kind, source, Some(project)).1, errors);
+        let edited = analyze_at(kind, source, Some(project), Some(source.lines().count()));
+        assert_eq!(edited.errors, errors);
         let actual: Vec<_> = errors
             .iter()
-            .map(|e| json!([e.code, e.at.line, e.at.column]))
+            .map(|e| {
+                if with_messages {
+                    json!([e.code, e.at.line, e.at.column, e.message])
+                } else {
+                    json!([e.code, e.at.line, e.at.column])
+                }
+            })
             .collect();
         assert_eq!(json!(actual), case["errors"], "{source}\n{errors:?}");
     }
+}
+
+#[test]
+fn shared_native_and_wasm_diagnostics() {
+    let mut project = project();
+    let cases: Value = serde_json::from_str(include_str!("fixtures/semantic.json")).unwrap();
+    check_documents(&cases, &project, false);
+    let registries: Value = serde_json::from_str(include_str!("fixtures/registries.json")).unwrap();
+    project.sources = Some(serde_json::from_value(registries["sources"].clone()).unwrap());
+    project.graphs = Some(serde_json::from_value(registries["graphs"].clone()).unwrap());
+    check_documents(&registries["cases"], &project, true);
+}
+
+#[test]
+fn snapshots_follow_the_checker_without_closing_unknown_registries() {
+    let script =
+        "source local\nload \"a.csv\" from=external\ngraph g\nplot g y\nunplot g y\nstyle g y";
+    let project = project();
+    let before = analyze_at(FileKind::Command, script, Some(&project), Some(5));
+    let names = before.registries.unwrap();
+    assert!(names.sources.contains("local"));
+    assert!(names.graphs["g"].contains("y"));
+    let after = analyze_at(FileKind::Command, script, Some(&project), Some(6));
+    assert!(after.registries.unwrap().graphs["g"].is_empty());
+    assert_eq!(before.errors, after.errors);
+    assert_eq!(before.errors.len(), 1);
+    assert_eq!(before.errors[0].at.line, 6);
+    assert_eq!(before.errors[0].code, "E3001");
+    assert!(project.sources.is_none() && project.graphs.is_none());
 }
 
 #[test]
@@ -283,6 +319,61 @@ load "other.csv" from=src"#
             "{iterable}"
         );
     }
+}
+
+#[test]
+fn open_loops_supply_editor_names_without_adding_diagnostics() {
+    let project = Project {
+        sources: Some(["raw".into()].into()),
+        ..Project::default()
+    };
+    let script = r#"for i in 1..2 do
+    source local
+    for j in 2..1 do
+        source inner
+        load "a" from=l"#;
+    let strict = parse(FileKind::Command, script.as_bytes());
+    assert!(strict.statements.is_empty());
+    let errors = diagnostics(FileKind::Command, &strict, Some(&project));
+    assert_eq!(
+        errors.iter().map(|e| e.code).collect::<Vec<_>>(),
+        ["E1010"; 2]
+    );
+    let edited = analyze_at(FileKind::Command, script, Some(&project), Some(5));
+    assert_eq!(edited.errors, errors);
+    assert_eq!(
+        edited.registries.unwrap().sources,
+        ["raw".into(), "local".into(), "inner".into()].into()
+    );
+}
+
+#[test]
+fn capture_incomplete_statements_before_restoring_loop_scopes() {
+    let project = Project {
+        sources: Some(["raw".into()].into()),
+        ..Project::default()
+    };
+    let script = r#"for d in folders(root) do
+    source local
+    for i in 2..1 do
+        source inner
+        load "a" from=
+    end
+    load "b" from=
+end
+load "c" from="#;
+    let visible = |line| {
+        analyze_at(FileKind::Command, script, Some(&project), Some(line))
+            .registries
+            .unwrap()
+            .sources
+    };
+    assert_eq!(
+        visible(5),
+        ["raw".into(), "local".into(), "inner".into()].into()
+    );
+    assert_eq!(visible(7), ["raw".into(), "local".into()].into());
+    assert_eq!(visible(9), ["raw".into()].into());
 }
 
 #[test]

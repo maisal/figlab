@@ -35,6 +35,20 @@ struct Block<'a> {
     outer: Vec<Statement<'a>>,
 }
 
+impl<'a> Block<'a> {
+    fn close(self, statements: &mut Vec<Statement<'a>>, end: Option<usize>) {
+        let inner = std::mem::replace(statements, self.outer);
+        if let Some(line) = end
+            && let Some(mut header) = self.header
+            && let StatementKind::For { body, end_line, .. } = &mut header.kind
+        {
+            *body = inner;
+            *end_line = line;
+            statements.push(header);
+        }
+    }
+}
+
 /// Parse source bytes, retaining valid statements and all diagnostics.
 pub fn parse(kind: FileKind, source: &[u8]) -> Parsed<'_> {
     parse_lines(kind, &mut lex(source))
@@ -42,6 +56,15 @@ pub fn parse(kind: FileKind, source: &[u8]) -> Parsed<'_> {
 
 // The formatter also uses the tokens, including punctuation outside the tree.
 pub(crate) fn parse_lines<'a>(kind: FileKind, lexed: &mut Lexed<'a>) -> Parsed<'a> {
+    parse_lines_at(kind, lexed, None).0
+}
+
+// For an editor cursor, keep any open loop at EOF separate from the strict tree.
+pub(crate) fn parse_lines_at<'a>(
+    kind: FileKind,
+    lexed: &mut Lexed<'a>,
+    cursor: Option<usize>,
+) -> (Parsed<'a>, Option<Statement<'a>>) {
     let mut result = Parsed {
         errors: std::mem::take(&mut lexed.layout_errors),
         ..Parsed::default()
@@ -99,26 +122,32 @@ pub(crate) fn parse_lines<'a>(kind: FileKind, lexed: &mut Lexed<'a>) -> Parsed<'
         } else if closes {
             if let Some(index) = blocks.iter().rposition(|block| block.indent == line.indent) {
                 for block in blocks.drain(index..).rev() {
-                    let inner = std::mem::replace(&mut statements, block.outer);
-                    if block.indent == line.indent
-                        && let Some(mut header) = block.header
-                        && let StatementKind::For { body, .. } = &mut header.kind
-                    {
-                        *body = inner;
-                        statements.push(header);
-                    }
+                    let end = (block.indent == line.indent).then_some(first.start.line);
+                    block.close(&mut statements, end);
                 }
             }
         } else {
             statements.extend(statement);
         }
     }
-    result.statements = blocks
-        .into_iter()
-        .next()
-        .map_or(statements, |block| block.outer);
+    let mut unfinished = None;
+    if let Some(outer) = blocks.first_mut() {
+        result.statements = std::mem::take(&mut outer.outer);
+        if let Some(line) = cursor
+            && outer.header.as_ref().is_some_and(|h| h.start.line < line)
+        {
+            // Close from the inside out beyond the cursor. Keep E1010 and
+            // leave the public statement list exactly as the parser saw it.
+            for block in blocks.into_iter().rev() {
+                block.close(&mut statements, Some(usize::MAX));
+            }
+            unfinished = statements.pop();
+        }
+    } else {
+        result.statements = statements;
+    }
     result.errors.sort_by_key(|error| error.at);
-    result
+    (result, unfinished)
 }
 
 type Result<T> = std::result::Result<T, Diagnostic>;
