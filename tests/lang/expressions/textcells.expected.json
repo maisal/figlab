@@ -1,0 +1,23 @@
+{
+  "doc": "Preserve missing and empty text, line breaks and literal backslashes. An invalid cell stops the paste.",
+  "mode": "run",
+  "errors": [{ "code": "E4010", "line": 4, "column": 13 }],
+  "outputs": [],
+  "arrays": {
+    "root.tags": {
+      "type": "string",
+      "shape": [7],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["old", "B \"blue\"", null, "", "a\nb", "\\n", "a\r\nb\tÅ"]
+    },
+    "root.escaped": {
+      "type": "string",
+      "shape": [1],
+      "coordinates": [null],
+      "unit": "",
+      "values": ["\\N"]
+    }
+  },
+  "variables": {}
+}

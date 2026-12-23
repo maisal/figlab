@@ -308,6 +308,7 @@ The folder given by `into` receives:
 | `fit2.err.c1`, etc. | Parameter errors |
 | `fit2.covar` | Covariance matrix (dimension labels are the parameter names) |
 | `fit2.curve` | The model curve, with the same number of points as y |
+| `fit2.model_name`, `fit2.range_min`, `fit2.range_max` | Built-in model name and both limits of the requested interval in data units. For open ends use the smallest or largest included X. |
 | `fit2.resid` | Residuals (NaN outside the fit range) |
 | `fit2.chisq`, `fit2.chisq_red`, `fit2.npts`, `fit2.iterations`, `fit2.converged` | χ², χ² divided by the degrees of freedom, number of points used, number of iterations, whether the fit converged |
 
@@ -380,10 +381,17 @@ A fit already running in wasm finishes before the next worker request.
 - **History** (M4): Quick Fit is also recorded as a `fit … into=fit1` command. When saved as a project, the results (`fit1.x0`, etc.) are kept. When the range is dragged and the fit rerun many times, only the last result is recorded.
 - **Scope**: the MVP only fits a single built-in model. Fitting several peaks at once (choosing the number of peaks, a linear background, etc.) is left for the future. Good initial values are hard to estimate automatically for these fits.
 
+In M4, a Quick Fit records the accepted `fit` and a `style` command that binds the result folder to the trace.
+The graph stores the absolute folder path. The compute worker looks up the model by `model_name` and reads the parameters by name.
+Sample the model at 1,025 points from `range_min` to `range_max` with the [Quick Fit sampling rule](replay.md#fit-overlays).
+The sampled overlay and the fitted values in `curve` serve different purposes.
+For a date-time X column, ranges and time parameters use seconds from its first valid timestamp, even when it lies outside the selection.
+
 ### 6.6 History
 
 - The history records, in time order, every command that runs. It also records the matching command for every GUI operation. The history is saved in the project in the canonical format (language.md 10.3).
 - A line in the history can be selected and re-run.
+- [Quick Plot replay](replay.md) defines the command sequence, source binding, commit order, coalescing and comparisons for each action.
 
 ### 6.7 Verification by AI
 
@@ -550,7 +558,8 @@ The first trace fills empty axis labels with the local names of its x and y arra
 Keep the full paths starting with `root.` in the trace. The caller resolves these paths and checks array lengths.
 The graph stores no samples or temporary view settings.
 In M3, apply both axis ranges together (12.3.4). Store log limits as base-ten exponents.
-The command language uses data units. For example, the range from 0.1 to 100 in a log command gives the stored range [-1, 2].
+The single-axis `range` option uses data units. For example, the range from 0.1 to 100 in a log command gives the stored range [-1, 2].
+The two-axis `xlimits` and `ylimits` options use the stored plot coordinates directly.
 
 For Quick Plot, lines on the same axes share one automatic range per axis.
 The caller can set a shared axis label in `createGraph` before adding the lines.
@@ -1103,7 +1112,7 @@ As in plotly, clicking the legend shows or hides series temporarily.
 
 When exporting while the view state differs from the graph settings (zoomed in, series temporarily hidden), a dialog asks how to export:
 
-- **Export as shown**: commits the view state to the graph settings (runs `axis … range=…` and `style … visible=false` commands and records them in the history), then exports.
+- **Export as shown**: commits the view state to the graph settings in one `axis … both` command, then exports.
 - **Export as defined**: ignores the view state and exports according to the graph settings.
 
 In M3, apply the ranges, scales and visibility together with one reversible graph replacement.

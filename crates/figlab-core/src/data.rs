@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub(crate) const LIMIT: usize = 2_000_000_000;
-// Use the native size for text slots on both targets, as in Quick Plot.
-const TEXT_SLOT: usize = 24;
+/// Charge the native size of a text slot on both targets, as in Quick Plot.
+pub const TEXT_SLOT: usize = 24;
 
 // Derive the index type and byte count from the same table as the buffers.
 macro_rules! storage {

@@ -7,6 +7,8 @@ use crate::{
 use figlab_graph::Length;
 use std::collections::BTreeSet;
 
+mod replay;
+
 /// An argument or command error, with the original physical position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandError {
@@ -333,9 +335,15 @@ fn arguments(
     }
     for option in options {
         if let Some(rule) = command.option(option.name.text) {
-            rule.check(file, option.value, &mut mode)?;
+            let value = &file[option.value];
+            if replay::wrong_form(name.text, rule, &value.kind) {
+                mode.emit(rule.mismatch(value.start))?;
+            } else {
+                rule.check(file, option.value, &mut mode)?;
+            }
         }
     }
+    replay::check(file, name, args, options, &mut mode)?;
     Ok(command)
 }
 

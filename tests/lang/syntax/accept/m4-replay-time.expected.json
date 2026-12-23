@@ -1,0 +1,5 @@
+{
+  "doc": "Replay both time labels and a fit whose selection excludes the origin.",
+  "mode": "parse",
+  "errors": []
+}

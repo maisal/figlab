@@ -17,6 +17,7 @@ use figlab_lang::{
 
 #[cfg(test)]
 mod tests;
+mod textcells;
 
 /// One evaluated argument in source order.
 pub struct Argument<'a> {
@@ -213,6 +214,7 @@ pub fn call(name: Token<'_>, args: Vec<Argument<'_>>, budget: usize) -> Result<V
         ("sum", [Some(Array(w))]) => Number(w.sum().map_err(failure)?),
         ("max", [Some(Array(w))]) => Number(w.max().map_err(failure)?),
         ("count", [Some(Array(w))]) => Array(w.count(budget).map_err(aggregate)?),
+        ("textcells", [Some(Array(w))]) => Array(textcells::decode(name, at, w, budget)?),
         ("histogram", [Some(Array(w)), Some(Number(bins))]) => {
             Array(w.histogram(*bins as usize, budget).map_err(aggregate)?)
         }

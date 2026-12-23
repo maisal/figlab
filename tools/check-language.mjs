@@ -106,7 +106,17 @@ export async function checkLanguage(t, dist, host) {
   assert.equal((await fit).npts, 4);
   assert.deepEqual(await labels("pl"), ["plot"]);
   assert.deepEqual(await labels("image g "), ["matrix", "scans"]);
-  assert.deepEqual(await labels("axis g "), ["left", "right", "bottom", "top"]);
+  assert.deepEqual(await labels("axis g "), [
+    "left",
+    "right",
+    "bottom",
+    "top",
+    "both",
+  ]);
+  assert.deepEqual(await labels("axis g bottom time=ca"), ["calendar"]);
+  assert.deepEqual(await labels("plot g y style=bars barmode=hi"), [
+    "histogram",
+  ]);
   assert.deepEqual(await labels("plot g y style=ma"), ["markers"]);
   assert.deepEqual(await labels("graph g height=5m"), ["mm"]);
   assert.deepEqual(await labels("plot g y vs root.scans.run."), ["signal"]);

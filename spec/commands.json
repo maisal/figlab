@@ -556,6 +556,24 @@
           "type": "bool",
           "doc": "Replace a trace with the same name.",
           "default": false
+        },
+        {
+          "name": "barmode",
+          "type": "enum",
+          "doc": "Use style=bars. Group or stack series by category. For count or histogram, give only the original input column and omit vs.",
+          "values": [
+            "group",
+            "stack",
+            "count",
+            "histogram"
+          ]
+        },
+        {
+          "name": "bins",
+          "type": "integer",
+          "doc": "Number of equal-width bins. Required for barmode=histogram and invalid in other modes.",
+          "min": 1,
+          "max": 100000
         }
       ],
       "creates": [
@@ -570,7 +588,10 @@
       ],
       "examples": [
         "plot fig1 norm vs energy style=markers marker=circle size=3pt",
-        "plot fig1 model style=line color=gray dash=dashed"
+        "plot fig1 model style=line color=gray dash=dashed",
+        "plot fig1 signal vs sample style=bars barmode=stack",
+        "plot fig1 sample as=\"count\" style=bars barmode=count",
+        "plot fig1 energy as=\"count\" style=bars barmode=histogram bins=50"
       ]
     },
     {
@@ -765,12 +786,19 @@
           "name": "visible",
           "type": "bool",
           "doc": "Draw the trace. A hidden trace stays in the graph."
+        },
+        {
+          "name": "overlay",
+          "type": "string",
+          "doc": "Absolute path of a fit result folder for this whole trace. The empty string clears the overlay and keeps the results."
         }
       ],
       "examples": [
         "style fig1 norm[10] color=red",
         "style fig1 norm[20..29] marker=square",
-        "style fig1 norm visible=false"
+        "style fig1 norm visible=false",
+        "style fig1 signal overlay=\"root.fit1\"",
+        "style fig1 signal overlay=\"\""
       ]
     },
     {
@@ -786,12 +814,13 @@
         {
           "name": "position",
           "type": "enum",
-          "doc": "The axis.",
+          "doc": "One axis, or both to apply a complete Quick Plot view in one operation.",
           "values": [
             "left",
             "right",
             "bottom",
-            "top"
+            "top",
+            "both"
           ]
         }
       ],
@@ -812,7 +841,7 @@
             "range",
             "enum"
           ],
-          "doc": "The range of the axis. A range from a larger to a smaller value reverses the axis.",
+          "doc": "Limits in data units, including seconds from the time origin. A larger first limit reverses the axis. Use xlimits and ylimits with both for exact plot coordinates.",
           "values": [
             "auto"
           ],
@@ -855,11 +884,68 @@
           "type": "number",
           "doc": "The angle of the tick labels, in degrees.",
           "default": 0
+        },
+        {
+          "name": "time",
+          "type": "enum",
+          "doc": "Date-time X on the bottom axis. Both modes use seconds from the first valid timestamp. Calendar labels require a linear axis.",
+          "values": [
+            "calendar",
+            "elapsed"
+          ]
+        },
+        {
+          "name": "xscale",
+          "type": "enum",
+          "doc": "Scale of X. Required only for axis both.",
+          "values": [
+            "linear",
+            "log"
+          ]
+        },
+        {
+          "name": "yscale",
+          "type": "enum",
+          "doc": "Scale of Y. Required only for axis both.",
+          "values": [
+            "linear",
+            "log"
+          ]
+        },
+        {
+          "name": "xlimits",
+          "type": [
+            "range",
+            "enum"
+          ],
+          "doc": "Limits of X in plot coordinates. Use increasing finite values or auto for both axes. Log limits are base-ten exponents. Required only for axis both.",
+          "values": [
+            "auto"
+          ]
+        },
+        {
+          "name": "ylimits",
+          "type": [
+            "range",
+            "enum"
+          ],
+          "doc": "Limits of Y in plot coordinates. Use increasing finite values or auto for both axes. Log limits are base-ten exponents. Required only for axis both.",
+          "values": [
+            "auto"
+          ]
+        },
+        {
+          "name": "hidden",
+          "type": "list",
+          "doc": "All hidden trace names. Use [] to show every trace. Required only for axis both.",
+          "of": "string"
         }
       ],
       "examples": [
         "axis fig1 bottom scale=log range=0.1..100 label=\"\\it{E} (meV)\"",
-        "axis fig1 left range=auto label=\"Intensity (arb. units)\" tickdir=inward"
+        "axis fig1 left range=auto label=\"Intensity (arb. units)\" tickdir=inward",
+        "axis fig1 bottom time=elapsed",
+        "axis fig1 both xscale=log yscale=linear xlimits=-1..2 ylimits=0..10 hidden=[\"b\"]"
       ]
     },
     {
@@ -997,7 +1083,7 @@
         {
           "name": "range",
           "type": "range",
-          "doc": "The coordinate range of the points used for the fit."
+          "doc": "Inclusive limits in data units. For date-time X, ranges and time parameters use seconds from the first valid timestamp in the full column."
         },
         {
           "name": "points",
@@ -1061,6 +1147,21 @@
               "kind": "array",
               "name": "curve",
               "doc": "The model curve, with the same number of points as y."
+            },
+            {
+              "kind": "variable",
+              "name": "model_name",
+              "doc": "The built-in model name used to sample the overlay."
+            },
+            {
+              "kind": "variable",
+              "name": "range_min",
+              "doc": "Lower limit of the requested interval in data units. An open end uses the smallest included X."
+            },
+            {
+              "kind": "variable",
+              "name": "range_max",
+              "doc": "Upper limit of the requested interval in data units. An open end uses the largest included X."
             },
             {
               "kind": "array",
@@ -1480,6 +1581,25 @@
       "returns": {
         "type": "array",
         "doc": "The counts, with the categories as dimension labels, in order of appearance (spec.md 8.3.1)."
+      }
+    },
+    {
+      "name": "textcells",
+      "kind": "function",
+      "doc": "Decodes pasted text. A whole \\N cell is missing. Use \\\\ for a backslash, \\n for a newline, \\r for a carriage return and \\t for a tab. Other backslash sequences are errors.",
+      "args": [
+        {
+          "name": "s",
+          "type": "array",
+          "dims": [
+            1
+          ],
+          "doc": "A vector of encoded string cells."
+        }
+      ],
+      "returns": {
+        "type": "array",
+        "doc": "A string vector with no coordinates or unit. Empty strings and missing cells stay distinct."
       }
     },
     {

@@ -6,10 +6,10 @@ plot fig1 a vs x color=black
 plot fig1 b vs x color=blue
 axis fig1 left label="value"
 export fig1 "fig1.svg"
-axis fig1 bottom scale=log range=0.1..100
-axis fig1 left scale=linear range=0..10
-style fig1 b visible=false
+axis fig1 both xscale=log yscale=linear xlimits=-1..2 ylimits=0..10 hidden=["b"]
 export fig1 "fig1.svg"
+axis fig1 both xscale=log yscale=linear xlimits=0..1e-18 ylimits=0..10 hidden=[]
+axis fig1 both xscale=linear yscale=linear xlimits=auto ylimits=auto hidden=[]
 graph fig1 width=60mm height=45mm replace=true
 plot fig1 b vs x color=black
 graph fig1 width=60mm height=45mm replace=true

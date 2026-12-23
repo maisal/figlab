@@ -53,7 +53,7 @@ See [name resolution](language.md#7-name-resolution).
 | Construction | `ramp`, `zeros`, `fill`, `repeat` | Only the point count is positional in `ramp`. Its start and step default to 0 and 1. |
 | Coordinates | `values`, `xvalues`, `yvalues`, `index` | `values` removes coordinates. `yvalues` needs at least two dimensions. |
 | Aggregation | `histogram`, `count` | `bins` is required by name. Counts keep strings in order of first appearance. |
-| Conversion | `str`, `num` | Conversion between text and numbers is explicit. |
+| Conversion | `str`, `num`, `textcells` | Conversion between text and numbers is explicit. Only `textcells` decodes pasted text escapes. |
 | Project objects | `nameof`, `folders`, `arrays` | The last two return collections in name order. Loop execution starts in v1. |
 
 The [schema](../spec/schema/commands.schema.json) allows one to four dimensions.
@@ -96,6 +96,10 @@ zero for `sum` and NaN for `max`. For matrices the x index advances first.
 The caller supplies the remaining allocation budget. Category labels count
 toward that budget along with samples and coordinate units. A result or
 temporary buffer beyond the budget gives E5011.
+
+`textcells(["\N", "", "a\nb", "\\n"])` gives one missing string, one empty
+string, two lines in one cell and a literal backslash followed by n.
+See [the replay rules](replay.md#pasting-text).
 
 `str` uses the [formatter's numeric spelling](format.md), including
 signed zero. `num` reads one number with an optional sign, including

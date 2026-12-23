@@ -59,6 +59,11 @@ fn function_signatures_and_names_available_to_arrays() {
         ("yvalues", json!([with_y]), "array"),
         ("histogram", json!([w, bins]), "array"),
         ("count", json!([arg("s", "array")]), "array"),
+        (
+            "textcells",
+            json!([{"name":"s", "type":"array", "dims":[1]}]),
+            "array",
+        ),
         ("str", json!([arg("x", "number")]), "string"),
         ("num", json!([arg("s", "string")]), "number"),
         ("nameof", json!([arg("o", "object")]), "string"),
