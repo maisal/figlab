@@ -1,0 +1,29 @@
+{
+  "doc": "Check both arms of a conditional before replacing an array.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5003",
+      "line": 2,
+      "column": 11
+    }
+  ],
+  "outputs": [],
+  "arrays": {
+    "root.w": {
+      "type": "float64",
+      "shape": [
+        2
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        1,
+        2
+      ]
+    }
+  },
+  "variables": {}
+}

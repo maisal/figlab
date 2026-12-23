@@ -1,0 +1,19 @@
+{
+  "doc": "Only a definition can change the type of a variable.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E4004",
+      "line": 2,
+      "column": 1
+    }
+  ],
+  "outputs": [],
+  "arrays": {},
+  "variables": {
+    "root.label": {
+      "type": "string",
+      "value": "ok"
+    }
+  }
+}

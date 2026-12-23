@@ -4,7 +4,7 @@ mod folders;
 pub use folders::FolderError;
 
 use crate::array::{Coordinates, NumericArray};
-use crate::data::{Array, ElementType, WriteError};
+use crate::data::{Array, ElementType, Stored, TextValue, WriteError};
 use crate::names::{NameError, validate_name};
 use crate::shaped::{self, Shape};
 use std::collections::BTreeMap;
@@ -138,6 +138,18 @@ impl Default for Store {
 }
 
 impl Store {
+    /// Space already occupied by expression data. Count shared buffers
+    /// once per name to leave room for later copy-on-write assignments.
+    pub fn value_bytes(&self) -> usize {
+        self.entries.values().fold(0usize, |bytes, entry| {
+            bytes.saturating_add(match &entry.value {
+                Value::Array(array) => array.bytes().saturating_add(array.unit().len()),
+                Value::Variable(Variable::Text(text), _) => text.capacity(),
+                _ => 0,
+            })
+        })
+    }
+
     /// The absolute path of the current folder.
     pub fn current_folder(&self) -> &str {
         &self.current
@@ -314,10 +326,26 @@ impl Store {
     /// Assign an array of the same storage type without converting its values.
     /// The destination keeps its own attributes. The sample buffer is immutable.
     pub fn assign_array(&mut self, path: &str, rhs: &Array) -> Result<(), WriteError> {
+        let remaining = crate::data::LIMIT.saturating_sub(self.value_bytes());
         let Value::Array(array) = self.assignment(path)? else {
             return Err(WriteError::TypeMismatch);
         };
-        array.assign_array(rhs)
+        array.assign_array(rhs, remaining)
+    }
+
+    /// Copy a point or a range directly, checking any 64-bit sign change.
+    /// The budget covers a private copy if the old buffer is still in use.
+    pub fn assign_stored(
+        &mut self,
+        path: &str,
+        selectors: Option<&[shaped::Selector]>,
+        rhs: &Stored,
+        budget: usize,
+    ) -> Result<(), WriteError> {
+        let Value::Array(array) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        array.assign_stored(selectors, rhs, budget)
     }
 
     /// Write a scalar or a complete numeric result, retaining all attributes.
@@ -348,6 +376,20 @@ impl Store {
             return Err(WriteError::TypeMismatch);
         };
         array.assign_numbers(Some(selectors), rhs, budget)
+    }
+
+    /// Assign a string or string array to a whole array, point or slice.
+    pub fn assign_text(
+        &mut self,
+        path: &str,
+        selectors: Option<&[shaped::Selector]>,
+        rhs: &TextValue,
+        budget: usize,
+    ) -> Result<(), WriteError> {
+        let Value::Array(array) = self.assignment(path)? else {
+            return Err(WriteError::TypeMismatch);
+        };
+        array.assign_text(selectors, rhs, budget)
     }
 
     /// Set or clear coordinates. Axis numbers start at zero (x).

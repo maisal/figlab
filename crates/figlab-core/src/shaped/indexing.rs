@@ -86,14 +86,14 @@ impl From<ArrayError> for IndexError {
 }
 
 #[derive(Clone, Copy)]
-struct Slice {
+pub(crate) struct Slice {
     columns: usize,
     x: Selection,
     y: Selection,
 }
 
 impl Slice {
-    fn resolve(
+    pub(crate) fn resolve(
         shape: Shape,
         axes: &[Option<Coordinates>],
         selectors: &[Selector],
@@ -123,7 +123,7 @@ impl Slice {
         Ok(Self { columns, x, y })
     }
 
-    fn shape(self) -> Option<Shape> {
+    pub(crate) fn shape(self) -> Option<Shape> {
         match (self.x.keep, self.y.keep) {
             (false, false) => None,
             (true, false) => Some(Shape::Vector(self.x.len)),
@@ -135,8 +135,12 @@ impl Slice {
         }
     }
 
+    pub(crate) fn interpolates(self) -> bool {
+        self.x.weight.is_some() || self.y.weight.is_some()
+    }
+
     // Keep the source order even when the coordinates decrease.
-    fn offsets(self) -> impl Iterator<Item = usize> + Clone {
+    pub(crate) fn offsets(self) -> impl Iterator<Item = usize> + Clone {
         let rows = if self.x.len == 0 { 0 } else { self.y.len };
         (self.y.first..self.y.first + rows).flat_map(move |row| {
             let start = row * self.columns + self.x.first;
@@ -144,7 +148,7 @@ impl Slice {
         })
     }
 
-    fn axes(
+    pub(crate) fn axes(
         self,
         axes: &[Option<Coordinates>],
     ) -> impl Iterator<Item = Option<(&Coordinates, f64)>> {
@@ -252,6 +256,22 @@ pub fn assignment<'a>(
     selectors: &[Selector],
     rhs: &'a Value,
 ) -> Result<impl Iterator<Item = (usize, f64)> + Clone + use<'a>, IndexError> {
+    let source = match rhs {
+        Value::Array(a) => Some((a.shape, a.coordinates())),
+        Value::Scalar(_) => None,
+    };
+    Ok(destination(shape, axes, selectors, source)?
+        .offsets()
+        .enumerate()
+        .map(move |(i, offset)| (offset, rhs.at(i))))
+}
+
+pub(crate) fn destination(
+    shape: Shape,
+    axes: &[Option<Coordinates>],
+    selectors: &[Selector],
+    source: Option<(Shape, &[Option<Coordinates>])>,
+) -> Result<Slice, IndexError> {
     if selectors
         .iter()
         .any(|s| matches!(s, Selector::Coordinate(..)))
@@ -259,16 +279,12 @@ pub fn assignment<'a>(
         return Err(IndexError::AssignToCoordinate);
     }
     let slice = Slice::resolve(shape, axes, selectors)?;
-    if let Value::Array(right) = rhs {
-        let left = slice.shape().ok_or(IndexError::ScalarTarget(right.shape))?;
-        if left != right.shape {
-            return Err(ArrayError::ShapeMismatch {
-                left,
-                right: right.shape,
-            }
-            .into());
+    if let Some((right, coordinates)) = source {
+        let left = slice.shape().ok_or(IndexError::ScalarTarget(right))?;
+        if left != right {
+            return Err(ArrayError::ShapeMismatch { left, right }.into());
         }
-        for (i, (a, b)) in slice.axes(axes).zip(right.coordinates()).enumerate() {
+        for (i, (a, b)) in slice.axes(axes).zip(coordinates).enumerate() {
             if let (Some((a, start)), Some(b)) = (a, b)
                 && !same_axis_from(a, start, b)
             {
@@ -281,8 +297,5 @@ pub fn assignment<'a>(
             }
         }
     }
-    Ok(slice
-        .offsets()
-        .enumerate()
-        .map(move |(i, offset)| (offset, rhs.at(i))))
+    Ok(slice)
 }

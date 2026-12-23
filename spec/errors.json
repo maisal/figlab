@@ -308,6 +308,7 @@
     {
       "code": "E4004",
       "name": "type_mismatch",
+      "at": "the incompatible value or argument, the operator for incompatible operands, or the start of the target when writing a value",
       "message": "expected {expected}, found {found}",
       "doc": "There is no implicit type conversion. Convert between numbers and strings with `str` and `num`.",
       "section": "language.md 4.2"
@@ -379,6 +380,7 @@
     {
       "code": "E5003",
       "name": "shape_mismatch",
+      "at": "the operator or if, the assignment target, or the incompatible command argument",
       "message": "shapes {left} and {right} do not match",
       "doc": "Operations between arrays need the same shape. Only scalars are applied to every element. Align other shapes explicitly, for example with `repeat`.",
       "section": "language.md 4.3"

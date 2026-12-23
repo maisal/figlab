@@ -1,0 +1,35 @@
+{
+  "doc": "Keep earlier statements and stop at the first runtime failure, even before a later parse error.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5003",
+      "line": 4,
+      "column": 1
+    }
+  ],
+  "outputs": [],
+  "arrays": {
+    "root.data": {
+      "type": "float64",
+      "shape": [
+        3
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        5,
+        10,
+        15
+      ]
+    }
+  },
+  "variables": {
+    "root.previous": {
+      "type": "number",
+      "value": 5
+    }
+  }
+}

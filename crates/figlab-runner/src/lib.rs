@@ -3,6 +3,7 @@
 //! The compute side owns the arrays. The host owns the graph model and
 //! filesystem. Await each host reply before starting the next statement.
 
+mod eval;
 pub mod points;
 mod prepare;
 pub use figlab_lang::error_summary;
@@ -13,7 +14,7 @@ use figlab_io::{FileMetadata, ImportError, import_csv};
 use figlab_lang::{
     help::{Catalog, Page},
     lexer::{Diagnostic, Position},
-    parser::{FileKind, parse},
+    parser::{FileKind, StatementKind, parse},
 };
 use prepare::Action;
 use std::collections::BTreeSet;
@@ -43,6 +44,8 @@ pub enum ExportError {
 /// A browser implementation can await a reply on the worker thread.
 /// The native implementation can return a ready result after a direct call.
 pub trait Host {
+    /// Write one expression result to the execution log.
+    fn log(&mut self, value: &dyn std::fmt::Display);
     /// Show a help page without changing the project.
     fn show_help(&mut self, page: Page<'_>);
     /// Verify that the named source directory is accessible.
@@ -155,8 +158,12 @@ impl Session {
             {
                 return Err(error.into());
             }
-            let action = prepare::prepare(&file, statement)?;
-            self.execute(host, action).await?;
+            if matches!(statement.kind, StatementKind::Command { .. }) {
+                let action = prepare::prepare(&file, statement)?;
+                self.execute(host, action).await?;
+            } else {
+                eval::statement(&mut self.store, &file, statement, host)?;
+            }
         }
         first.map_or(Ok(()), |error| Err(error.into()))
     }

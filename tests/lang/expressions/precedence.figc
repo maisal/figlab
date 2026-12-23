@@ -1,0 +1,13 @@
+let n = -2^2 + 2^3^2 - 1
+let half = 2^-1
+let flags = (not 5 > n and true) or false
+let title = if flags then "a""b" else "unused"
+title += "!"
+let cmp = title == "a""b!"
+let k = 1
+let k = title
+array w = [n, half, true, false, nan, inf, -inf]
+array labels = [k, nameof(root.w), ""]
+let first = (w * 2)[0]
+w
+title

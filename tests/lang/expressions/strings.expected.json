@@ -1,0 +1,68 @@
+{
+  "doc": "Copy string slices before writing, fill with a scalar and stop at a shape error.",
+  "mode": "run",
+  "errors": [
+    {
+      "code": "E5003",
+      "line": 9,
+      "column": 1
+    }
+  ],
+  "outputs": [],
+  "arrays": {
+    "root.labels": {
+      "type": "string",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        "a!",
+        "?",
+        "?",
+        "c"
+      ]
+    },
+    "root.old": {
+      "type": "string",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        "a",
+        "b",
+        "c",
+        ""
+      ]
+    },
+    "root.blank": {
+      "type": "string",
+      "shape": [
+        4
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    }
+  },
+  "variables": {
+    "root.point": {
+      "type": "string",
+      "value": "a"
+    }
+  }
+}

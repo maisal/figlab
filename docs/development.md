@@ -264,6 +264,15 @@ The CLI and the wasm example check the same expected diagnostics, array and vari
 Only the test module uses the copy of the font embedded in wasm.
 The generated files stay under the Cargo target directory.
 
+The shared runner evaluates [expressions](../tests/lang/README.md#expressions)
+on an explicit stack. A long chain of operators does not grow the Rust call stack.
+It charges stored samples and live expression results against the 2 GB budget.
+Shared arrays count once per name to leave room for later writes.
+Looking up a name borrows its existing samples with no extra charge.
+An exact point read copies one sample. A range needs space for the selected data.
+The host formats each logged value as a stream, so printing a result needs no second array.
+Only a completed statement can change the session. An error keeps earlier results.
+
 `mise-tasks/wasm` builds the three `cdylib` packages for `wasm32-unknown-unknown`.
 Render and the language service use the `wasm` profile with opt-level `"z"`, LTO, one codegen unit and abort on panic ([ADR 0013](adr/0013-wasm-size-and-startup.md)).
 Compute uses `wasm-compute`, which inherits those settings and changes opt-level to 3 for the whole module ([ADR 0017](adr/0017-compute-wasm-optimization.md)).

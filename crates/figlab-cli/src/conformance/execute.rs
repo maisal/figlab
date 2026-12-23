@@ -17,6 +17,10 @@ struct Fixture {
 }
 
 impl Host for Fixture {
+    fn log(&mut self, _value: &dyn std::fmt::Display) {
+        // Standard output belongs to the test report.
+    }
+
     fn show_help(&mut self, _page: figlab_lang::help::Page<'_>) {
         // Standard output belongs to the test report.
     }

@@ -76,6 +76,10 @@ fn run(script: &Path, dir: &Path) -> Result<(), String> {
 }
 
 impl Host for Project {
+    fn log(&mut self, value: &dyn std::fmt::Display) {
+        println!("{value}");
+    }
+
     fn show_help(&mut self, page: figlab_lang::help::Page<'_>) {
         print!("{page}");
     }

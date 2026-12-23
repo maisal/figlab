@@ -1,0 +1,72 @@
+{
+  "doc": "Use parsed precedence, explicit strings, constants and indexed results.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "arrays": {
+    "root.w": {
+      "type": "float64",
+      "shape": [
+        7
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        507,
+        0.5,
+        1,
+        0,
+        "nan",
+        "inf",
+        "-inf"
+      ]
+    },
+    "root.labels": {
+      "type": "string",
+      "shape": [
+        3
+      ],
+      "coordinates": [
+        null
+      ],
+      "unit": "",
+      "values": [
+        "a\"b!",
+        "w",
+        ""
+      ]
+    }
+  },
+  "variables": {
+    "root.n": {
+      "type": "number",
+      "value": 507
+    },
+    "root.half": {
+      "type": "number",
+      "value": 0.5
+    },
+    "root.flags": {
+      "type": "number",
+      "value": 1
+    },
+    "root.title": {
+      "type": "string",
+      "value": "a\"b!"
+    },
+    "root.cmp": {
+      "type": "number",
+      "value": 1
+    },
+    "root.k": {
+      "type": "string",
+      "value": "a\"b!"
+    },
+    "root.first": {
+      "type": "number",
+      "value": 1014
+    }
+  }
+}

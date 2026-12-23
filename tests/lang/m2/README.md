@@ -70,4 +70,4 @@ All scripts must parse. Each failing run must exit with a nonzero status, report
 - `missing_source.figc` and `missing_graph.figc` test name lookup. The input directory exists in both cases.
 - `missing_from.figc` omits a required option even though the source is registered.
 - `missing_height.figc` uses a valid graph command that needs a default size outside the M2 subset.
-- `unsupported_statement.figc` and `unsupported_style.figc` test the limits of M2. Update these cases when the runner gains the corresponding features.
+- `unsupported_statement.figc` and `unsupported_style.figc` test unsupported loops and plot styles. Update these cases when the runner gains the corresponding features.
