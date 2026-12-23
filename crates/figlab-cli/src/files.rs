@@ -126,7 +126,11 @@ pub(super) fn procedure_size(len: u64, remaining: &mut usize) -> io::Result<usiz
     Ok(size)
 }
 
-pub(super) fn read_procedure(mut file: impl Read, size: usize) -> io::Result<Vec<u8>> {
+pub(super) fn read_procedure(file: impl Read, size: usize) -> io::Result<Vec<u8>> {
+    read_sized(file, size)
+}
+
+fn read_sized(mut file: impl Read, size: usize) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(size).map_err(io::Error::other)?;
     bytes.resize(size, 0);
@@ -135,14 +139,46 @@ pub(super) fn read_procedure(mut file: impl Read, size: usize) -> io::Result<Vec
     if file.read(&mut [0])? != 0 {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
-            "procedure changed during read",
+            "file changed during read",
         ));
     }
     Ok(bytes)
 }
 
-pub(super) fn read_csv(folder: &str, name: &str) -> io::Result<Input> {
-    let mut file = open_input(&source(folder)?, name)?;
+pub(super) fn list(name: &str) -> io::Result<Vec<String>> {
+    let folder = source(name)?;
+    let mut names = Vec::new();
+    #[cfg(unix)]
+    for item in rustix::fs::Dir::read_from(&folder)? {
+        use rustix::fs::{AtFlags, FileType, statat};
+        let item = item?;
+        let file = item.file_name();
+        let meta = statat(&folder, file, AtFlags::SYMLINK_NOFOLLOW)?;
+        if FileType::from_raw_mode(meta.st_mode) == FileType::RegularFile {
+            names.push(
+                file.to_str()
+                    .map_err(|_| ErrorKind::InvalidData)?
+                    .to_owned(),
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    for item in fs::read_dir(folder)? {
+        let item = item?;
+        let meta = fs::symlink_metadata(item.path())?;
+        if meta.is_file() && !is_link(&meta) {
+            names.push(
+                item.file_name()
+                    .into_string()
+                    .map_err(|_| ErrorKind::InvalidData)?,
+            );
+        }
+    }
+    Ok(names)
+}
+
+pub(super) fn read_file(folder: &str, name: &str, budget: usize) -> io::Result<Input> {
+    let file = open_input(&source(folder)?, name)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(ErrorKind::InvalidInput.into());
@@ -151,8 +187,13 @@ pub(super) fn read_csv(folder: &str, name: &str) -> io::Result<Input> {
         Ok(delta) => delta.as_millis() as i128,
         Err(e) => -(e.duration().as_millis() as i128),
     };
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    if meta.len() > budget as u64 {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "file exceeds the import memory budget",
+        ));
+    }
+    let bytes = read_sized(file, meta.len() as usize)?;
     Ok(Input {
         bytes,
         modified_ms: modified_ms.try_into().map_err(|_| ErrorKind::InvalidData)?,

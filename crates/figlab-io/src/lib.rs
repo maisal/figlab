@@ -3,6 +3,7 @@
 
 pub mod detect;
 mod import;
+pub mod load;
 mod names;
 pub mod npy;
 pub mod project;

@@ -427,6 +427,7 @@ For example, M2 cannot select line points when x is out of ascending order (9.3)
 The message gives the reason. Any previous SVG stays in place.
 
 The parser accepts the full grammar. In M2 the runner supports the following forms.
+For the current detection rules, formats and wildcard imports, see [Section 10](#10-import).
 Use simple names and quoted file names without directory components or wildcards.
 Give `from` a source name, `format` and `style` a bare word, and the other options literal values.
 Options follow the positional arguments in any order. Only the canonical format puts them in the order in `commands.json` (language.md 10.3).
@@ -816,6 +817,27 @@ load "scan01.csv" from=raw format=csv header=1 sep=comma comment="#" encoding=sh
 - Files are passed to the compute worker as `File` objects. The compute worker reads them in parts: as a stream, or in slices with `File.slice()` for formats that need random access, such as Parquet. The main thread does not read file contents (ADR 0012).
 - Dropping a file imports it with the detected settings and plots it immediately (1.2). To correct the settings, open the import panel with a preview. The chosen settings are recorded in the history as the matching command.
 - The note of each imported array records the source file name, its modification time, and the import settings. [To confirm] The source file itself is not copied into the project.
+
+**Command imports (M4).** The CLI and compute worker use the same reader and name checks.
+The runner accepts a quoted base name and the literal options in `commands.json`.
+Without `format`, a `.npy` extension selects NumPy. Otherwise detect a delimited table.
+A one-column numeric CSV can still use the M2 form below.
+
+- `source` registers a name. The CLI checks the matching project subdirectory.
+  The browser checks access to the selected folder or the single dropped file.
+  Project source names must be portable and distinct even after ASCII case folding.
+  An invalid registration, missing grant or refused read gives E5007. See [source resolution](replay.md#files-and-import-settings).
+- `into` may name a new folder under an existing parent. The current folder stays unchanged.
+  A wildcard considers regular files in that source only. No match gives E5007.
+  Read every file before publishing any folder or array. A failed or cancelled command leaves earlier results intact.
+  `replace=true` preserves other entries in the same folder.
+- Text columns use the detected types and units. Store absolute date-time seconds and keep the first finite timestamp as the plotting origin in the note.
+  Notes also include the original label, resolved settings and metadata lines.
+  Quick Plot records every accepted name explicitly and records only the options the user set.
+- `layout=matrix` combines columns of one type in row order. The column labels belong to x.
+  Store a shared unit when all units agree. Keep all original labels and units in the note.
+  A [NumPy file](npy.md) always supplies one array with its own type and dimensions.
+  Use one explicit name for a matrix or NumPy array, or infer it from the file stem.
 
 **Inferred names (M3).** When `names` is absent, use the column label for each array.
 For a matrix or a folder created by a wildcard, use the file name without its last extension.

@@ -1,3 +1,5 @@
+import { runImport } from "./imports";
+import { Sources } from "./source";
 import type { FitResult } from "./fit";
 import type { Hit } from "./hover";
 import { maxFileSize } from "./messages";
@@ -58,8 +60,18 @@ function send(message: WorkerMessage) {
 
 const CHUNK = 1024 * 1024;
 
-async function incremental(file: File) {
-  const reader = new CsvStream(file.size);
+// Keep the current plot until its replacement succeeds. The runner
+// already reserves the active command arrays and procedure snapshot.
+function importBudget(): number {
+  return Math.max(
+    0,
+    (functions?.procedure_budget() ?? 2_000_000_000) -
+      (table?.samples.stored_bytes() ?? 0),
+  );
+}
+
+async function incremental(file: File, budget: number) {
+  const reader = new CsvStream(file.size, budget);
   try {
     for (let start = 0; start < file.size; start += CHUNK) {
       const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
@@ -84,7 +96,10 @@ async function read(file: File, preview = false, overrides?: Overrides) {
   const { memory } = module;
   let input: CsvInput | undefined;
   try {
-    if (file.size > maxFileSize)
+    const budget = importBudget();
+    // The full reader reserves three input lengths for decoded text.
+    const inputSize = preview ? Math.min(file.size, SAMPLE) : file.size;
+    if (file.size > maxFileSize || inputSize > budget / 4)
       throw new Error("table exceeds the import memory budget");
     if (preview && file.size > SAMPLE) {
       // Never guess at the encoding of a partial line or split character.
@@ -92,18 +107,18 @@ async function read(file: File, preview = false, overrides?: Overrides) {
       checkCancelled();
       const end = first.lastIndexOf(10) + 1;
       if (!end) throw new Error("No complete rows in the preview");
-      input = new CsvInput(end);
+      input = new CsvInput(end, budget);
       new Uint8Array(memory.buffer, input.address(), end).set(
         first.subarray(0, end),
       );
     } else {
       if (!overrides && file.size > CHUNK) {
-        const reader = await incremental(file);
+        const reader = await incremental(file, budget);
         const result = reader?.finish(file.name, BigInt(file.lastModified));
         if (result) return result;
       }
       // Another format, or a late ambiguity. Full detection sees the entire file.
-      input = new CsvInput(file.size);
+      input = new CsvInput(file.size, budget);
       const address = input.address();
       for (let start = 0; start < file.size; start += CHUNK) {
         const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
@@ -288,13 +303,27 @@ async function plot(
 
 async function run(request: Request) {
   const { id } = request;
+  if (request.kind === "import") {
+    const module = await startup;
+    if (module instanceof Error) throw module;
+    functions ??= new FunctionSession();
+    const paths = await runImport(
+      functions,
+      module.memory,
+      new Sources(new Map(request.sources)),
+      request.command,
+      table?.samples.stored_bytes() ?? 0,
+      checkCancelled,
+    );
+    send({ kind: "imported", id, paths });
+    return;
+  }
   if (request.kind === "functions") {
     const module = await startup;
     if (module instanceof Error) throw module;
     functions ??= new FunctionSession();
     // Use the runner's estimate for the entire set before any Blob read.
-    let remaining =
-      functions.procedure_budget() - (table?.samples.stored_bytes() ?? 0);
+    let remaining = importBudget();
     for (const { file } of request.files) {
       const cost = FunctionSession.procedure_memory(file.size);
       if (cost === undefined || cost > remaining) {
@@ -363,7 +392,10 @@ async function run(request: Request) {
   if (request.kind === "select") return plot(id, table, request.selection);
   if (request.kind === "fit") {
     const fit = JSON.parse(
-      table.samples.quick_fit(JSON.stringify(request.options)),
+      table.samples.quick_fit(
+        JSON.stringify(request.options),
+        functions?.procedure_budget(),
+      ),
     ) as FitResult;
     send({ kind: "fit", id, fit });
     return;

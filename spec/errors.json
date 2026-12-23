@@ -238,6 +238,7 @@
     {
       "code": "E3008",
       "name": "name_exists",
+      "at": "the opening quote of the file name for load, otherwise the start of the name being created",
       "message": "'{name}' already exists",
       "doc": "A command that creates names fails if a name already exists. Add replace=true to replace it, if the command has that option. `array` and `let` replace without it. `source` can be run again with the same name.",
       "section": "language.md 5.4"

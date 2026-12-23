@@ -68,6 +68,14 @@ for (const name of ["compute", "render", "lang"]) {
       files.free();
       session.free();
     }
+    // The cells fit but there is no room left for the summary and notes.
+    const compact = new TextEncoder().encode("x,y\n1,2\n");
+    const limited = new module.CsvInput(compact.length, 2048);
+    new Uint8Array(memory.buffer, limited.address(), compact.length).set(compact);
+    assert.throws(() => limited.finish("compact.csv", 1n), /E5007:.*column summaries exceed/);
+    const limitedStream = new module.CsvStream(compact.length, 2048);
+    assert.equal(limitedStream.push(compact), true);
+    assert.throws(() => limitedStream.finish("compact.csv", 1n), /E5007:.*column summaries exceed/);
     const data = await readFile(new URL("../tests/import/datetime.csv", import.meta.url));
     const input = new module.CsvInput(data.length);
     new Uint8Array(memory.buffer, input.address(), data.length).set(data);

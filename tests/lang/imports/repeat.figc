@@ -1,0 +1,3 @@
+source raw
+load "pulse.csv" from=raw names=[x, rate, col3, col4, col5] into=root.scan1
+load "pulse.csv" from=raw format=csv layout=columns header=1 skip=0 sep=comma decimal=point comment="" encoding=utf8 missing=["-1"] names=[x, rate, col3, col4, col5] into=root.scan1 replace=true

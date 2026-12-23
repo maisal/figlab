@@ -1,0 +1,11 @@
+{
+  "doc": "Keep absolute seconds, units and text when replaying a table.",
+  "mode": "run",
+  "errors": [],
+  "outputs": [],
+  "arrays": {
+    "root.times.time": {"type": "datetime", "shape": [3], "coordinates": [null], "unit": "s", "values": [0, 1, 2]},
+    "root.times.rate": {"type": "float64", "shape": [3], "coordinates": [null], "unit": "Hz", "values": [1.5, "nan", 2.5]},
+    "root.times.group": {"type": "string", "shape": [3], "coordinates": [null], "unit": "label", "values": ["a", "b", "c"]}
+  }
+}

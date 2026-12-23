@@ -94,6 +94,12 @@ pub struct Array {
     pub data: Vec<u8>,
 }
 
+impl Array {
+    pub(crate) fn into_samples(self) -> io::Result<figlab_core::data::Samples> {
+        project::decode(self)
+    }
+}
+
 /// Read exactly one file. Pass the known file length and the remaining
 /// number of bytes available for the decoded array.
 pub fn read(mut input: impl Read, file_size: u64, budget: usize) -> io::Result<Array> {

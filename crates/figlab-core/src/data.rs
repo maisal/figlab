@@ -398,6 +398,27 @@ impl Array {
         self.column.take();
     }
 
+    pub(crate) fn preamble(&self) -> &[String] {
+        &self.preamble
+    }
+
+    /// Count retained buffers using the allocated capacities. Imported
+    /// columns share one preamble, so include it only once per file.
+    pub fn stored_bytes(&self, include_preamble: bool) -> usize {
+        let mut bytes = self
+            .bytes()
+            .saturating_add(self.unit.capacity())
+            .saturating_add(self.note.capacity());
+        if include_preamble {
+            for line in self.preamble.iter() {
+                bytes = bytes
+                    .saturating_add(TEXT_SLOT)
+                    .saturating_add(line.capacity());
+            }
+        }
+        bytes
+    }
+
     /// Read the note, including the original metadata lines of an import.
     pub fn note_lines(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.note.as_str()).chain(self.preamble.iter().map(String::as_str))

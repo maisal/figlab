@@ -1,0 +1,2 @@
+source raw
+load "precise.npy" from=raw names=[counts]

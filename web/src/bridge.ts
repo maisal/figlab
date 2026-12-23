@@ -1,3 +1,4 @@
+import type { Sources } from "./source";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import init, { Renderer, apply_operation, plot_width } from "../wasm/render.js";
@@ -35,6 +36,12 @@ export type View = {
   logY: boolean;
 };
 export interface PlotBridge {
+  /** Run one source or load command and return the committed project paths. */
+  runImport(
+    command: string,
+    sources: Pick<Sources, "entries">,
+    signal?: AbortSignal,
+  ): Promise<string[]>;
   /** Replace the full set of saved procedures and return the new editor entries. */
   replaceFunctions(files: readonly File[]): Promise<FunctionEntry[]>;
   /** Replace the current plot only after all graph operations succeed. */
@@ -110,7 +117,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   let opening: Promise<unknown> | undefined;
   function schedule<T>(
     task: () => Promise<T>,
-    kind: "open" | "select" | "read" | "functions" = "read",
+    kind: "open" | "select" | "read" | "functions" | "import" = "read",
   ) {
     const dependency =
       kind === "select" || kind === "read" ? opening : undefined;
@@ -128,7 +135,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     return result;
   }
 
-  function request(message: Request, options?: ImportOptions) {
+  function request(
+    message: Request,
+    options?: ImportOptions | { signal: AbortSignal; preview?: undefined },
+  ) {
     const cancel = () => {
       worker.postMessage({ kind: "cancel", id: message.id });
     };
@@ -140,6 +150,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       | { hits: Hit[] }
       | { fit: FitResult }
       | { functions: FunctionEntry[] }
+      | { paths: string[] }
     >((resolve, reject) => {
       options?.signal.throwIfAborted();
       options?.signal.addEventListener("abort", cancel, { once: true });
@@ -176,7 +187,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             );
             const length = renderer.draw_len();
             if (!options?.signal.aborted)
-              options?.preview(
+              options?.preview?.(
                 new DataView(memory.buffer, address, length),
                 data.rows,
               );
@@ -188,6 +199,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           }
         } else if (data.kind === "failed") reject(new Error(data.error));
         else if (
+          data.kind === "imported" ||
           data.kind === "functions" ||
           data.kind === "fit" ||
           data.kind === "hover" ||
@@ -256,6 +268,17 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   return {
+    runImport(command, sources, signal) {
+      const bindings = [...sources.entries()];
+      return schedule(async () => {
+        const data = await request(
+          { kind: "import", id: ++counter, command, sources: bindings },
+          signal && { signal },
+        );
+        if (!("paths" in data)) throw new Error("Missing import index");
+        return data.paths;
+      }, "import");
+    },
     replaceFunctions(snapshot) {
       const files = snapshot.map((file) => ({ name: file.name, file }));
       return schedule(async () => {

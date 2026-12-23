@@ -51,12 +51,20 @@ impl Host for TestHost {
         }
     }
 
-    async fn read_csv(&mut self, source: &str, file: &str) -> Result<Input, String> {
+    async fn files(&mut self, _: &str) -> Result<Vec<String>, String> {
+        Ok(vec![
+            "utf8_bom.csv".into(),
+            "new.csv".into(),
+            "bad.csv".into(),
+        ])
+    }
+
+    async fn read_file(&mut self, source: &str, file: &str, _: usize) -> Result<Input, String> {
         self.events.borrow_mut().push("read");
         assert_eq!(source, "raw");
         let bytes = match file {
             "utf8_bom.csv" => CSV,
-            "bad.csv" => b"x,y\n1,2\n3,broken\n",
+            "bad.csv" => b"x,y\n1,2\n3,4,5\n",
             "new.csv" => b"newColumn,time\n3,4\n",
             _ => return Err("cannot open file".into()),
         };
@@ -228,7 +236,9 @@ fn waits_for_each_graph_reply_and_keeps_resolved_paths() {
     let x = session.store().array(trace.x.as_str()).unwrap().array;
     let y = session.store().array(trace.y.as_str()).unwrap().array;
     assert_eq!((x.len(), y.len()), (20, 20));
-    assert!(y.note.contains("modified_ms=42"));
+    let note: Value = serde_json::from_str(&y.note).unwrap();
+    assert_eq!(note["modified_ms"], 42);
+    assert_eq!(note["settings"]["bom"], true);
     for (i, time, signal) in [(0, 0.0, -0.0055), (15, 1.5, 1.0048), (19, 1.9, 0.962)] {
         assert_eq!((x.values()[i], y.values()[i]), (time, signal));
     }
@@ -334,7 +344,7 @@ fn checks_command_table_before_subset_and_name_resolution() {
         ("graph g font=\"Other\" width=1mm", "E5011", 1),
         ("let a = unknown + 1", "E3001", 9),
         ("load \"../a\" from=q", "E5011", 1),
-        ("load \"*.csv\" from=q", "E5011", 1),
+        ("load \"*.csv\" from=q", "E3001", 19),
         ("export g \"../a.svg\"", "E5011", 1),
         ("export g \"a.pdf\"", "E5011", 1),
         ("export g (name + \".svg\")", "E5011", 1),
@@ -933,4 +943,183 @@ fn direct_copies_between_signed_and_unsigned_arrays_check_every_integer() {
             "{script}"
         );
     }
+}
+
+fn pending(session: &Session, script: &str, names: &[&str]) -> figlab_runner::Import {
+    let mut op = session.start_import(script.as_bytes()).unwrap();
+    op.select(names.iter().map(|name| (*name).into()).collect())
+        .unwrap();
+    op
+}
+
+fn input(bytes: &[u8]) -> Input {
+    Input {
+        bytes: bytes.into(),
+        modified_ms: -42,
+    }
+}
+
+#[test]
+fn imported_notes_and_units_survive_explicit_names_and_retained_metadata() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    let mut op = pending(
+        &session,
+        r#"load "data.txt" from=raw header=2 skip=1 sep=semicolon decimal=comma missing=["off"] names=[stamp, value, text] into=root.scan"#,
+        &[],
+    );
+    op.push(input(include_bytes!(
+        "../../../tests/lang/imports/inputs/raw/time.txt"
+    )))
+    .unwrap();
+    op.commit(&mut session).unwrap();
+    let column = session.store().data("scan.stamp").unwrap();
+    assert_eq!(column.unit(), "s");
+    let mut lines = column.note_lines();
+    let note: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(note["file"], "data.txt");
+    assert_eq!(note["modified_ms"], -42);
+    assert_eq!(note["settings"]["missing"], json!(["off"]));
+    assert_eq!(note["settings"]["decimal"], "comma");
+    assert_eq!(note["settings"]["header"], 2);
+    assert_eq!(note["label"], "time");
+    assert_eq!(note["origin"], 0.0);
+    assert_eq!(lines.collect::<Vec<_>>(), ["position 1"]);
+    assert_eq!(session.store().current_folder(), "root");
+}
+
+#[test]
+fn wildcard_failure_cancellation_and_memory_limits_keep_the_previous_state() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    let script = r#"load "scan*.*" from=raw into=scans replace=true"#;
+    let files = ["scan2.npy", "other.csv", "scan1.csv"];
+    let mut op = pending(&session, script, &files);
+    assert_eq!(op.next_file(), Some("scan1.csv"));
+    op.push(input(b"x,y\n1,2\n")).unwrap();
+    assert_eq!(op.next_file(), Some("scan2.npy"));
+    drop(op);
+    assert!(session.store().resolve("scans").is_err());
+
+    let mut op = pending(&session, script, &files);
+    op.push(input(b"x,y\n1,2\n")).unwrap();
+    let error = op.push(input(b"bad NumPy header")).unwrap_err();
+    assert_eq!(error.code, "E5007");
+    assert!(error.message.contains("scan2.npy"));
+    assert_eq!(op.commit(&mut session).unwrap_err().code, "E5007");
+    assert!(session.store().resolve("scans").is_err());
+
+    let mut op = pending(&session, script, &files);
+    op.reserve(1_999_999_998);
+    assert_eq!(op.input_limit(), 0);
+    assert_eq!(op.push(input(CSV)).unwrap_err().code, "E5007");
+    assert!(session.store().resolve("scans").is_err());
+}
+
+#[test]
+fn replacement_does_not_hide_name_conflicts_or_erase_unrelated_arrays() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    let script = r#"load "scan.csv" from=raw into=scan replace=true"#;
+    let mut op = pending(&session, script, &[]);
+    op.push(input(b"a,b,c\n1,2,3\n")).unwrap();
+    op.commit(&mut session).unwrap();
+    for (labels, code) in [("rate,rate", "E3008"), ("rate,Rate", "E3003")] {
+        let mut op = pending(&session, script, &[]);
+        assert_eq!(
+            op.push(input(format!("{labels}\n4,5\n").as_bytes()))
+                .unwrap_err()
+                .code,
+            code
+        );
+    }
+    let mut op = pending(&session, script, &[]);
+    op.push(input(b"a,B\n4,5\n")).unwrap();
+    assert_eq!(op.commit(&mut session).unwrap_err().code, "E3003");
+    assert_eq!(
+        session.store().array("scan.a").unwrap().array.values(),
+        [1.0]
+    );
+    let mut op = pending(&session, script, &[]);
+    op.push(input(b"a,b\n4,5\n")).unwrap();
+    op.commit(&mut session).unwrap();
+    assert_eq!(
+        session.store().array("scan.a").unwrap().array.values(),
+        [4.0]
+    );
+    assert_eq!(
+        session.store().array("scan.c").unwrap().array.values(),
+        [3.0]
+    );
+}
+
+#[test]
+fn wildcard_stem_conflicts_and_missing_matches_fail_before_read() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    for (names, code) in [
+        (vec!["run.csv", "run.npy"], "E3008"),
+        (vec!["run.csv", "runA.csv", "runa.txt"], "E3003"),
+        (vec!["other.csv"], "E5007"),
+    ] {
+        let mut op = session
+            .start_import(br#"load "run*.*" from=raw replace=true"#)
+            .unwrap();
+        let error = op
+            .select(names.into_iter().map(String::from).collect())
+            .unwrap_err();
+        assert_eq!(error.code, code);
+    }
+}
+
+#[test]
+fn registration_checks_project_names_before_requesting_access() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(&mut session, &mut host, b"source raw").unwrap();
+    for command in ["source RAW", "source CON"] {
+        let error = run(&mut session, &mut host, command.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), ("E5007", 8));
+    }
+    assert_eq!(*host.events.borrow(), ["source"]);
+    assert_eq!(session.sources().collect::<Vec<_>>(), ["raw"]);
+}
+
+#[test]
+fn command_budget_includes_settings_retained_by_every_column() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    let before = session.procedure_budget();
+    let script = format!(
+        r#"load "text.NpY" from=raw format=csv missing=["{}"]"#,
+        "z".repeat(100_000)
+    );
+    let mut op = pending(&session, &script, &[]);
+    op.push(input(b"a,b,c\n1,2,3\n")).unwrap();
+    op.commit(&mut session).unwrap();
+    assert!(before - session.procedure_budget() >= 300_024);
+}
+
+#[test]
+fn reject_retained_note_capacity_before_commit() {
+    let mut session = Session::default();
+    run(&mut session, &mut TestHost::default(), b"source raw").unwrap();
+    let comment = format!("//{}", "a".repeat(3_905_398));
+    session
+        .replace_functions([("memo.figf".into(), comment.into_bytes())].into())
+        .unwrap();
+    let before = session.procedure_budget();
+    assert_eq!(before, 431_104);
+    // The serialized note lengths fit, but their retained buffers do not.
+    let script = format!(
+        r#"load "data.csv" from=raw missing=["{}"]"#,
+        "a".repeat(100_000)
+    );
+    let mut op = pending(&session, &script, &[]);
+    let error = op.push(input(b"x,y,z\n1,2,3\n")).unwrap_err();
+    assert_eq!(error.code, "E5007");
+    assert!(error.message.contains("memory budget"));
+    assert!(op.commit(&mut session).is_err());
+    assert!(session.store().resolve("x").is_err());
+    assert_eq!(session.procedure_budget(), before);
 }

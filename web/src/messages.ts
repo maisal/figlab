@@ -1,3 +1,4 @@
+import type { SourceBinding } from "./source";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
 import type { GraphOperation, Trace } from "./graph";
@@ -48,6 +49,12 @@ export type Target = {
 
 export type HoverPaths = [Trace["x"], Trace["y"]][];
 export type Request =
+  | {
+      kind: "import";
+      id: number;
+      command: string;
+      sources: [string, SourceBinding][];
+    }
   | { kind: "functions"; id: number; files: { name: string; file: Blob }[] }
   | { kind: "fit"; id: number; options: FitRequest }
   | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
@@ -84,6 +91,7 @@ export type Applied = {
 export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
+  | { kind: "imported"; id: number; paths: string[] }
   | { kind: "functions"; id: number; functions: FunctionEntry[] }
   | { kind: "fit"; id: number; fit: FitResult }
   | { kind: "hover"; id: number; hits: Hit[] }

@@ -1,7 +1,7 @@
 //! Read a common numeric table once, without retaining the source bytes.
 
 use super::{
-    Column, ColumnData, Decimal, Encoding, Separator, Settings, Table, check_size, reserved,
+    Column, ColumnData, Decimal, Encoding, Separator, Settings, Table, check_budget, reserved,
 };
 use crate::import::number;
 
@@ -15,6 +15,7 @@ const MAX_RECORD: usize = 64 * 1024;
 /// Dropping the reader cancels the import without publishing any columns.
 pub struct NumericStream {
     size: usize,
+    budget: usize,
     remaining: Option<usize>,
     partial: Vec<u8>,
     table: Option<Table>,
@@ -23,8 +24,15 @@ pub struct NumericStream {
 impl NumericStream {
     /// Start a file of exactly `file_size` bytes, including any byte order mark.
     pub fn new(file_size: usize) -> Self {
+        Self::with_budget(file_size, super::BUDGET)
+    }
+
+    /// Check the header and each growing column against the remaining
+    /// budget while the active project and previous plot are still live.
+    pub fn with_budget(file_size: usize, budget: usize) -> Self {
         Self {
             size: file_size,
+            budget: budget.min(super::BUDGET),
             remaining: Some(file_size),
             partial: Vec::new(),
             table: None,
@@ -65,6 +73,7 @@ impl NumericStream {
             record(
                 &mut self.table,
                 self.size,
+                self.budget,
                 line.strip_suffix(b"\r").unwrap_or(line),
             )?;
             self.partial.clear();
@@ -79,16 +88,16 @@ impl NumericStream {
             return None;
         }
         if !self.partial.is_empty() {
-            record(&mut self.table, self.size, &self.partial)?;
+            record(&mut self.table, self.size, self.budget, &self.partial)?;
         }
         self.table.filter(|table| table.rows > 0)
     }
 }
 
-fn record(table: &mut Option<Table>, size: usize, bytes: &[u8]) -> Option<()> {
+fn record(table: &mut Option<Table>, size: usize, budget: usize, bytes: &[u8]) -> Option<()> {
     let line = str::from_utf8(bytes).ok()?;
     let Some(table) = table else {
-        *table = Some(header(size, line)?);
+        *table = Some(header(size, budget, line)?);
         return Some(());
     };
     if line.is_empty() {
@@ -96,7 +105,7 @@ fn record(table: &mut Option<Table>, size: usize, bytes: &[u8]) -> Option<()> {
     }
     // Count the header and the incoming row. Use the same memory check as
     // full detection before any column grows.
-    check_size(size, size, table.columns.len(), table.rows + 2, 0).ok()?;
+    check_budget(size, size, table.columns.len(), table.rows + 2, 0, budget).ok()?;
     let mut fields = line.split(',');
     for column in &mut table.columns {
         let value = number(fields.next()?)?;
@@ -114,7 +123,7 @@ fn record(table: &mut Option<Table>, size: usize, bytes: &[u8]) -> Option<()> {
     Some(())
 }
 
-fn header(size: usize, line: &str) -> Option<Table> {
+fn header(size: usize, budget: usize, line: &str) -> Option<Table> {
     let bom = line.starts_with('\u{feff}');
     let line = line.strip_prefix('\u{feff}').unwrap_or(line);
     // Comma must win every delimiter tie. Tab and semicolon both have
@@ -126,7 +135,7 @@ fn header(size: usize, line: &str) -> Option<Table> {
     if width < 2 || line.split(',').all(|field| number(field).is_some()) {
         return None;
     }
-    check_size(size, size, width, 1, 0).ok()?;
+    check_budget(size, size, width, 1, 0, budget).ok()?;
     let mut columns = reserved(width).ok()?;
     for label in line.split(',') {
         columns.push(Column {

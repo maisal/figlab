@@ -237,6 +237,12 @@ fn unique<'a>(names: impl IntoIterator<Item = &'a str>, procedure: bool) -> io::
     Ok(())
 }
 
+/// Check source names before registration using the same portability
+/// rules as the project manifest.
+pub fn validate_source_names<'a>(names: impl IntoIterator<Item = &'a str>) -> io::Result<()> {
+    unique(names, false)
+}
+
 /// Check one complete set of procedure file names before loading it.
 /// Use bare UTF-8 names with a .figf suffix. Reject hidden files, path
 /// separators, device names and names that differ only in case.
@@ -339,7 +345,7 @@ impl Project {
         if size > LIMIT {
             return Err(invalid("project data exceeds the memory budget"));
         }
-        unique(self.sources.iter().map(String::as_str), false)?;
+        validate_source_names(self.sources.iter().map(String::as_str))?;
         let files: Vec<_> = self
             .procedures
             .values()

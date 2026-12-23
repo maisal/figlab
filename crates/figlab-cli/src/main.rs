@@ -103,8 +103,17 @@ impl Host for Project {
             .map_err(|e| e.kind().to_string())
     }
 
-    async fn read_csv(&mut self, source: &str, file: &str) -> Result<Input, String> {
-        files::read_csv(source, file).map_err(|e| e.kind().to_string())
+    async fn files(&mut self, source: &str) -> Result<Vec<String>, String> {
+        files::list(source).map_err(|e| e.kind().to_string())
+    }
+
+    async fn read_file(
+        &mut self,
+        source: &str,
+        file: &str,
+        budget: usize,
+    ) -> Result<Input, String> {
+        files::read_file(source, file, budget).map_err(|e| e.to_string())
     }
 
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {

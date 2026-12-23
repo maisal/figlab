@@ -61,6 +61,16 @@ fn samples<T: LittleEndian>(mut input: impl Read, n: usize) -> io::Result<Vec<T>
 // together. Dates use binary64 seconds, distinguished by the JSON sidecar.
 macro_rules! numeric {
     ($($kind:ident: $dtype:ident => $name:literal),+ $(,)?) => {
+        // The external format alone has no date-time sidecar. Take
+        // the first spelling of a type (binary64 for F64).
+        pub(super) fn decode(input: super::Array) -> io::Result<Samples> {
+            let n = input.data.len() / input.dtype.width();
+            $(if input.dtype == DType::$dtype {
+                return Ok(Samples::$kind(samples(&input.data[..], n)?));
+            })+
+            Err(invalid("unknown NumPy type"))
+        }
+
         pub(crate) fn kind(samples: &Samples) -> &'static str {
             match samples {
                 $(Samples::$kind(_) => $name,)+

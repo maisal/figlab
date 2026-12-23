@@ -6,14 +6,15 @@
 mod builtin;
 mod eval;
 mod functions;
+mod imports;
 pub use functions::FunctionErrors;
+pub use imports::Import;
 pub mod points;
 mod prepare;
 pub use figlab_lang::{error_summary, functions::procedure_memory};
 
-use figlab_core::store::{OnConflict, Store};
+use figlab_core::store::Store;
 use figlab_graph::{GraphError, Operation};
-use figlab_io::{FileMetadata, ImportError, import_csv};
 use figlab_lang::{
     help::{Catalog, Page},
     lexer::{Diagnostic, Position},
@@ -56,9 +57,15 @@ pub trait Host {
     fn show_help(&mut self, page: Page<'_>);
     /// Verify that the named source directory is accessible.
     fn check_source(&mut self, source: &str) -> impl Future<Output = Result<(), String>>;
-    /// Read a single file from a registered source.
-    fn read_csv(&mut self, source: &str, file: &str)
-    -> impl Future<Output = Result<Input, String>>;
+    /// List regular file names in the registered source, without following links.
+    fn files(&mut self, source: &str) -> impl Future<Output = Result<Vec<String>, String>>;
+    /// Read a single file within the current import budget.
+    fn read_file(
+        &mut self,
+        source: &str,
+        file: &str,
+        budget: usize,
+    ) -> impl Future<Output = Result<Input, String>>;
     /// Apply one operation on the owner of the graph model (ADR 0016).
     fn apply(&mut self, operation: Operation) -> impl Future<Output = Result<(), GraphError>>;
     /// Resolve the graph, select its data at export resolution and write the SVG.
@@ -199,49 +206,7 @@ impl Session {
                 })?;
                 host.show_help(page);
             }
-            Action::Source(name) => {
-                if !self.sources.contains(name.text) {
-                    host.check_source(name.text)
-                        .await
-                        .map_err(|e| RunError::file(name.start, name.text, e))?;
-                    self.sources.insert(name.text.into());
-                }
-            }
-            Action::Load {
-                source,
-                file,
-                at,
-                replace,
-            } => {
-                if !self.sources.contains(source.text) {
-                    return Err(RunError::new(
-                        "E3001",
-                        source.start,
-                        format!("undefined source '{}'", source.text),
-                    ));
-                }
-                let input = host
-                    .read_csv(source.text, &file)
-                    .await
-                    .map_err(|e| RunError::file(at, &file, e))?;
-                let meta = FileMetadata {
-                    name: &file,
-                    modified_ms: input.modified_ms,
-                };
-                let conflict = if replace {
-                    OnConflict::Replace
-                } else {
-                    OnConflict::Reject
-                };
-                import_csv(&mut self.store, &input.bytes[..], meta, conflict).map_err(
-                    |e| match e {
-                        ImportError::File { reason, .. } => RunError::file(at, &file, reason),
-                        ImportError::Name(error) => {
-                            RunError::new(error.code(), at, error_summary(error.code()))
-                        }
-                    },
-                )?;
-            }
+            Action::Source(_) | Action::Load { .. } => self.import(host, action).await?,
             Action::Graph { graph, at, replace } => {
                 host.apply(Operation::CreateGraph {
                     graph: *graph,

@@ -33,7 +33,7 @@ impl FunctionFiles {
 /// The active session is unchanged if reading or checking a save fails.
 #[derive(Default)]
 #[wasm_bindgen]
-pub struct FunctionSession(Session);
+pub struct FunctionSession(pub(super) Session);
 
 #[wasm_bindgen]
 impl FunctionSession {
