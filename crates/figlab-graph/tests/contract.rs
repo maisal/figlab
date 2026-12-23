@@ -336,3 +336,20 @@ fn bar_graphs_check_trace_modes_and_histogram_size_on_read_and_apply() {
     let line = change(&Model::default(), create("fig1", false));
     assert_eq!(apply(&line, bar("foo", false)).unwrap_err().code(), "E4005");
 }
+
+#[test]
+fn the_overlay_path_round_trips_in_the_trace_and_inverse() {
+    let original = change(&Model::default(), create("fig1", false));
+    let before = change(&original, plot("signal", "root.signal", false));
+    let mut wire = to_value(plot("signal", "root.signal", true)).unwrap();
+    for path in [json!(null), json!(""), json!("fit1"), json!("root..fit1")] {
+        wire["trace"]["overlay"] = path;
+        assert!(from_value::<Operation>(wire.clone()).is_err());
+    }
+    wire["trace"]["overlay"] = json!("root.scan.fit1");
+    let after = change(&before, from_value(wire.clone()).unwrap());
+    let value = to_value(&after).unwrap();
+    assert_eq!(value[0]["traces"][0], wire["trace"]);
+    assert_eq!(from_value::<Model>(value).unwrap(), after);
+    assert_eq!(change(&after, plot("signal", "root.signal", true)), before);
+}

@@ -112,7 +112,7 @@
         "type": "array",
         "items": {
           "type": "object",
-          "properties": { "style": { "type": "object", "properties": { "mode": { "const": "bars" } } } }
+          "properties": { "overlay": false, "style": { "type": "object", "properties": { "mode": { "const": "bars" } } } }
         }
       }
     },
@@ -182,6 +182,7 @@
         "xAxis": { "const": "bottom" },
         "yAxis": { "const": "left" },
         "visible": { "type": "boolean", "default": true },
+        "overlay": { "$ref": "#/$defs/path", "description": "Absolute fit result folder for a line trace." },
         "style": {
           "type": "object",
           "additionalProperties": false,

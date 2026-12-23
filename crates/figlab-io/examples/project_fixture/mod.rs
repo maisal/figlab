@@ -100,11 +100,24 @@ pub fn sample() -> Project {
             .insert_array(name, Array::new(Shape::Vector(3), samples).unwrap(), Reject)
             .unwrap();
     }
+    // A line overlay is reconstructed from the folder, independently of
+    // the observed signal samples and the current working folder.
+    store.create_folder("result", Reject).unwrap();
+    store
+        .insert_variable("result.model_name", Variable::Text("line".into()), Reject)
+        .unwrap();
+    for (key, value) in [("a", 1.), ("b", 2.), ("range_min", 0.), ("range_max", 2.)] {
+        store
+            .insert_variable(&format!("result.{key}"), Variable::Number(value), Reject)
+            .unwrap();
+    }
+    let mut trace = Trace::line("t1", "root.scan.energy", "root.scan.signal").unwrap();
+    trace.overlay = Some("root.scan.result".to_owned().try_into().unwrap());
     project.graphs = apply(
         &Model::try_from(vec![Graph::new("fig1", "60mm", "45mm").unwrap()]).unwrap(),
         Operation::AddTrace {
             graph: Name::new("fig1").unwrap(),
-            trace: Trace::line("t1", "root.scan.energy", "root.scan.signal").unwrap(),
+            trace,
             replace: false,
         },
     )

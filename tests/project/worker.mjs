@@ -32,6 +32,32 @@ function open(changes) {
   );
 }
 
+const wrongCalendar = parse("graphs/fig1.json");
+wrongCalendar.axes.xTimeOrigin = 1735775999;
+assert.throws(
+  () => open({ "graphs/fig1.json": json(wrongCalendar) }),
+  /calendar axis/,
+);
+
+const reopened = open({});
+try {
+  // The first valid timestamp is 1700000000.125. Never truncate it.
+  assert.throws(() => reopened.create_graph("when", false, false), /E4005/);
+  const elapsed = JSON.parse(reopened.create_graph("when", false, true));
+  assert.equal(elapsed.graph.axes.xTimeOrigin, undefined);
+  assert.equal(elapsed.graph.axes.bottom.label, "when (elapsed s)");
+  const folder = parse("graphs/fig1.json").traces[0].overlay;
+  assert.equal(folder, "root.scan.result");
+  const curve = reopened.fitOverlay(folder);
+  assert.ok(curve instanceof Float64Array);
+  assert.equal(curve.length, 2050);
+  assert.deepEqual([...curve.slice(0, 2)], [0, 1]);
+  assert.deepEqual([...curve.slice(-2)], [2, 5]);
+  assert.throws(() => reopened.fitOverlay("root.scan.missing"), /E3001/);
+} finally {
+  reopened.free();
+}
+
 const root = parse("data/_folder.json");
 root.children.push({ kind: "array", name: "when", text: false });
 const mixed = open({

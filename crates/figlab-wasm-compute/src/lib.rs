@@ -4,6 +4,8 @@ mod bars;
 mod fit;
 mod functions;
 mod imports;
+#[cfg(feature = "projects")]
+mod overlay;
 mod overrides;
 #[cfg(feature = "projects")]
 mod project;
@@ -467,7 +469,10 @@ impl Samples {
             if elapsed {
                 graph.axes.bottom.label = format!("{x} (elapsed s)");
             } else {
-                graph.axes.x_time_origin = Some(origin as i64);
+                graph.axes.x_time_origin =
+                    Some(figlab_graph::Axes::calendar_origin(origin).ok_or_else(|| {
+                        JsError::new("E4005: use elapsed seconds for this time origin")
+                    })?);
             }
         }
         if multiple {

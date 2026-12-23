@@ -45,6 +45,8 @@ pub enum ExportError {
     LengthMismatch,
     /// A saved calendar no longer matches the current X data.
     InvalidCalendar,
+    /// A saved fit no longer describes a valid overlay.
+    Overlay(figlab_core::fit::OverlayError),
     /// The output could not be written.
     File(String),
 }
@@ -327,11 +329,79 @@ impl Session {
                 .await
                 .map_err(|e| RunError::graph(graph.start, e))?;
             }
+            Action::Overlay {
+                graph,
+                trace,
+                folder,
+                at,
+            } => {
+                let target = target_graph(host, graph).await?;
+                let mut line = target
+                    .traces()
+                    .iter()
+                    .find(|t| t.id.as_str() == trace.text)
+                    .ok_or_else(|| {
+                        RunError::new(
+                            "E3001",
+                            trace.start,
+                            format!("undefined trace '{}'", trace.text),
+                        )
+                    })?
+                    .clone();
+                if let Some(path) = &folder {
+                    if let Some(bars) = &target.axes.bars {
+                        let code = if bars.labels().is_some() {
+                            "E5010"
+                        } else {
+                            "E4005"
+                        };
+                        return Err(RunError::new(code, at, "a fit overlay needs a line trace"));
+                    }
+                    // Inputs may have changed since the plot command. Keep
+                    // clearing possible even if the saved binding is stale.
+                    let rows = |name: &str| {
+                        self.store.array(name).map(|c| c.array.len()).map_err(|e| {
+                            RunError::new(
+                                e.code(),
+                                trace.start,
+                                format!("{} '{}'", error_summary(e.code()), name),
+                            )
+                        })
+                    };
+                    if rows(line.x.as_str())? != rows(line.y.as_str())? {
+                        return Err(RunError::new(
+                            "E5003",
+                            trace.start,
+                            "trace arrays have different lengths",
+                        ));
+                    }
+                    if !points::calendar_matches(&self.store, &target, None) {
+                        return Err(RunError::new(
+                            "E4005",
+                            at,
+                            "the calendar axis no longer matches the X column and origin",
+                        ));
+                    }
+                    figlab_core::fit::stored_overlay(&self.store, path.as_str())
+                        .map_err(|e| RunError::new(e.code(), at, e.to_string()))?;
+                }
+                line.overlay = folder;
+                host.apply(Operation::AddTrace {
+                    graph: target.id,
+                    trace: line,
+                    replace: true,
+                })
+                .await
+                .map_err(|e| RunError::graph(trace.start, e))?;
+            }
             Action::Export { graph, file, at } => {
                 host.export_svg(graph.text, &file, &self.store, self.procedure_budget())
                     .await
                     .map_err(|error| match error {
                         ExportError::Graph(error) => RunError::graph(graph.start, error),
+                        ExportError::Overlay(e) => {
+                            RunError::new(e.code(), graph.start, e.to_string())
+                        }
                         ExportError::InvalidCalendar => RunError::new(
                             "E4005",
                             graph.start,

@@ -207,3 +207,47 @@ fn reject_unsafe_output_before_staging() {
     assert!(project.stage(&mut files, 1).is_err());
     assert!(files.0.is_empty());
 }
+
+#[test]
+fn check_the_calendar_against_the_bound_x_column_on_save_and_open() {
+    use figlab_core::store::OnConflict::Replace;
+    const ORIGIN: i64 = 1735775999;
+    let mut project = sample();
+    let mut graph = project.graphs.get("fig1").unwrap().clone();
+    assert!(graph.traces()[0].overlay.is_some());
+    graph.axes.x_time_origin = Some(ORIGIN);
+    project.graphs = vec![graph].try_into().unwrap();
+    // A numeric vector is never a calendar input, even at the right length.
+    let mut files = Files::default();
+    assert!(project.stage(&mut files, 1).is_err());
+    assert!(files.0.is_empty());
+    corrupt("graphs/fig1.json", |v| {
+        v["axes"]["xTimeOrigin"] = json!(ORIGIN)
+    });
+
+    // Skip a leading missing cell when checking the first valid timestamp.
+    let times = |origin: i64| {
+        Array::new(
+            Shape::Vector(3),
+            Samples::DateTime(vec![f64::NAN, origin as f64, (origin + 1) as f64]),
+        )
+        .unwrap()
+    };
+    project
+        .store
+        .insert_array("energy", times(ORIGIN), Replace)
+        .unwrap();
+    project.stage(&mut files, 1).unwrap();
+    let loaded = Project::read(&files).unwrap();
+    assert_eq!(loaded.graphs, project.graphs);
+    project
+        .store
+        .insert_array("energy", times(ORIGIN - 1), Replace)
+        .unwrap();
+    assert!(project.stage(&mut Files::default(), 2).is_err());
+    let graph = files.0.get_mut("graphs/fig1.json").unwrap();
+    let mut value: Value = serde_json::from_slice(graph).unwrap();
+    value["axes"]["xTimeOrigin"] = json!(ORIGIN + 1);
+    *graph = serde_json::to_vec(&value).unwrap();
+    assert!(Project::read(&files).is_err());
+}

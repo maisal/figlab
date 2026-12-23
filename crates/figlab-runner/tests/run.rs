@@ -1775,3 +1775,217 @@ fn fit_points_at_the_missing_folder_or_the_conflicting_name() {
     }
     assert_eq!(host.log.len(), 1);
 }
+
+fn overlay_session() -> (Session, TestHost) {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    run(
+        &mut session,
+        &mut host,
+        b"array x = [0, 1, 2, 3]
+array y = [2, 5, 8, 11]
+array err = [1, 1, 1, 0]
+graph fig1 width=60mm height=45mm
+plot fig1 y vs x as=\"signal\" color=blue",
+    )
+    .unwrap();
+    session.store_mut().set_unit("y", "Hz".into()).unwrap();
+    run(
+        &mut session,
+        &mut host,
+        br#"fit y vs x model=line range=0..2 sigma=err into=fit1
+style fig1 signal overlay="root.fit1""#,
+    )
+    .unwrap();
+    (session, host)
+}
+
+#[test]
+fn rejected_overlay_edits_preserve_the_existing_binding_and_undo_stack() {
+    let (mut session, mut host) = overlay_session();
+    let original = host.model.clone();
+    let undo = host.undo.len();
+    let target = r#"style fig1 signal overlay="root.fit1""#;
+    for (script, expected) in [
+        (r#"style missing signal overlay="root.fit1""#, "E3001"),
+        (r#"style fig1 y overlay="root.fit1""#, "E3001"),
+        (r#"style fig1 signal overlay="root.missing""#, "E3001"),
+        (r#"style fig1 signal overlay="root.x""#, "E4004"),
+        (r#"style fig1 signal overlay="fit1""#, "E4005"),
+        (r#"style fig1 signal[1] overlay="root.fit1""#, "E4005"),
+        (r#"style fig1 signal overlay="root.fit1.err""#, "E3001"),
+        (
+            r#"style fig1 signal color=red overlay="root.fit1""#,
+            "E5011",
+        ),
+    ] {
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!(error.code, expected, "{script}");
+    }
+    run(&mut session, &mut host, b"array x = [1, 2]").unwrap();
+    assert_eq!(
+        run(&mut session, &mut host, target.as_bytes())
+            .unwrap_err()
+            .code,
+        "E5003"
+    );
+    assert_eq!(host.model, original);
+    assert_eq!(host.undo.len(), undo);
+    run(&mut session, &mut host, br#"style fig1 signal overlay="""#).unwrap();
+    assert!(
+        host.model.get("fig1").unwrap().traces()[0]
+            .overlay
+            .is_none()
+    );
+    assert_eq!(
+        apply(&host.model, host.undo.pop().unwrap()).unwrap().0,
+        original
+    );
+    assert_eq!(fit_number(&session, "fit1.npts"), 3.);
+}
+
+#[test]
+fn a_failed_refit_retains_the_curve_and_a_successful_refit_refreshes_it() {
+    use figlab_core::fit::stored_overlay;
+    let (mut session, mut host) = overlay_session();
+    let original = host.model.clone();
+    let path = original.get("fig1").unwrap().traces()[0]
+        .overlay
+        .as_ref()
+        .unwrap()
+        .as_str();
+    let first = stored_overlay(session.store(), path).unwrap();
+    assert_eq!((first[0], first[2048]), (0., 2.));
+    let e = run(
+        &mut session,
+        &mut host,
+        b"fit y vs x model=line range=1..3 sigma=err into=fit1 replace=true",
+    )
+    .unwrap_err();
+    assert_eq!(e.code, "E5014");
+    assert_eq!(stored_overlay(session.store(), path).unwrap(), first);
+    run(
+        &mut session,
+        &mut host,
+        b"fit y vs x model=line range=1..3 into=fit1 replace=true",
+    )
+    .unwrap();
+    let second = stored_overlay(session.store(), path).unwrap();
+    assert_eq!((second[0], second[2048]), (1., 3.));
+    assert_eq!(host.model, original);
+}
+
+#[test]
+fn project_io_preserves_the_fit_binding_results_labels_and_units() {
+    use figlab_io::project::{Folder, Project, Stage};
+    use std::{
+        collections::BTreeMap,
+        io::{self, Read, Write},
+    };
+    #[derive(Default)]
+    struct Files(BTreeMap<String, Vec<u8>>);
+    impl Stage for Files {
+        fn file(
+            &mut self,
+            path: &str,
+            encode: &dyn Fn(&mut dyn Write) -> io::Result<()>,
+        ) -> io::Result<()> {
+            encode(self.0.entry(path.into()).or_default())
+        }
+    }
+    impl Folder for Files {
+        fn file(&self, path: &str) -> io::Result<(u64, Box<dyn Read + '_>)> {
+            let bytes = self.0.get(path).ok_or(io::ErrorKind::NotFound)?;
+            Ok((bytes.len() as u64, Box::new(bytes.as_slice())))
+        }
+    }
+    let (mut session, host) = overlay_session();
+    let mut p = Project::new(1);
+    p.store = std::mem::take(session.store_mut());
+    p.graphs = host.model;
+    let mut files = Files::default();
+    p.stage(&mut files, 1).unwrap();
+    let reopened = Project::read(&files).unwrap();
+    assert_eq!(reopened.graphs, p.graphs);
+    let trace = &reopened.graphs.get("fig1").unwrap().traces()[0];
+    let path = trace.overlay.as_ref().unwrap().as_str();
+    assert_eq!(path, "root.fit1");
+    assert_eq!(
+        figlab_core::fit::stored_overlay(&reopened.store, path).unwrap(),
+        figlab_core::fit::stored_overlay(&p.store, path).unwrap()
+    );
+    for name in ["fit1.curve", "fit1.resid"] {
+        assert_eq!(reopened.store.data(name).unwrap().unit(), "Hz");
+    }
+    for labels in reopened.store.data("fit1.covar").unwrap().labels() {
+        assert_eq!(labels.as_ref().unwrap().as_slice(), ["a", "b"]);
+    }
+    let graph = files.0.get_mut("graphs/fig1.json").unwrap();
+    *graph = String::from_utf8(graph.clone())
+        .unwrap()
+        .replace("root.fit1", "root.missing")
+        .into_bytes();
+    assert!(Project::read(&files).is_err());
+    p.store
+        .create_folder("fit1", figlab_core::store::OnConflict::Replace)
+        .unwrap();
+    assert!(p.stage(&mut Files::default(), 2).is_err());
+}
+
+#[test]
+fn binding_checks_the_complete_model_and_range_before_updating_the_graph() {
+    for (edit, expected) in [
+        ("fit1.b = nan", "E4005"),
+        ("fit1.model_name = \"badModel\"", "E4005"),
+        ("fit1.range_max = fit1.range_min", "E4005"),
+        ("fit1.model_name = \"poly2\"", "E3001"),
+    ] {
+        let (mut session, mut host) = overlay_session();
+        run(&mut session, &mut host, br#"style fig1 signal overlay="""#).unwrap();
+        run(&mut session, &mut host, edit.as_bytes()).unwrap();
+        let before = host.model.clone();
+        let script = r#"style fig1 signal overlay="root.fit1""#;
+        let error = run(&mut session, &mut host, script.as_bytes()).unwrap_err();
+        assert_eq!((error.code, error.at.column), (expected, 27), "{edit}");
+        assert_eq!(host.model, before);
+    }
+}
+
+#[test]
+fn a_stale_calendar_blocks_binding_but_still_allows_clearing() {
+    let source = include_str!("../../../tests/lang/graphs/fit-time.figc");
+    let (bound, _) = source.split_once("export fig1").unwrap();
+    for edit in [
+        "root.scan1.time[1] = 1735775998",
+        "array root.scan1.time = [0, 1, 2, 3, 4, 5, 6]",
+    ] {
+        let mut session = Session::default();
+        let mut host = TestHost::default();
+        run(&mut session, &mut host, bound.as_bytes()).unwrap();
+        run(&mut session, &mut host, edit.as_bytes()).unwrap();
+        let original = host.model.clone();
+        let before = host.undo.len();
+        let bind = br#"style fig1 signal overlay="root.fit1""#;
+        let error = run(&mut session, &mut host, bind).unwrap_err();
+        assert_eq!((error.code, error.at.column), ("E4005", 27), "{edit}");
+        assert_eq!(host.model, original);
+        assert_eq!(host.undo.len(), before);
+        run(&mut session, &mut host, br#"style fig1 signal overlay="""#).unwrap();
+        assert!(
+            host.model.get("fig1").unwrap().traces()[0]
+                .overlay
+                .is_none()
+        );
+        assert_eq!(fit_number(&session, "fit1.npts"), 5.);
+        assert_eq!(
+            run(&mut session, &mut host, bind).unwrap_err().code,
+            "E4005"
+        );
+        assert!(
+            host.model.get("fig1").unwrap().traces()[0]
+                .overlay
+                .is_none()
+        );
+        assert_eq!(host.undo.len(), before + 1);
+    }
+}

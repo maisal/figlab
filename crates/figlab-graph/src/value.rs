@@ -88,7 +88,7 @@ impl TryFrom<String> for Name {
     }
 }
 
-/// An absolute array path. The graph does not own any samples.
+/// An absolute path to an array or a fit result folder. Graphs own no samples.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct ArrayPath(String);

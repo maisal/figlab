@@ -5,8 +5,10 @@
 mod covariance;
 mod lm;
 pub mod models;
+mod overlay;
 mod problem;
 
+pub use overlay::{OverlayError, sample_overlay, stored_overlay};
 use problem::Problem;
 
 /// A model and its derivatives with respect to the parameters.

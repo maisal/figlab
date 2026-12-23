@@ -58,6 +58,9 @@ The [time case](graphs/time.figc) switches from calendar labels to elapsed secon
 The [curve case](graphs/curve.figc) plots the five samples of `root.fit1.curve`.
 The last X lies outside the fitted range. Its fitted value is 14 and its observed value is 20.
 The test also changes one byte in memory to check that a difference fails the comparison.
+The [overlay case](graphs/fit-overlay.figc) checks 1,025 samples, a refit, hiding and clearing.
+The [time fit](graphs/fit-time.figc) checks the model peak on two sets of labels.
+A [failed refit](graphs/fit-failed.figc) preserves the earlier export.
 The [M2 figure tests](../figures/m2/README.md) still compare the reviewed reference SVG.
 
 ### Script inputs and outputs

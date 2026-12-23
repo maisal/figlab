@@ -5,7 +5,7 @@ use figlab_core::{
     store::Store,
 };
 use figlab_graph::{Graph, GraphError, Model, Name, Operation, apply};
-use figlab_render::{TextShaper, layout, svg};
+use figlab_render::{TextShaper, draw_fit, layout_defined, svg};
 use figlab_runner::{
     ExportError, Host, Session,
     points::{LineCache, SelectionError, calendar_matches, export_resolution, time_origin},
@@ -99,7 +99,18 @@ fn render(
             other => ExportError::File(other.to_string()),
         })?;
     let slices: Vec<_> = lines.iter().map(Vec::as_slice).collect();
-    layout(graph, &slices, shaper)
-        .and_then(|figure| svg(&figure))
-        .map_err(|e| ExportError::File(e.to_string()))
+    let (mut figure, bounds) =
+        layout_defined(graph, &slices, shaper).map_err(|e| ExportError::File(e.to_string()))?;
+    for folder in graph
+        .traces()
+        .iter()
+        .filter(|t| t.visible)
+        .filter_map(|t| t.overlay.as_ref())
+    {
+        let curve = figlab_core::fit::stored_overlay(store, folder.as_str())
+            .map_err(ExportError::Overlay)?;
+        draw_fit(&mut figure, &curve, bounds, [x, y])
+            .map_err(|e| ExportError::File(e.to_string()))?;
+    }
+    svg(&figure).map_err(|e| ExportError::File(e.to_string()))
 }
