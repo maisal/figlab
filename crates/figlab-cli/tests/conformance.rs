@@ -1,4 +1,4 @@
-//! Check the syntax corpus and the failures reported by `figlab test`.
+//! Check the conformance corpus and the failures reported by `figlab test`.
 
 use std::{
     env, fs,
@@ -126,7 +126,7 @@ fn unsupported_and_malformed_cases_never_pass() {
         ("check", r#"{"doc":"Check","mode":"check","errors":[]}"#),
         (
             "run",
-            r#"{"doc":"Run","mode":"run","errors":[],"outputs":[]}"#,
+            r#"{"doc":"Missing outputs","mode":"run","errors":[]}"#,
         ),
         ("unknown", r#"{"doc":"Other","mode":"other","errors":[]}"#),
         ("missing", r#"{"doc":"Missing errors","mode":"parse"}"#),
@@ -142,8 +142,89 @@ fn unsupported_and_malformed_cases_never_pass() {
     }
     let errors = suite.failure();
     assert!(errors.contains("check.expected.json: unsupported mode 'check'"));
-    assert!(errors.contains("run.expected.json: unsupported mode 'run'"));
+    assert!(errors.contains("run.expected.json: missing field `outputs`"));
     assert!(errors.contains("0 passed, 7 failed"), "{errors}");
+}
+
+#[test]
+fn run_corpus_uses_the_original_csv_bytes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    assert_eq!(
+        fs::read(root.join("lang/m2/inputs/raw/utf8_bom.csv")).unwrap(),
+        fs::read(root.join("import/utf8_bom.csv")).unwrap(),
+    );
+    let output = run(&root.join("lang"));
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn isolated_sessions_compare_files_after_the_first_error() {
+    let suite = Suite::new();
+    let folder = suite.0.join("inputs/raw");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("utf8_bom.csv"), b"x,y\n0,1\n1,2\n").unwrap();
+    let script = "source raw\nload \"utf8_bom.csv\" from=raw format=csv header=1\ngraph g width=60mm height=45mm\nplot g y vs x\nexport g \"z.svg\"\nexport g \"a.svg\"\nexport g \"z.svg\"\nsource absent\nexport g \"never.svg\"\n";
+    suite.write("first.figc", script);
+    suite.write("first.expected.json", r#"{"doc":"Repeated writes","mode":"run","errors":[{"code":"E5007","line":8,"column":8}],"outputs":["z.svg","a.svg"]}"#);
+    suite.write(
+        "second.figc",
+        "load \"utf8_bom.csv\" from=raw format=csv header=1\n",
+    );
+    suite.write("second.expected.json", r#"{"doc":"Fresh session","mode":"run","errors":[{"code":"E3001","line":1,"column":26}],"outputs":[]}"#);
+    suite.write("a.svg", "keep this");
+    let output = Command::new(CLI)
+        .current_dir(&suite.0)
+        .args(["test", "."])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"2 passed, 0 failed\n");
+    assert_eq!(fs::read(suite.0.join("a.svg")).unwrap(), b"keep this");
+    assert!(!suite.0.join("z.svg").exists());
+    assert!(!suite.0.join("never.svg").exists());
+}
+
+#[test]
+fn fixture_names_are_data_and_help_keeps_the_report_clean() {
+    let suite = Suite::new();
+    fs::create_dir_all(suite.0.join("inputs/raw")).unwrap();
+    suite.write("inputs/raw/data.figc", "x,y\n0,1\n");
+    suite.write("inputs/raw/other.expected.json", "unrelated");
+    suite.write(
+        "a.figc",
+        "help plot\nsource raw\nload \"data.figc\" from=raw format=csv header=1\n",
+    );
+    suite.write(
+        "a.expected.json",
+        r#"{"doc":"Input files","mode":"run","errors":[],"outputs":[]}"#,
+    );
+    let output = run(&suite.0);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"1 passed, 0 failed\n");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("data.figc", suite.0.join("inputs/raw/link")).unwrap();
+        assert!(suite.failure().contains("link: expected a regular file"));
+    }
+}
+
+#[test]
+fn rejects_output_mismatches_and_function_runs() {
+    let suite = Suite::new();
+    suite.write("extra.figc", "");
+    suite.write(
+        "extra.expected.json",
+        r#"{"doc":"Missing export","mode":"run","errors":[],"outputs":["fig.svg"]}"#,
+    );
+    suite.write("function.figf", "");
+    suite.write(
+        "function.expected.json",
+        r#"{"doc":"Function","mode":"run","errors":[],"outputs":[]}"#,
+    );
+    let errors = suite.failure();
+    assert!(errors.contains(r#"extra.figc: expected outputs ["fig.svg"], got []"#));
+    assert!(errors.contains("function.expected.json: run requires a .figc source"));
 }
 
 #[test]

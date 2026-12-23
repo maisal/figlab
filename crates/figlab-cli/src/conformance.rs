@@ -1,5 +1,7 @@
 //! Run the pairs described in tests/lang/README.md.
 
+mod execute;
+
 use figlab_lang::parser::{FileKind, parse};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,8 +20,8 @@ struct Case {
 // Index both sides so a missing source or a missing expectation fails the suite.
 fn discover(root: &Path) -> Result<BTreeMap<PathBuf, Case>, String> {
     let mut cases = BTreeMap::<PathBuf, Case>::new();
-    let mut dirs = vec![root.to_owned()];
-    while let Some(dir) = dirs.pop() {
+    let mut dirs = vec![(root.to_owned(), false)];
+    while let Some((dir, in_inputs)) = dirs.pop() {
         let read_error = |e| format!("{}: {e}", dir.display());
         for entry in fs::read_dir(&dir).map_err(read_error)? {
             let entry = entry.map_err(read_error)?;
@@ -28,7 +30,7 @@ fn discover(root: &Path) -> Result<BTreeMap<PathBuf, Case>, String> {
                 .file_type()
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             if kind.is_dir() {
-                dirs.push(path);
+                dirs.push((path, in_inputs || entry.file_name() == "inputs"));
                 continue;
             }
             if !kind.is_file() {
@@ -36,6 +38,10 @@ fn discover(root: &Path) -> Result<BTreeMap<PathBuf, Case>, String> {
                     "{}: expected a regular file or directory",
                     path.display()
                 ));
+            }
+            // Validate the entire tree, even if fixture names look like cases.
+            if in_inputs {
+                continue;
             }
             if entry
                 .file_name()
@@ -70,7 +76,13 @@ enum Expected {
         errors: Vec<Value>,
     },
     Check,
-    Run,
+    Run {
+        #[serde(default, rename = "$schema")]
+        _schema: String,
+        doc: String,
+        errors: Vec<Value>,
+        outputs: Vec<String>,
+    },
 }
 
 fn run_case(expected: &Path, case: Case) -> Result<(), String> {
@@ -83,31 +95,53 @@ fn run_case(expected: &Path, case: Case) -> Result<(), String> {
         return Err(format!("missing expected result for {}", source.display()));
     }
     let bytes = fs::read(expected).map_err(|e| e.to_string())?;
-    let errors = match serde_json::from_slice(&bytes).map_err(|e| e.to_string())? {
-        Expected::Parse { doc, errors, .. } => {
-            if doc.is_empty() {
-                return Err("doc must not be empty".into());
-            }
-            errors
-        }
+    let (doc, errors, outputs) = match serde_json::from_slice(&bytes).map_err(|e| e.to_string())? {
+        Expected::Parse { doc, errors, .. } => (doc, errors, None),
         Expected::Check => return Err("unsupported mode 'check'".into()),
-        Expected::Run => return Err("unsupported mode 'run'".into()),
+        Expected::Run {
+            doc,
+            errors,
+            outputs,
+            ..
+        } => (doc, errors, Some(outputs)),
     };
+    if doc.is_empty() {
+        return Err("doc must not be empty".into());
+    }
     let raw = fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
-    let actual = parse(*kind, &raw).errors;
+    let (actual, written) = if outputs.is_some() {
+        if *kind != FileKind::Command {
+            return Err("run requires a .figc source".into());
+        }
+        execute::run(source, &raw)?
+    } else {
+        let errors = parse(*kind, &raw)
+            .errors
+            .into_iter()
+            .map(|e| json!({"code":e.code,"line":e.at.line,"column":e.at.column}))
+            .collect();
+        (errors, Vec::new())
+    };
     for i in 0..errors.len().max(actual.len()) {
-        let got = actual
-            .get(i)
-            .map(|e| json!({"code":e.code,"line":e.at.line,"column":e.at.column}));
+        let got = actual.get(i);
         let want = errors.get(i);
-        if want != got.as_ref() {
+        if want != got {
             let display = |e: Option<&Value>| e.map_or_else(|| "none".into(), Value::to_string);
             return Err(format!(
                 "{}: diagnostic {}: expected {}, got {}",
                 source.display(),
                 i + 1,
                 display(want),
-                display(got.as_ref())
+                display(got)
+            ));
+        }
+    }
+    if let Some(mut outputs) = outputs {
+        outputs.sort_unstable();
+        if outputs != written {
+            return Err(format!(
+                "{}: expected outputs {outputs:?}, got {written:?}",
+                source.display()
             ));
         }
     }
