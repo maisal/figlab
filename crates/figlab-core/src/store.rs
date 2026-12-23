@@ -477,6 +477,17 @@ impl Store {
         into: Option<&str>,
         policy: OnConflict,
     ) -> Result<(), NameError> {
+        self.merge_import_with(staged, into, |_| policy)
+    }
+
+    /// Check the overwrite policy for every absolute path before installing
+    /// any entry. A host can protect columns used by its active views.
+    pub fn merge_import_with(
+        &mut self,
+        staged: Store,
+        into: Option<&str>,
+        policy: impl Fn(&str) -> OnConflict,
+    ) -> Result<(), NameError> {
         let destination = match into {
             None => self.current.clone(),
             Some("root") => "root".to_owned(),
@@ -491,7 +502,7 @@ impl Store {
                     old.check_conflict(&path, "folder", OnConflict::Replace)?;
                     continue;
                 }
-                old.check_conflict(&path, entry.value.kind(), policy)?;
+                old.check_conflict(&path, entry.value.kind(), policy(&path))?;
             }
             entry.path = path;
             pending.insert(key, entry);

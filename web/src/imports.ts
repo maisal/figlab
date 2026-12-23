@@ -22,6 +22,7 @@ async function access<T>(pending: PendingImport, action: () => T | Promise<T>) {
 async function read(
   memory: WebAssembly.Memory,
   pending: PendingImport,
+  Input: typeof CsvInput,
   file: File,
   check: () => void,
 ) {
@@ -31,7 +32,7 @@ async function read(
     file.size > pending.input_limit()
   )
     throw new Error(pending.failure("file exceeds the import memory budget"));
-  const input = await access(pending, () => new CsvInput(file.size));
+  const input = await access(pending, () => new Input(file.size));
   const chunk = 1024 * 1024;
   try {
     for (let start = 0; start < file.size; start += chunk) {
@@ -56,12 +57,13 @@ async function read(
 }
 
 export async function runImport(
-  session: FunctionSession,
+  session: Pick<FunctionSession, "start_import" | "finish_import">,
   memory: WebAssembly.Memory,
   sources: Sources,
   command: string,
   occupied: number,
   check: () => void,
+  Input: typeof CsvInput = CsvInput,
 ): Promise<string[]> {
   const pending = session.start_import(command, occupied);
   try {
@@ -83,7 +85,7 @@ export async function runImport(
       ) {
         const file = await access(pending, () => sourceFile(binding, name));
         check();
-        await read(memory, pending, file, check);
+        await read(memory, pending, Input, file, check);
       }
     }
     // The last decode was synchronous. Process cancellation posted during it

@@ -1,7 +1,7 @@
 import type { SourceBinding } from "./source";
 import type { FitRequest, FitResult } from "./fit";
 import type { Hit, HoverQuery } from "./hover";
-import type { GraphOperation, Trace } from "./graph";
+import type { Graph, GraphOperation, Trace } from "./graph";
 import type { FunctionEntry } from "./language-messages";
 import type { Column, Selection } from "./selection";
 
@@ -26,10 +26,25 @@ export type ImportSample = {
 };
 
 export type PlotInfo = {
+  readOnly?: boolean;
   columns: Column[];
   selection: Selection;
   summary: string;
 };
+
+export type ProjectInfo = {
+  revision: number;
+  recovery: boolean;
+  sources: string[];
+  graphs: number;
+  functions: FunctionEntry[];
+  plot?: PlotInfo & { graph: Graph };
+};
+
+export type ProjectAction =
+  | { action: "open"; dir: FileSystemDirectoryHandle }
+  | { action: "save"; dir: FileSystemDirectoryHandle; graph?: Graph }
+  | { action: "bind"; dir: FileSystemDirectoryHandle; name: string };
 
 export type TableRange = {
   row: number;
@@ -53,14 +68,17 @@ export type Request =
       kind: "import";
       id: number;
       command: string;
+      graph?: Graph;
       sources: [string, SourceBinding][];
     }
+  | { kind: "project"; id: number; project: ProjectAction }
   | { kind: "functions"; id: number; files: { name: string; file: Blob }[] }
   | { kind: "fit"; id: number; options: FitRequest }
   | { kind: "hover"; id: number; paths: HoverPaths; options: HoverQuery }
   | { kind: "cells"; id: number; range: TableRange }
   | {
       kind: "open";
+      capture?: boolean;
       id: number;
       file: File;
       overrides?: Overrides;
@@ -92,6 +110,7 @@ export type MainMessage = Request | Applied | { kind: "cancel"; id: number };
 
 export type WorkerMessage =
   | { kind: "imported"; id: number; paths: string[] }
+  | { kind: "project"; id: number; project: ProjectInfo }
   | { kind: "functions"; id: number; functions: FunctionEntry[] }
   | { kind: "fit"; id: number; fit: FitResult }
   | { kind: "hover"; id: number; hits: Hit[] }

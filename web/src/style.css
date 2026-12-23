@@ -65,6 +65,9 @@ button:disabled {
 .secondary + .reference {
   margin-left: 0;
 }
+.project button {
+  margin: 0.3rem 0.4rem 0.3rem 0;
+}
 dialog {
   width: min(90%, 25rem);
   padding: 24px;

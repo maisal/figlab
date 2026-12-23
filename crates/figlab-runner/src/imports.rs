@@ -7,12 +7,12 @@ use figlab_core::{
     names::NameError,
     store::{OnConflict, Store},
 };
-use figlab_io::{FileMetadata, ImportError, file_names, load::Options};
+use figlab_io::{FileMetadata, ImportError, file_names, load::Options, project::Project};
 use figlab_lang::{
     lexer::Position,
     parser::{FileKind, parse},
 };
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 pub(super) struct Plan {
     pub pattern: String,
@@ -56,6 +56,25 @@ pub struct Import {
 }
 
 impl Import {
+    /// A Quick Plot project starts with the source and the explicit names
+    /// of the dropped columns. A basename alone cannot identify a source.
+    pub fn initial_drop(project: &Project) -> Option<(String, BTreeSet<String>)> {
+        let file = parse(FileKind::Command, project.history.as_bytes());
+        let [first, second, ..] = file.statements.as_slice() else {
+            return None;
+        };
+        let Action::Source(raw) = prepare::prepare(&file, first).ok()? else {
+            return None;
+        };
+        let Action::Load { source, plan } = prepare::prepare(&file, second).ok()? else {
+            return None;
+        };
+        if raw.text != "raw" || source.text != "raw" || plan.into.as_deref() != Some("root") {
+            return None;
+        }
+        Some((plan.pattern, plan.read.names?.into_iter().collect()))
+    }
+
     /// Name whose access the host must verify.
     pub fn source(&self) -> &str {
         &self.source
@@ -183,6 +202,56 @@ impl Import {
         self.remaining = left;
         self.files.as_mut().unwrap().pop_front();
         Ok(())
+    }
+
+    /// Start a command against the registrations in an open folder.
+    /// The worker supplies the total occupied size, including the store.
+    pub fn for_project(
+        project: &Project,
+        command: &[u8],
+        occupied: usize,
+    ) -> Result<Self, RunError> {
+        let session = Session {
+            sources: project.sources.clone(),
+            ..Session::default()
+        };
+        let mut pending = session.start_import(command)?;
+        pending.reserve(occupied);
+        Ok(pending)
+    }
+
+    /// Add data to the store that will actually be saved. The current
+    /// table and graph inputs stay pinned until their views are rebuilt.
+    pub fn commit_project(
+        self,
+        project: &mut Project,
+        displayed: &BTreeSet<String>,
+    ) -> Result<(), RunError> {
+        let Some(plan) = &self.plan else {
+            project.sources.insert(self.source);
+            return Ok(());
+        };
+        if !self.files.as_ref().is_some_and(VecDeque::is_empty) {
+            return Err(self.failure("incomplete import"));
+        }
+        let traces = project
+            .graphs
+            .graphs()
+            .iter()
+            .flat_map(|g| g.traces())
+            .flat_map(|t| [t.x.as_str(), t.y.as_str()])
+            .collect::<std::collections::BTreeSet<_>>();
+        project
+            .store
+            .merge_import_with(self.staged, plan.into.as_deref(), |path| {
+                let visible = displayed.contains(path) || traces.contains(path);
+                if plan.replace && !visible {
+                    OnConflict::Replace
+                } else {
+                    OnConflict::Reject
+                }
+            })
+            .map_err(|e| name_error(self.at, e))
     }
 
     /// Publish only a complete command. A registration is committed after

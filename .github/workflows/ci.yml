@@ -67,6 +67,8 @@ jobs:
           install_args: rust node pnpm github:wasm-bindgen/wasm-bindgen aqua:WebAssembly/binaryen github:EmbarkStudios/cargo-about
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run --skip-tools check:web
+      - name: Save and reopen folder projects in Chrome
+        run: node web/e2e/project.mjs
       - name: Export with the Linux CLI and the built wasm modules
         run: |
           test "$(uname -m)" = x86_64

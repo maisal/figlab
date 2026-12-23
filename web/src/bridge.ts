@@ -16,6 +16,8 @@ import type {
   Target,
   WorkerMessage,
   PlotInfo,
+  ProjectAction,
+  ProjectInfo,
   Lines,
   Cells,
   TableRange,
@@ -42,6 +44,7 @@ export interface PlotBridge {
     sources: Pick<Sources, "entries">,
     signal?: AbortSignal,
   ): Promise<string[]>;
+  project(action: ProjectAction): Promise<ProjectInfo>;
   /** Replace the full set of saved procedures and return the new editor entries. */
   replaceFunctions(files: readonly File[]): Promise<FunctionEntry[]>;
   /** Replace the current plot only after all graph operations succeed. */
@@ -151,6 +154,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       | { fit: FitResult }
       | { functions: FunctionEntry[] }
       | { paths: string[] }
+      | { project: ProjectInfo }
     >((resolve, reject) => {
       options?.signal.throwIfAborted();
       options?.signal.addEventListener("abort", cancel, { once: true });
@@ -200,6 +204,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         } else if (data.kind === "failed") reject(new Error(data.error));
         else if (
           data.kind === "imported" ||
+          data.kind === "project" ||
           data.kind === "functions" ||
           data.kind === "fit" ||
           data.kind === "hover" ||
@@ -272,12 +277,30 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       const bindings = [...sources.entries()];
       return schedule(async () => {
         const data = await request(
-          { kind: "import", id: ++counter, command, sources: bindings },
+          { kind: "import", id: ++counter, command, graph, sources: bindings },
           signal && { signal },
         );
         if (!("paths" in data)) throw new Error("Missing import index");
         return data.paths;
       }, "import");
+    },
+    project(action) {
+      return schedule(
+        async () => {
+          const project =
+            action.action === "save" ? { ...action, graph } : action;
+          const result = await request({
+            kind: "project",
+            id: ++counter,
+            project,
+          });
+          if (!("project" in result)) throw new Error("Missing project");
+          if (action.action === "open")
+            graph = structuredClone(result.project.plot?.graph);
+          return result.project;
+        },
+        action.action === "open" ? "open" : "read",
+      );
     },
     replaceFunctions(snapshot) {
       const files = snapshot.map((file) => ({ name: file.name, file }));
@@ -289,7 +312,14 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     },
     open(file, options, overrides, histogram) {
       return update(
-        { kind: "open", id: ++counter, file, overrides, histogram },
+        {
+          kind: "open",
+          id: ++counter,
+          file,
+          overrides,
+          histogram,
+          capture: "showDirectoryPicker" in globalThis,
+        },
         options,
       );
     },

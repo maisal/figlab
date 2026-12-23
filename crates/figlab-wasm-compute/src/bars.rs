@@ -1,7 +1,7 @@
 //! Derive a small table of bars in the worker. Keep the original columns
 //! untouched, including the row order and any missing values.
 
-use super::{GRAPH, Samples, file_error};
+use super::{Samples, file_error};
 use figlab_core::{
     aggregate::{bars::Arrangement, count, histogram},
     line::LogAxes,
@@ -92,6 +92,7 @@ impl Samples {
                 .ok_or_else(|| bad("use 1 to 100000 histogram bins"))?
                 as usize;
             let source = self
+                .project
                 .store
                 .array(x)
                 .map_err(|_| bad("expected a numeric histogram column"))?;
@@ -128,7 +129,7 @@ impl Samples {
             )
             .ok_or_else(|| bad("cannot represent the bar range"))?;
         let counts = matches!(bars, Bars::Count { .. } | Bars::Histogram { .. });
-        let mut graph = Graph::new(GRAPH, "60mm", "45mm")?;
+        let mut graph = Graph::new(self.graph_id(), "60mm", "45mm")?;
         graph.axes.bars = Some(bars);
         if counts {
             graph.axes.left.label = "count".into();
@@ -140,15 +141,31 @@ impl Samples {
             graph,
             replace: false,
         })?];
-        let x = format!("root.{x}");
+        let x = self
+            .project
+            .store
+            .resolve(x)
+            .map_err(super::name_error)?
+            .to_owned();
         let mut series = BTreeMap::new();
         for (i, (name, points)) in names.iter().zip(values).enumerate() {
-            let y = format!("root.{name}");
+            let y = self
+                .project
+                .store
+                .resolve(name)
+                .map_err(super::name_error)?
+                .to_owned();
+            // During restore the graph already owns the IDs. Only its
+            // cache is needed and a column can be an absolute path.
+            if request["restore"].as_bool() == Some(true) {
+                series.insert(y, points);
+                continue;
+            }
             let mut trace = Trace::line(if counts { "count" } else { name }, &x, &y)?;
             trace.style.mode = Mode::Bars;
             trace.style.color = Color::quick_plot(i);
             operations.push(serde_json::to_string(&Operation::AddTrace {
-                graph: Name::new(GRAPH)?,
+                graph: Name::new(self.graph_id())?,
                 trace,
                 replace: false,
             })?);
@@ -211,9 +228,13 @@ impl Samples {
             }
             for name in names {
                 let series = self
+                    .project
                     .store
                     .array(name)
                     .map_err(|_| "expected a numeric bar column")?;
+                if series.array.values().len() != text.len() {
+                    return Err("category and bar columns must have the same length");
+                }
                 columns.push(series.array);
             }
             scores.fill(f64::NEG_INFINITY);

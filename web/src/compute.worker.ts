@@ -4,13 +4,14 @@ import type { FitResult } from "./fit";
 import type { Hit } from "./hover";
 import { maxFileSize } from "./messages";
 import init, {
-  CsvInput,
-  CsvStream,
+  type CsvInput,
   FunctionFiles,
   FunctionSession,
   type Samples,
 } from "../wasm/compute.js";
 import type { FunctionEntry } from "./language-messages";
+import { ProjectSession, type PlotSamples } from "./project";
+import * as quick from "../wasm/compute.js";
 import {
   initialSelection,
   categorySelection,
@@ -18,7 +19,7 @@ import {
   type Selection,
   type Column,
 } from "./selection";
-import type { GraphOperation } from "./graph";
+import type { Graph, GraphOperation } from "./graph";
 import type {
   Overrides,
   Applied,
@@ -33,12 +34,13 @@ const startup = init().catch(
 );
 
 type Table = {
-  samples: Samples;
+  samples: PlotSamples;
   columns: Column[];
   summary: string;
   name: string;
 };
 let table: Table | undefined;
+let project: ProjectSession | undefined;
 let functions: FunctionSession | undefined;
 let active: number | undefined;
 let cancelled = false;
@@ -70,12 +72,18 @@ function importBudget(): number {
   );
 }
 
-async function incremental(file: File, budget: number) {
+async function incremental(
+  file: File,
+  budget: number,
+  { CsvStream }: typeof quick,
+  snapshot?: Blob[],
+) {
   const reader = new CsvStream(file.size, budget);
   try {
     for (let start = 0; start < file.size; start += CHUNK) {
       const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
       checkCancelled();
+      snapshot?.push(new Blob([bytes]));
       if (!reader.push(new Uint8Array(bytes))) {
         reader.free();
         return undefined;
@@ -90,8 +98,15 @@ async function incremental(file: File, budget: number) {
 
 const SAMPLE = 256 * 1024;
 
-async function read(file: File, preview = false, overrides?: Overrides) {
-  const module = await startup;
+async function read(
+  file: File,
+  preview = false,
+  overrides?: Overrides,
+  snapshot?: Blob[],
+  backend = quick,
+) {
+  const module = backend === quick ? await startup : await backend.default();
+  const { CsvInput } = backend;
   if (module instanceof Error) throw module;
   const { memory } = module;
   let input: CsvInput | undefined;
@@ -113,9 +128,10 @@ async function read(file: File, preview = false, overrides?: Overrides) {
       );
     } else {
       if (!overrides && file.size > CHUNK) {
-        const reader = await incremental(file, budget);
+        const reader = await incremental(file, budget, backend, snapshot);
         const result = reader?.finish(file.name, BigInt(file.lastModified));
         if (result) return result;
+        if (snapshot) snapshot.length = 0;
       }
       // Another format, or a late ambiguity. Full detection sees the entire file.
       input = new CsvInput(file.size, budget);
@@ -123,6 +139,7 @@ async function read(file: File, preview = false, overrides?: Overrides) {
       for (let start = 0; start < file.size; start += CHUNK) {
         const bytes = await file.slice(start, start + CHUNK).arrayBuffer();
         checkCancelled();
+        snapshot?.push(new Blob([bytes]));
         new Uint8Array(memory.buffer, address + start, bytes.byteLength).set(
           new Uint8Array(bytes),
         );
@@ -297,25 +314,95 @@ async function plot(
       counts: [...counts],
     });
   } else {
+    if (project && source === table) project.order = selection.order;
     send({ kind: "opened", id, info: { columns, summary, selection } });
   }
 }
 
+async function prepareProject(
+  project: ProjectSession,
+  table: Table,
+  graph?: Graph,
+) {
+  if (project.input) {
+    const { file, overrides } = project.input;
+    const backend = await import("../wasm/projects.js");
+    const next = await read(file, false, overrides, undefined, backend);
+    if (!(next instanceof backend.Samples))
+      throw new Error("Cannot prepare project");
+    try {
+      next.register_drop();
+      project.prepare(next, graph);
+    } catch (error) {
+      next.free();
+      throw error;
+    }
+    table.samples.free();
+    table.samples = next;
+  }
+}
 async function run(request: Request) {
   const { id } = request;
   if (request.kind === "import") {
     const module = await startup;
     if (module instanceof Error) throw module;
-    functions ??= new FunctionSession();
-    const paths = await runImport(
-      functions,
-      module.memory,
-      new Sources(new Map(request.sources)),
-      request.command,
-      table?.samples.stored_bytes() ?? 0,
-      checkCancelled,
+    const sources = new Sources(
+      new Map([...(project?.sources.entries() ?? []), ...request.sources]),
     );
+    let paths: string[];
+    if (project && table) {
+      await prepareProject(project, table, request.graph);
+      const backend = await import("../wasm/projects.js");
+      const { memory } = await backend.default();
+      const samples = table.samples;
+      if (!(samples instanceof backend.Samples))
+        throw new Error("Project is not ready");
+      paths = await runImport(
+        samples,
+        memory,
+        sources,
+        request.command,
+        2_000_000_000 - importBudget(),
+        checkCancelled,
+        backend.CsvInput,
+      );
+      project.record(request.command, samples.source_names());
+    } else {
+      functions ??= new FunctionSession();
+      paths = await runImport(
+        functions,
+        module.memory,
+        sources,
+        request.command,
+        0,
+        checkCancelled,
+      );
+    }
     send({ kind: "imported", id, paths });
+    return;
+  }
+  if (request.kind === "project") {
+    const action = request.project;
+    if (action.action === "open") {
+      const module = await startup;
+      if (module instanceof Error) throw module;
+      const next = await ProjectSession.open(action.dir, importBudget());
+      table?.samples.free();
+      functions?.free();
+      table = next.table;
+      functions = next.functions;
+      project = next.project;
+      send({ kind: "project", id, project: next.info });
+    } else {
+      if (!project || !table) throw new Error("No project is open");
+      if (action.action === "save")
+        await prepareProject(project, table, action.graph);
+      const info =
+        action.action === "save"
+          ? await project.save(action.dir, table.samples, action.graph)
+          : await project.bind(action.name, action.dir);
+      send({ kind: "project", id, project: info });
+    }
     return;
   }
   if (request.kind === "functions") {
@@ -372,7 +459,11 @@ async function run(request: Request) {
   }
   if (request.kind === "open" || request.kind === "preview") {
     const preview = request.kind === "preview";
-    const samples = await read(request.file, preview, request.overrides);
+    // Keep the accepted byte slices in immutable Blobs. The optional
+    // project module can then take over without reopening the source.
+    const parts: Blob[] | undefined =
+      !preview && request.capture ? [] : undefined;
+    const samples = await read(request.file, preview, request.overrides, parts);
     try {
       const next = describe(samples, request.file.name);
       await plot(id, next, firstPlot(next, request.histogram), preview);
@@ -382,6 +473,17 @@ async function run(request: Request) {
       }
       table?.samples.free();
       table = next;
+      functions?.free();
+      functions = undefined;
+      project = ProjectSession.drop(
+        parts
+          ? new File(parts, request.file.name, {
+              lastModified: request.file.lastModified,
+            })
+          : request.file,
+        next.columns,
+        request.overrides,
+      );
     } catch (error) {
       samples.free();
       throw error;

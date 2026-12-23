@@ -179,10 +179,11 @@ impl Selected {
                     "E5010: fitting is not possible on a category axis".into()
                 });
             }
-            if role != "x" && samples.origins.contains_key(name) {
+            if role != "x" && samples.date_origin(name).is_some() {
                 return Err(invalid("y and sigma must be numeric"));
             }
             let array = samples
+                .project
                 .store
                 .array(name)
                 .map_err(|_| format!("E3001: undefined name '{name}'"))?;

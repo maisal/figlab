@@ -467,11 +467,16 @@ impl Project {
     /// Load and check all referenced files before returning any new state.
     /// Unknown files are ignored. No directory listings are needed.
     pub fn read(folder: &impl Folder) -> io::Result<Self> {
+        Self::read_with_budget(folder, LIMIT)
+    }
+
+    /// Charge staged arrays against the space left by the current project.
+    pub fn read_with_budget(folder: &impl Folder, budget: usize) -> io::Result<Self> {
         let Header::Project(m) = read_json(folder, MANIFEST, LIMIT)?;
         m.check()?;
         let names: Vec<String> = read_json(folder, "sources.json", LIMIT)?;
         unique(names.iter().map(String::as_str), false)?;
-        let mut remaining = LIMIT;
+        let mut remaining = LIMIT.min(budget);
         let history = String::from_utf8(read_bytes(folder, "history.figc", &mut remaining, Some)?)
             .map_err(bad)?;
         let mut procedures = BTreeMap::new();

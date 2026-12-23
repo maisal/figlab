@@ -91,6 +91,7 @@ run = [
     "mise run --skip-tools numeric",
     "mise run --skip-tools conformance",
     "mise run --skip-tools project",
+    "node tests/project/worker.mjs",
     "node --test tools/pages.test.mjs",
     "pnpm run -s typecheck",
     "pnpm run -s lint",

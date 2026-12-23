@@ -5,6 +5,8 @@ mod fit;
 mod functions;
 mod imports;
 mod overrides;
+#[cfg(feature = "projects")]
+mod project;
 
 use wasm_bindgen::prelude::*;
 
@@ -211,7 +213,7 @@ impl Samples {
                     && let Some(&origin) = values.iter().find(|v| v.is_finite())
                 {
                     info["origin"] = json!(origin);
-                    origins.insert(name.clone(), origin);
+                    origins.insert(format!("root.{name}"), origin);
                 }
             }
             let array = load::column(
@@ -237,7 +239,10 @@ impl Samples {
         }
         Ok(Samples {
             file: file.to_owned(),
-            store,
+            project: figlab_io::project::Project {
+                store,
+                ..figlab_io::project::Project::new(0)
+            },
             lines: RefCell::default(),
             bars: None,
             table_bytes,
@@ -291,7 +296,7 @@ fn name_error(error: figlab_core::names::NameError) -> JsError {
 #[wasm_bindgen]
 pub struct Samples {
     file: String,
-    store: Store,
+    project: figlab_io::project::Project,
     lines: RefCell<LineCache>,
     bars: Option<bars::Data>,
     // Conservative cost of this table including room for line indices.
@@ -302,8 +307,16 @@ pub struct Samples {
 }
 
 impl Samples {
+    fn graph_id(&self) -> &str {
+        self.project
+            .graphs
+            .graphs()
+            .first()
+            .map_or(GRAPH, |g| g.id.as_str())
+    }
+
     fn text_column(&self, name: &str) -> Option<&[Option<String>]> {
-        match self.store.data(name).ok()?.samples() {
+        match self.project.store.data(name).ok()?.samples() {
             Buffer::Text(values) => Some(values),
             _ => None,
         }
@@ -319,11 +332,13 @@ impl Samples {
         }
     }
 
+    fn date_origin(&self, x: &str) -> Option<f64> {
+        let absolute = self.project.store.resolve(x).ok()?;
+        self.origins.get(absolute).copied()
+    }
+
     fn origin(&self, x: &str) -> f64 {
-        self.origins
-            .get(x.strip_prefix("root.").unwrap_or(x))
-            .copied()
-            .unwrap_or(0.)
+        self.date_origin(x).unwrap_or(0.)
     }
 }
 
@@ -345,8 +360,17 @@ fn hover_query(text: &str) -> Option<HoverQuery> {
 impl Samples {
     /// The active Quick Plot table shares wasm memory with project files.
     pub fn stored_bytes(&self) -> usize {
-        self.store
+        self.project
+            .store
             .value_bytes()
+            .saturating_add(self.project.history.capacity())
+            .saturating_add(
+                self.project
+                    .procedures
+                    .values()
+                    .map(Vec::capacity)
+                    .sum::<usize>(),
+            )
             .saturating_add(self.summary.capacity())
             .saturating_add(self.file.capacity())
     }
@@ -364,7 +388,7 @@ impl Samples {
         } else {
             self.lines
                 .borrow_mut()
-                .hover(&self.store, &paths, &query, |x| self.origin(x))
+                .hover(&self.project.store, &paths, &query, |x| self.origin(x))
                 .map_err(|error| self.selection_error(error))?
         };
         let points: Vec<_> = hits
@@ -411,7 +435,7 @@ impl Samples {
                 }
                 serde_json::to_writer(&mut data, cells)?;
             } else {
-                let values = self.store.array(name).map_err(name_error)?;
+                let values = self.project.store.array(name).map_err(name_error)?;
                 let cells = values
                     .array
                     .values()
@@ -438,8 +462,8 @@ impl Samples {
 
     /// Create a fresh graph for a drop or a new column selection.
     pub fn create_graph(&self, x: &str, multiple: bool, elapsed: bool) -> Result<String, JsError> {
-        let mut graph = Graph::new(GRAPH, "60mm", "45mm")?;
-        if let Some(&origin) = self.origins.get(x) {
+        let mut graph = Graph::new(self.graph_id(), "60mm", "45mm")?;
+        if let Some(origin) = self.date_origin(x) {
             if elapsed {
                 graph.axes.bottom.label = format!("{x} (elapsed s)");
             } else {
@@ -458,6 +482,7 @@ impl Samples {
     /// Check a prospective default line without changing the graph.
     pub fn ascending(&self, x: &str) -> Result<bool, JsError> {
         Ok(self
+            .project
             .store
             .array(x)
             .map_err(name_error)?
@@ -468,10 +493,12 @@ impl Samples {
     /// Prepare one checked trace in the chosen order.
     pub fn add_trace(&self, x: &str, y: &str, index: usize) -> Result<String, JsError> {
         let horizontal = self
+            .project
             .store
             .array(x)
             .map_err(|_| JsError::new("E3001: missing x array"))?;
         let vertical = self
+            .project
             .store
             .array(y)
             .map_err(|_| JsError::new("E3001: missing y array"))?;
@@ -480,7 +507,7 @@ impl Samples {
         let mut trace = Trace::line(y, horizontal.path, vertical.path)?;
         trace.style.color = Color::quick_plot(index);
         Ok(serde_json::to_string(&Operation::AddTrace {
-            graph: Name::new(GRAPH)?,
+            graph: Name::new(self.graph_id())?,
             trace,
             replace: false,
         })?)
@@ -602,7 +629,7 @@ impl Samples {
         let lines = self
             .lines
             .borrow_mut()
-            .select_scaled(&self.store, &paths, resolution, range, axes, |x| {
+            .select_scaled(&self.project.store, &paths, resolution, range, axes, |x| {
                 self.origin(x)
             })
             .map_err(|error| self.selection_error(error))?;
@@ -626,14 +653,14 @@ mod tests {
         let samples = CsvInput(bytes.to_vec(), IMPORT_LIMIT)
             .finish("scan.csv", 42)
             .unwrap();
-        let time = samples.store.data("time").unwrap();
+        let time = samples.project.store.data("time").unwrap();
         let Buffer::DateTime(data) = time.samples() else {
             panic!()
         };
-        let plot = samples.store.array("time").unwrap().array;
+        let plot = samples.project.store.array("time").unwrap().array;
         assert_eq!(data.as_ptr(), plot.values().as_ptr());
         assert_eq!(samples.origin("root.time"), 60.);
-        let text = samples.store.data("category").unwrap();
+        let text = samples.project.store.data("category").unwrap();
         assert!(text.note_lines().next().unwrap().contains("scan.csv"));
         let cells = samples
             .cells(r#"["time","category","value"]"#, 1, 2)

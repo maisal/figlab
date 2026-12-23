@@ -204,6 +204,7 @@ dependencies = [
  "figlab-core",
  "figlab-graph",
  "figlab-io",
+ "figlab-lang",
  "figlab-runner",
  "libm",
  "serde_json",
