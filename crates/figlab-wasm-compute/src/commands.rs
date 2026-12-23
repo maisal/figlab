@@ -1,11 +1,12 @@
 //! Execute one statement at a time. The main thread must apply the returned
 //! graph operation or finish the SVG before requesting the next statement.
 use super::{Graph, Operation, Samples, Store};
+use figlab_core::{shaped::Shape, store::Metadata};
 use figlab_graph::{GraphError, Name};
 use figlab_io::project::Project;
 use figlab_lang::{
     help::Page,
-    parser::{FileKind, StatementKind, format, parse},
+    parser::{ExprKind, FileKind, Parsed, StatementKind, format, parse},
 };
 use figlab_runner::{
     ExportError, Host, Input, Session,
@@ -80,6 +81,30 @@ impl Host for Command {
 }
 
 impl Samples {
+    fn edited_column<'a>(&self, script: &Parsed<'a>, kind: &StatementKind<'a>) -> Option<String> {
+        let parts = match kind {
+            StatementKind::Define { target, .. } => target,
+            StatementKind::Assign { target, .. } => {
+                let base = match script[*target].kind {
+                    ExprKind::Index { base, .. } => base,
+                    _ => *target,
+                };
+                let ExprKind::Ref(parts) = &script[base].kind else {
+                    return None;
+                };
+                parts
+            }
+            _ => return None,
+        };
+        let path = parts
+            .iter()
+            .map(|part| part.text)
+            .collect::<Vec<_>>()
+            .join(".");
+        let (folder, name) = self.project.store.resolve(&path).ok()?.rsplit_once('.')?;
+        (folder == self.table_folder).then(|| name.to_owned())
+    }
+
     pub(super) fn refresh_plot_data(&mut self) {
         self.lines = Default::default();
         self.origins.clear();
@@ -152,6 +177,52 @@ impl Samples {
         Ok(previous)
     }
 
+    /// Recompute statistics only for an edited column in the visible table.
+    pub fn quick_column(&self, name: &str) -> Option<String> {
+        let data = self
+            .project
+            .store
+            .data(&format!("{}.{name}", self.table_folder))
+            .ok()?;
+        let note = data
+            .note_lines()
+            .next()
+            .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .unwrap_or_default();
+        super::project::column_info(name, data, note["label"].as_str()).map(|info| info.to_string())
+    }
+
+    /// Snapshot only names and types. The UI supplies the active graph
+    /// and the checked signatures. Samples never leave the compute worker.
+    pub fn editor_index(&self) -> String {
+        let index = self.project.store.index();
+        let entries: Vec<_> = index.entries.into_iter().map(|(path, metadata)| {
+            match metadata {
+                Metadata::Folder => json!({"kind":"folder","path":path}),
+                Metadata::Text => json!({"kind":"variable","path":path,"type":"string"}),
+                Metadata::Number => json!({"kind":"variable","path":path,"type":"number"}),
+                Metadata::Array {element,shape,coordinates} => {
+                    let sizes = match shape {
+                        Shape::Vector(n) => vec![n],
+                        Shape::Matrix{columns,rows} => vec![columns,rows],
+                    };
+                    json!({"kind":"array","path":path,"type":format!("{element:?}").to_ascii_lowercase(),
+                        "shape":sizes,"coordinates":coordinates})
+                }
+            }
+        }).collect();
+        json!({"folder":index.current,"entries":entries,"sources":self.project.sources}).to_string()
+    }
+
+    /// Keep the full, checked set when editing one procedure in a project.
+    pub fn procedure_text(&self) -> Result<String, JsError> {
+        let mut files = std::collections::BTreeMap::new();
+        for (name, bytes) in &self.project.procedures {
+            files.insert(name, std::str::from_utf8(bytes)?);
+        }
+        Ok(serde_json::to_string(&files)?)
+    }
+
     /// Only root names are needed for allocating unique result folders.
     pub fn root_paths(&self) -> Vec<String> {
         self.project
@@ -182,9 +253,6 @@ impl Samples {
         };
         let name = match &statement.kind {
             StatementKind::Command { name, .. } => name.text,
-            StatementKind::Assign { .. } => {
-                return Err(JsError::new("E5011: table editing is not available yet"));
-            }
             _ => "",
         };
         let mut host = Command {
@@ -207,10 +275,15 @@ impl Samples {
             Poll::Ready(result) => result?,
             Poll::Pending => return Err(JsError::new("Incomplete command")),
         }
-        let changed = name == "fit" || matches!(statement.kind, StatementKind::Define { .. });
-        if changed {
+        let changed = matches!(name, "fit" | "cd")
+            || matches!(
+                statement.kind,
+                StatementKind::Define { .. } | StatementKind::Assign { .. }
+            );
+        if changed && name != "cd" {
             self.refresh_plot_data();
         }
-        Ok(json!({"operation":host.operation,"export":host.export,"log":host.log,"changed":changed}).to_string())
+        let edited = self.edited_column(&parsed, &statement.kind);
+        Ok(json!({"operation":host.operation,"export":host.export,"log":host.log,"changed":changed, "edited":edited}).to_string())
     }
 }

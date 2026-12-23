@@ -97,6 +97,44 @@ impl Stage for Output<'_> {
     }
 }
 
+/// Quick Plot supports a single table of numeric, timestamp or text vectors.
+pub(super) fn column_info(
+    name: &str,
+    data: &figlab_core::data::Array,
+    label: Option<&str>,
+) -> Option<Value> {
+    let Shape::Vector(count) = data.shape() else {
+        return None;
+    };
+    let mut info = json!({"name":name, "label":label, "unit":data.unit(),
+                "count":count, "min":null, "max":null});
+    match data.samples() {
+        Buffer::Text(values) => {
+            info["type"] = json!("string");
+            info["missing"] = json!(values.iter().filter(|s| s.is_none()).count());
+        }
+        Buffer::Float64(values) | Buffer::DateTime(values) => {
+            let date = matches!(data.samples(), Buffer::DateTime(_));
+            info["type"] = json!(if date { "datetime" } else { "number" });
+            info["missing"] = json!(values.iter().filter(|n| n.is_nan()).count());
+            let first = values.iter().find(|v| v.is_finite());
+            info["hasFinite"] = json!(first.is_some());
+            if date && let Some(&origin) = first {
+                info["origin"] = json!(origin);
+            }
+            let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            if min <= max {
+                info["min"] = extreme(min);
+                info["max"] = extreme(max);
+            }
+        }
+        _ => return None,
+    }
+
+    Some(info)
+}
+
 impl Samples {
     pub(super) fn restored(project: Project, file: String) -> Self {
         let mut origins = BTreeMap::new();
@@ -145,31 +183,11 @@ impl Samples {
                     files.insert(file.to_owned(), time);
                 }
             }
-            let mut info = json!({"name":name, "label":note["label"].as_str(), "unit":data.unit(),
-                "count":count, "min":null, "max":null});
-            match data.samples() {
-                Buffer::Text(values) => {
-                    info["type"] = json!("string");
-                    info["missing"] = json!(values.iter().filter(|s| s.is_none()).count());
-                }
-                Buffer::Float64(values) | Buffer::DateTime(values) => {
-                    let date = matches!(data.samples(), Buffer::DateTime(_));
-                    info["type"] = json!(if date { "datetime" } else { "number" });
-                    info["missing"] = json!(values.iter().filter(|n| n.is_nan()).count());
-                    let first = values.iter().find(|v| v.is_finite());
-                    info["hasFinite"] = json!(first.is_some());
-                    if date && let Some(&origin) = first {
-                        info["origin"] = json!(origin);
-                        origins.insert(path.clone(), origin);
-                    }
-                    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-                    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                    if min <= max {
-                        info["min"] = extreme(min);
-                        info["max"] = extreme(max);
-                    }
-                }
-                _ => continue,
+            let Some(info) = column_info(name, data, note["label"].as_str()) else {
+                continue;
+            };
+            if let Some(origin) = info["origin"].as_f64() {
+                origins.insert(path.clone(), origin);
             }
             if folder == store.current_folder() && count == *table_rows.get_or_insert(count) {
                 columns.push(info);

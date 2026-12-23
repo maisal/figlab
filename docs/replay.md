@@ -25,7 +25,8 @@ The [worker test](../tools/check-worker.mjs) holds replies to check both orders.
 The [browser replay test](../web/e2e/project.mjs) compares the saved history with a
 fresh session. It checks arrays, fit results, graph state and SVG bytes.
 The test also runs the recorded file in the CLI.
-The bridge targets the single Quick Plot panel. The editor and table editing are separate work.
+The [editor](editor.md) runs one statement at a time through the same bridge.
+It targets the single Quick Plot panel.
 
 ## How to test a recording
 

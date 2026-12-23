@@ -151,7 +151,18 @@ A missing array gives E3001. A mismatch between the x and y lengths gives E5003.
 
 Call [`createLanguageBridge()`](../web/src/language-bridge.ts) for the active editor.
 The bridge starts [a separate worker](../web/src/language.worker.ts) with `figlab-wasm-lang`.
-Quick Plot can run without the bridge. The editor and the automatic feed of index updates are separate work.
+Quick Plot can run without the bridge. The [Commands panel](../web/src/editor.tsx)
+loads CodeMirror 6 on demand. The prompt, script and function tabs use one
+language worker. [The view](../web/src/editor-view.tsx) converts UTF-16
+offsets to physical positions. Switching tabs destroys the old view and
+keeps its buffer. Ignore replies for stale documents or project revisions.
+
+After an accepted edit, request `editor()` from the plot bridge. This
+reads the canonical history and the active procedure text for the panel.
+It combines the compute worker's name index with the displayed graph's
+trace names. Only the index goes to the language service. The service can
+still inspect the active document during a fit. Opening a file or another
+project clears source grants and switches to a fresh index.
 
 - Use `replaceIndex(revision, index)` after a change of project or folder.
   Start at revision 1. Send a complete snapshot and increase the revision even when switching back to an earlier project.

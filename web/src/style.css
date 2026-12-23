@@ -366,3 +366,13 @@ canvas {
     padding: 6px 16px;
   }
 }
+.commands-toggle {
+  background: #e9f5f0;
+  color: #005f50;
+  padding: 8px 13px;
+}
+.commands-toggle:hover,
+.commands-toggle[aria-expanded="true"] {
+  color: white;
+  background: #006957;
+}

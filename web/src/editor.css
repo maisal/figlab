@@ -1,0 +1,218 @@
+.commands:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr);
+  gap: 16px;
+  width: min(92%, 1320px);
+  margin: 22px auto 0;
+  color: #142b29;
+  font-size: 0.9rem;
+}
+.commands .command-work,
+.commands aside {
+  background: white;
+  padding: 16px;
+  border: 1px solid #d8e1de;
+  border-radius: 12px;
+  min-width: 0;
+}
+.commands button {
+  margin: 0;
+  font-size: 0.86rem;
+  padding: 7px 11px;
+  border-radius: 6px;
+}
+.command-actions,
+.command-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.command-actions strong {
+  margin-right: auto;
+  font-size: 1rem;
+}
+.command-tabs {
+  margin-top: 12px;
+  gap: 4px;
+}
+.command-tabs button {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-radius: 6px 6px 0 0;
+  background: #f2f6f5;
+  color: #48605b;
+}
+.command-tabs button[aria-selected="true"] {
+  background: #e0f3eb;
+  color: #005747;
+  box-shadow: inset 0 -2px #006957;
+}
+.command-prompt,
+.command-editor {
+  border: 1px solid #bad0c8;
+  margin-bottom: 10px;
+  background: #fbfdfc;
+}
+.commands .cm-editor.cm-focused {
+  outline: 2px solid #30a88a;
+}
+.commands .cm-editor {
+  font-size: 0.92rem;
+}
+.commands .cm-scroller {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  line-height: 1.6;
+  overflow: auto;
+  min-height: 3rem;
+  max-height: 30vh;
+}
+.command-editor .cm-scroller {
+  min-height: min(12rem, 30vh);
+}
+.commands .cm-content {
+  padding: 9px;
+}
+.commands .cm-gutters {
+  background: #f4f7f6;
+  border-color: #dce7e3;
+  color: #4a625e;
+}
+.commands .cm-tooltip {
+  background: white;
+  border: 1px solid #bad0c8;
+}
+.commands .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #006957;
+  color: white;
+}
+.commands .token-keyword {
+  color: #78418e;
+  font-weight: 600;
+}
+.commands .token-command {
+  color: #005f50;
+  font-weight: 700;
+}
+.commands .token-option {
+  color: #0060a5;
+}
+.commands .token-length,
+.commands .token-number {
+  color: #91491b;
+}
+.commands .token-string,
+.commands .token-color {
+  color: #93517b;
+}
+.commands .token-comment {
+  color: #54756d;
+  font-style: italic;
+}
+.commands .token-invalid {
+  color: #a83421;
+}
+.command-help.topic-browser {
+  display: block;
+  width: min(26rem, 74vw);
+  padding: 0;
+  max-height: 34vh;
+  overflow: auto;
+  font-size: 0.85rem;
+}
+.command-help.topic-browser .topic-content {
+  padding: 12px;
+}
+.command-help.topic-browser h1 {
+  font-size: 1.2rem;
+}
+.commands .command-actions small {
+  color: #4a625e;
+}
+.commands [aria-live] p,
+.command-output,
+.command-errors {
+  margin-top: 8px;
+  max-height: 9rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.command-output {
+  padding: 10px;
+  border-radius: 6px;
+  background: #f2f6f5;
+}
+.command-errors {
+  margin: 0 0 10px;
+}
+.commands aside {
+  display: flex;
+  flex-direction: column;
+  max-height: 28rem;
+}
+.commands label {
+  display: flex;
+  font-weight: 650;
+  align-items: center;
+  gap: 12px;
+}
+.commands :is(input[type="search"], select) {
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  border: 1px solid #bad0c8;
+  padding: 6px;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+.commands input[type="search"] {
+  flex: 1;
+}
+.commands aside ul {
+  padding: 0;
+  list-style: none;
+  margin: 10px 0 0;
+  overflow: auto;
+  min-height: 7rem;
+  max-height: 35vh;
+}
+.commands aside li {
+  display: flex;
+  gap: 6px;
+  border-top: 1px solid #dfe6e3;
+  align-items: center;
+  padding: 6px 0;
+}
+.commands .recall {
+  font:
+    0.8rem/1.4 ui-monospace,
+    "SFMono-Regular",
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  padding: 5px 3px;
+  color: #005f50;
+}
+.commands .recall:hover {
+  background: #e9f5f0;
+}
+.commands aside li .secondary {
+  font-size: 0.8rem;
+  padding: 5px 7px;
+}
+@media (max-width: 850px) {
+  .commands:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .commands aside ul {
+    max-height: 10rem;
+  }
+}

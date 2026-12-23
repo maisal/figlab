@@ -1,3 +1,5 @@
+import type { Graph } from "./graph";
+import type { FunctionEntry } from "./language-messages";
 import { HelpButton } from "./help";
 import { FitPanel } from "./fit-panel";
 import { FitRange, dataX, type Interval } from "./fit-range";
@@ -60,6 +62,13 @@ export function App({
   const importing = useSignal<AbortController | null>(null);
   const previewRows = useSignal(0);
   const bridge = useRef<PlotBridge | null>(null);
+  const editorRevision = useSignal(0);
+  const editorProject = useSignal(0);
+  const commandsStarted = useSignal(false);
+  const showingEditor = useSignal(false);
+  const editor = useSignal<typeof import("./editor").Editor | null>(null);
+  const functions = useSignal<FunctionEntry[]>([]);
+  const Editor = editor.value;
   const disposed = useRef(false);
   const painter = useRef<Painter | null>(null);
   const current = useSignal<
@@ -147,9 +156,10 @@ export function App({
           ? active.graph.traces[active.selection.y.indexOf(result.series)]
           : undefined;
       fit.current = result && trace ? { ...result, series: trace.id } : result;
+      if (result && !result.preview) editorRevision.value++;
       redraw.current?.();
     },
-    [current],
+    [current, editorRevision],
   );
 
   function resetPlot() {
@@ -248,6 +258,81 @@ export function App({
     visibleX,
   ]);
 
+  async function toggleCommands() {
+    if (busy.peek()) return;
+    if (editor.peek()) {
+      showingEditor.value = !showingEditor.peek();
+      return;
+    }
+    busy.value = "Opening commands…";
+    try {
+      const module = await import("./editor");
+      const session = bridge.current ?? (await connect());
+      if (disposed.current) {
+        session.dispose();
+        return;
+      }
+      bridge.current = session;
+      editor.value = module.Editor;
+      showingEditor.value = true;
+    } catch (reason) {
+      error.value = statusMessage(reason);
+    } finally {
+      busy.value = "";
+    }
+  }
+
+  function commandGraph(graph: Graph | undefined, columns?: Plot["columns"]) {
+    const previous = current.peek();
+    resetPlot();
+    if (!graph?.traces.length) {
+      current.value = null;
+      return;
+    }
+    const first = graph.traces[0];
+    if (!first) return;
+    const view = definedView(graph);
+    logX.value = view.logX;
+    logY.value = view.logY;
+    hidden.value = [...view.hidden];
+    // Preserve Quick Plot controls only while the same columns are shown.
+    const same =
+      previous &&
+      columns?.length !== 0 &&
+      previous.graph.id === graph.id &&
+      previous.graph.axes.bars?.kind === graph.axes.bars?.kind &&
+      previous.graph.traces.length === graph.traces.length &&
+      graph.traces.every(
+        (t, i) =>
+          t.x === previous.graph.traces[i]?.x &&
+          t.y === previous.graph.traces[i].y,
+      );
+    const bars = graph.axes.bars;
+    current.value = same
+      ? {
+          ...previous,
+          graph,
+          columns: columns ?? previous.columns,
+          selection:
+            bars && "labels" in bars && Array.isArray(previous.selection.order)
+              ? { ...previous.selection, order: bars.labels }
+              : previous.selection,
+        }
+      : {
+          graph,
+          file: graph.id,
+          source: null,
+          columns: [],
+          summary: "Commands",
+          selection: {
+            x: first.x,
+            y: graph.traces.map((t) => t.y),
+            bars: graph.axes.bars?.kind,
+          },
+          readOnly: true,
+        };
+  }
+
   async function openFile(
     file: File | undefined,
     overrides?: Source["overrides"],
@@ -290,7 +375,13 @@ export function App({
       );
       const correction = overrides && current.value?.source?.file === file;
       resetPlot();
-      if (!correction) project.value = null;
+      if (!correction) {
+        project.value = null;
+        functions.value = [];
+        commandsStarted.value = false;
+        editorProject.value++;
+      }
+      editorRevision.value++;
       notice.value = "";
       current.value = { file: file.name, source: { file, overrides }, ...next };
     } catch (reason) {
@@ -319,6 +410,7 @@ export function App({
       const next = await session.select(selection);
       resetPlot();
       current.value = { file: plot.file, source: plot.source, ...next };
+      editorRevision.value++;
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -376,11 +468,16 @@ export function App({
           : { action: action === "copy" ? "save" : action, dir },
       );
       if (action === "bind") {
+        editorRevision.value++;
         notice.value = "Source connected for this session: " + name;
         return;
       }
       project.value = { dir, info };
       if (action === "open") {
+        functions.value = info.functions;
+        editorProject.value++;
+        editorRevision.value++;
+        commandsStarted.value = false;
         resetPlot();
         rejected.value = null;
         skipped.value = "";
@@ -411,10 +508,11 @@ export function App({
   useEffect(() => {
     function saveProject(event: KeyboardEvent) {
       if (
+        event.defaultPrevented ||
         !picker ||
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== "s" ||
-        (!current.peek() && !project.peek()) ||
+        (!current.peek() && !project.peek() && !commandsStarted.peek()) ||
         document.querySelector("dialog[open]")
       )
         return;
@@ -445,11 +543,13 @@ export function App({
       if (view && differs(plot.graph, view)) {
         const graph = await session.applyView(view);
         current.value = { ...plot, graph };
+        editorRevision.value++;
       }
       if (exportSvg)
         await session.svg(fit.current, (svg) => {
           download(svg, plot.graph.id);
         });
+      if (exportSvg) editorRevision.value++;
     } catch (reason) {
       error.value = statusMessage(reason);
     } finally {
@@ -532,7 +632,15 @@ export function App({
             Project
           </button>
         )}
-        <HelpButton functions={project.value?.info.functions} />
+        <button
+          class="commands-toggle"
+          aria-expanded={showingEditor.value}
+          disabled={!!busy.value}
+          onClick={() => void toggleCommands()}
+        >
+          Commands
+        </button>
+        <HelpButton functions={functions.value} />
         <button
           class="about"
           aria-haspopup="dialog"
@@ -553,7 +661,7 @@ export function App({
               " · Graphs " +
               String(project.value.info.graphs) +
               " · Functions " +
-              String(project.value.info.functions.length)
+              String(functions.value.length)
             : "Choose an empty folder for the first save."}
         </p>
         <p>
@@ -564,7 +672,7 @@ export function App({
           Open project
         </button>
         <button
-          disabled={!plot && !project.value}
+          disabled={!plot && !project.value && !commandsStarted.value}
           onClick={() => void folder("save")}
         >
           Save project
@@ -644,6 +752,32 @@ export function App({
           onImport={({ file, overrides }) => {
             editing.value = null;
             void openFile(file, overrides);
+          }}
+        />
+      )}
+      {Editor && bridge.current && (
+        <Editor
+          session={bridge.current}
+          visible={showingEditor.value}
+          disabled={!!busy.value}
+          revision={editorRevision.value}
+          projectId={editorProject.value}
+          begin={(label) => {
+            if (busy.peek()) return false;
+            busy.value = label;
+            error.value = "";
+            return true;
+          }}
+          finish={(changed) => {
+            if (changed) {
+              commandsStarted.value = true;
+              editorRevision.value++;
+            }
+            busy.value = "";
+          }}
+          graph={commandGraph}
+          functions={(entries) => {
+            functions.value = entries;
           }}
         />
       )}
@@ -836,8 +970,8 @@ export function App({
               <div class="quick-panel">
                 {plot.readOnly ? (
                   <p>
-                    This graph uses data outside a single table. You can view
-                    and export it.
+                    Use Commands to edit this graph. You can also inspect the
+                    plot and save an SVG.
                   </p>
                 ) : (
                   <ColumnPanel
@@ -892,8 +1026,10 @@ export function App({
                       void bridge.current
                         ?.clearFit()
                         .then((graph) => {
-                          if (graph && current.peek() === plot)
+                          if (graph && current.peek() === plot) {
                             current.value = { ...plot, graph };
+                            editorRevision.value++;
+                          }
                           redraw.current?.();
                         })
                         .catch((reason: unknown) => {

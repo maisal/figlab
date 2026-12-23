@@ -10,6 +10,7 @@ import type { FunctionEntry } from "./language-messages";
 import type { Selection } from "./selection";
 import type {
   CommandReply,
+  EditorSnapshot,
   Overrides,
   ImportSample,
   HoverPaths,
@@ -41,10 +42,19 @@ export type View = {
 };
 export interface PlotBridge {
   history(): Promise<string>;
+  editor(): Promise<EditorSnapshot>;
   runCommand(
     text: string,
     sources?: Pick<Sources, "entries">,
-  ): Promise<{ graph?: Graph; log: string[]; file?: string; svg?: string }>;
+  ): Promise<{
+    graph?: Graph;
+    changed?: boolean;
+    quickColumns?: PlotInfo["columns"];
+    warning?: string;
+    log: string[];
+    file?: string;
+    svg?: string;
+  }>;
   clearFit(): Promise<Graph | undefined>;
   /** Run one source or load command and return the committed project paths. */
   runImport(
@@ -418,6 +428,20 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     graph = (await command({ type: "plot" }, graph)).refreshed ?? graph;
     barsChanged = false;
   }
+  // Data edits have already committed when the chart is recomputed. A
+  // failure hides the stale plot but leaves a later repair command possible.
+  async function commandGraph() {
+    try {
+      await refreshBars();
+      return { graph: structuredClone(graph) };
+    } catch (error) {
+      return {
+        warning:
+          "Cannot update the plot. " +
+          (error instanceof Error ? error.message : String(error)),
+      };
+    }
+  }
   async function curve(traces: Graph["traces"], shown?: FitResult | null) {
     if (shown) return curveFor(traces, shown);
     const curves: Float64Array[] = [];
@@ -478,11 +502,25 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             .history ?? "",
       );
     },
+    editor() {
+      return schedule(async () => {
+        await materialize();
+        const { editor } = await command({
+          type: "editor",
+          text: recording.text(),
+        });
+        if (!editor) throw new Error("Missing editor metadata");
+        editor.index.graphs = graph
+          ? { [graph.id]: graph.traces.map((t) => t.id) }
+          : {};
+        return editor;
+      });
+    },
     runCommand(text, sources = new Map()) {
       return schedule(async () => {
         if (/^(?:\s|\/\/[^\n]*\n)*(?:source|load)\b/.test(text)) {
           await importOne(text, sources);
-          return { log: [] };
+          return { log: [], changed: true, ...(await commandGraph()) };
         }
         await materialize();
         const reply = await command({ type: "run", text });
@@ -509,7 +547,9 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           ) ?? [];
         recording.add([text, ...summaries].join("\n"));
         return {
-          graph: structuredClone(graph),
+          ...(await commandGraph()),
+          quickColumns: reply.quickColumns,
+          changed: !!reply.paths || !!reply.operation,
           log: reply.log ?? [],
           file,
           svg,
