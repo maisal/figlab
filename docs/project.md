@@ -5,6 +5,44 @@ This is format 1 of the [project layout](spec.md#111-layout). The code is in
 It implements the folder format. Browser file pickers and access grants belong to the host.
 The single-file `.figz` export is planned for v1.
 
+## Project folders in Chrome
+
+Open a table in Quick Plot. Choose **Project** and **Save project**.
+Use an empty folder for the first save. Later saves use the same folder.
+Press Command-S on macOS or Ctrl-S on other systems to save.
+Use **Save as** to write a copy to another empty folder.
+The app asks for write access only when you save.
+When the browser lacks a directory picker, Quick Plot still works.
+
+Use **Open project** to replace the current plot. The app checks the folder
+in the compute worker before switching. It opens the first saved graph
+and keeps the others for the next save. Quick Plot shows compatible vectors
+from the current data folder. It also lists saved functions in Help.
+Graphs that span multiple tables can be viewed and exported.
+Quick Fit needs a single table with one shared X and distinct Y columns.
+The worker stores command imports in the same project as the plot.
+An import cannot overwrite columns in the active table or inputs to saved graphs.
+It can replace other arrays in the same folder with `replace=true`.
+When a column changes type, the save backs up and removes the old payload.
+Only files listed in the open project can be removed.
+Load into a new folder to keep these views usable.
+The browser never runs a saved script on open.
+Source names are portable. Directory permissions belong to this session only.
+Choose **Connect source** to grant read access again. For a Quick Plot source
+the worker checks the file name and modification time before accepting it.
+A changed source does not replace the stored arrays.
+
+The project codec loads on the first folder action or import command after a drop.
+Quick Plot keeps the
+original drop in temporary Blob chunks where folder access is available.
+The worker uses those exact bytes to move a drop into the project module
+on its first save or command import. Later saves reuse that module's arrays.
+The worker reads and writes project arrays in chunks of at most 128 KiB.
+No project arrays pass through the page.
+The browser preserves existing history. It formats a new drop and the
+saved graph selection as commands. Recording each intermediate action,
+fit and export is tracked in [#135](https://github.com/maisal/figlab/issues/135).
+
 ## Opening a project
 
 The root of a project is a directory such as `run.figlab`.
@@ -115,6 +153,12 @@ Keep untracked directories, folders with other files and folders awaiting a rena
 4. Remove the private directory.
 
 If a save stops during installation, `open` reads the backup for the committed revision wherever one exists.
+Browser saves require the same exclusive access as native saves.
+The browser checks the open files for external changes before writing.
+It copies the previous versions to the recovery area before replacing any file.
+An empty `.figlab-save/preparing` marker means the backup copy is still in progress.
+While that marker exists both readers use the originals.
+Closing the new manifest commits the revision.
 After the manifest switch, the old backups no longer match that revision.
 An interrupted first save has no manifest and cannot be opened.
 A pending recovery directory blocks further saves to that folder.
@@ -127,3 +171,7 @@ Run `mise run project` to save, reopen and resave the [shared sample](../crates/
 on native and wasm. The test compares all paths and bytes across both targets.
 The in-memory test host copies those files only for verification.
 Run `cargo test -p figlab-io` for format errors, interrupted saves and unchanged file checks.
+After `mise run check`, run `mise exec -- node web/e2e/project.mjs` with Chrome.
+The test uses the production workers and real file handles in a private browser folder.
+It substitutes the picker so it can select test folders, cancel and deny access.
+It compares the native fixture after Save As and checks recovery and source changes.

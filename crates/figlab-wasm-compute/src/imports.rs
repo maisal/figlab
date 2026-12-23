@@ -5,7 +5,7 @@ use figlab_runner::{Import, Input};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub struct PendingImport(Import);
+pub struct PendingImport(pub(super) Import);
 
 #[wasm_bindgen]
 impl FunctionSession {

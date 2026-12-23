@@ -11,9 +11,13 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+projects = ["dep:figlab-lang"]
+
 [dependencies]
 figlab-core.workspace = true
 figlab-io.workspace = true
+figlab-lang = { workspace = true, optional = true }
 figlab-runner.workspace = true
 figlab-graph.workspace = true
 serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -5,15 +5,21 @@ set -euo pipefail
 # Let Cargo track the inputs, including build scripts and embedded files.
 target_dir="${CARGO_TARGET_DIR:-target}"
 
-for module in compute render lang; do
+for module in compute projects render lang; do
+    package="$module"
+    flags=(-p "figlab-wasm-$module")
+    if [[ "$module" == projects ]]; then
+        package=compute
+        flags=(-p figlab-wasm-compute --features projects)
+    fi
     profile=wasm
-    if [[ "$module" == compute ]]; then
+    if [[ "$package" == compute ]]; then
         profile=wasm-compute
     fi
     cargo build --locked --profile "$profile" --target wasm32-unknown-unknown \
-        --target-dir "$target_dir" -p "figlab-wasm-$module"
+        --target-dir "$target_dir" "${flags[@]}"
     wasm-bindgen --target web --out-dir web/wasm --out-name "$module" \
-        "$target_dir/wasm32-unknown-unknown/$profile/figlab_wasm_${module}.wasm"
+        "$target_dir/wasm32-unknown-unknown/$profile/figlab_wasm_${package}.wasm"
     # Enable the wasm features used by the pinned Rust compiler (experiments/s4-size/README.md).
     file="web/wasm/${module}_bg.wasm"
     wasm-opt -Oz --strip-debug --strip-producers \

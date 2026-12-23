@@ -5,7 +5,7 @@ import type { FitResult } from "./fit";
 import { definedView, differs } from "./view";
 import type { View } from "./bridge";
 import { version } from "../../package.json";
-import { maxFileSize } from "./messages";
+import { maxFileSize, type ProjectAction, type ProjectInfo } from "./messages";
 import { useSignal } from "@preact/signals";
 import { useCallback, useEffect, useRef, useLayoutEffect } from "preact/hooks";
 import { Navigation, type Bounds } from "./navigation";
@@ -62,15 +62,28 @@ export function App({
   const bridge = useRef<PlotBridge | null>(null);
   const disposed = useRef(false);
   const painter = useRef<Painter | null>(null);
-  const current = useSignal<({ file: string; source: Source } & Plot) | null>(
-    null,
-  );
+  const current = useSignal<
+    ({ file: string; source: Source | null } & Plot) | null
+  >(null);
   const editing = useSignal<Source | null>(null);
   const rejected = useSignal<(Source & { histogram: boolean }) | null>(null);
   const busy = useSignal("");
   const error = useSignal("");
   const dragging = useSignal(false);
   const skipped = useSignal("");
+  const projectDialog = useRef<HTMLDialogElement>(null);
+  const project = useSignal<{
+    dir: FileSystemDirectoryHandle;
+    info: ProjectInfo;
+  } | null>(null);
+  const notice = useSignal("");
+  const picker = (
+    window as Window & {
+      showDirectoryPicker?: (options: {
+        mode: "read" | "readwrite";
+      }) => Promise<FileSystemDirectoryHandle>;
+    }
+  ).showDirectoryPicker;
 
   useEffect(
     () => () => {
@@ -125,11 +138,19 @@ export function App({
     },
     [interval],
   );
-  const onFit = useCallback((result: FitResult | null) => {
-    if (fit.current === result) return;
-    fit.current = result;
-    redraw.current?.();
-  }, []);
+  const onFit = useCallback(
+    (result: FitResult | null) => {
+      if (fit.current === result) return;
+      const active = current.peek();
+      const trace =
+        result?.series && active
+          ? active.graph.traces[active.selection.y.indexOf(result.series)]
+          : undefined;
+      fit.current = result && trace ? { ...result, series: trace.id } : result;
+      redraw.current?.();
+    },
+    [current],
+  );
 
   function resetPlot() {
     generation.value++;
@@ -268,6 +289,8 @@ export function App({
         histogram,
       );
       resetPlot();
+      project.value = null;
+      notice.value = "";
       current.value = { file: file.name, source: { file, overrides }, ...next };
     } catch (reason) {
       if (!controller?.signal.aborted) {
@@ -310,6 +333,98 @@ export function App({
       logY: logY.peek(),
     };
   }
+
+  async function folder(action: ProjectAction["action"] | "copy", name = "") {
+    if (!picker || busy.peek()) return;
+    projectDialog.current?.close();
+    busy.value =
+      action === "open"
+        ? "Opening project…"
+        : action === "bind"
+          ? "Checking source…"
+          : "Saving project…";
+    error.value = "";
+    try {
+      const existing = action === "save" && project.peek()?.dir;
+      const dir =
+        existing ||
+        (await picker.call(window, {
+          mode: action === "save" || action === "copy" ? "readwrite" : "read",
+        }));
+      if (existing) {
+        const handle = dir as FileSystemDirectoryHandle & {
+          requestPermission?: (options: {
+            mode: "readwrite";
+          }) => Promise<PermissionState>;
+        };
+        if (
+          handle.requestPermission &&
+          (await handle.requestPermission({ mode: "readwrite" })) !== "granted"
+        )
+          throw new Error("Write permission denied. Save to a new folder.");
+      }
+      const session = bridge.current ?? (await connect());
+      if (disposed.current) {
+        session.dispose();
+        return;
+      }
+      bridge.current = session;
+      const info = await session.project(
+        action === "bind"
+          ? { action, dir, name }
+          : { action: action === "copy" ? "save" : action, dir },
+      );
+      if (action === "bind") {
+        notice.value = "Source connected for this session: " + name;
+        return;
+      }
+      project.value = { dir, info };
+      if (action === "open") {
+        resetPlot();
+        rejected.value = null;
+        skipped.value = "";
+        current.value = info.plot
+          ? { ...info.plot, file: dir.name, source: null }
+          : null;
+        if (info.plot) {
+          const view = definedView(info.plot.graph);
+          logX.value = view.logX;
+          logY.value = view.logY;
+          hidden.value = [...view.hidden];
+        }
+      }
+      notice.value =
+        (action === "open" ? "Opened " : "Saved ") +
+        dir.name +
+        " · revision " +
+        String(info.revision) +
+        (info.recovery ? " · Recovered project. Save to a new folder." : "");
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === "AbortError"))
+        error.value = statusMessage(reason);
+    } finally {
+      busy.value = "";
+    }
+  }
+
+  useEffect(() => {
+    function saveProject(event: KeyboardEvent) {
+      if (
+        !picker ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "s" ||
+        (!current.peek() && !project.peek()) ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      event.preventDefault();
+      void folder(event.shiftKey ? "copy" : "save");
+    }
+    window.addEventListener("keydown", saveProject);
+    return () => {
+      window.removeEventListener("keydown", saveProject);
+    };
+  });
 
   function chooseExport() {
     if (!plot || busy.value) return;
@@ -403,7 +518,17 @@ export function App({
         >
           Reference
         </a>
-        <HelpButton />
+        {picker && (
+          <button
+            class="help"
+            disabled={!!busy.value}
+            aria-haspopup="dialog"
+            onClick={() => projectDialog.current?.showModal()}
+          >
+            Project
+          </button>
+        )}
+        <HelpButton functions={project.value?.info.functions} />
         <button
           class="about"
           aria-haspopup="dialog"
@@ -412,6 +537,52 @@ export function App({
           About
         </button>
       </header>
+      <dialog
+        ref={projectDialog}
+        aria-labelledby="project-title"
+        class="project"
+      >
+        <h2 id="project-title">Project folder</h2>
+        <p>
+          {project.value
+            ? project.value.dir.name +
+              " · Graphs " +
+              String(project.value.info.graphs) +
+              " · Functions " +
+              String(project.value.info.functions.length)
+            : "Choose an empty folder for the first save."}
+        </p>
+        <p>
+          Opening a project replaces the current plot. Source access lasts for
+          this session.
+        </p>
+        <button class="secondary" onClick={() => void folder("open")}>
+          Open project
+        </button>
+        <button
+          disabled={!plot && !project.value}
+          onClick={() => void folder("save")}
+        >
+          Save project
+        </button>
+        {project.value && (
+          <button class="secondary" onClick={() => void folder("copy")}>
+            Save as
+          </button>
+        )}
+        {project.value?.info.sources.map((name) => (
+          <button
+            key={name}
+            class="secondary"
+            onClick={() => void folder("bind", name)}
+          >
+            Connect source {name}
+          </button>
+        ))}
+        <form method="dialog">
+          <button class="secondary">Close</button>
+        </form>
+      </dialog>
       <dialog ref={about} aria-labelledby="about-title">
         <h2 id="about-title">About figlab</h2>
         <p>Version {version}</p>
@@ -504,7 +675,7 @@ export function App({
                   {plot.graph.axes.left.label} vs {plot.graph.axes.bottom.label}
                 </span>
               </div>
-              {bridge.current && (
+              {bridge.current && !plot.readOnly && (
                 <TableButton
                   file={plot.file}
                   columns={plot.columns}
@@ -659,37 +830,53 @@ export function App({
                 </div>
               </div>
               <div class="quick-panel">
-                <ColumnPanel
-                  columns={plot.columns}
-                  summary={plot.summary}
-                  onEdit={() => {
-                    editing.value = plot.source;
-                  }}
-                  labels={
-                    bars && bars.kind !== "histogram" ? bars.labels : undefined
-                  }
-                  selection={plot.selection}
-                  colors={
-                    new Map(
-                      plot.graph.traces.map((trace) => [
-                        trace.id,
-                        trace.style.color,
-                      ]),
-                    )
-                  }
-                  disabled={!!busy.value}
-                  onSelect={(next) => {
-                    void select(next);
-                  }}
-                />
-                {!bars && bridge.current && (
+                {plot.readOnly ? (
+                  <p>
+                    This graph uses data outside a single table. You can view
+                    and export it.
+                  </p>
+                ) : (
+                  <ColumnPanel
+                    columns={plot.columns}
+                    summary={plot.summary}
+                    onEdit={
+                      plot.source
+                        ? () => {
+                            editing.value = plot.source;
+                          }
+                        : undefined
+                    }
+                    labels={
+                      bars && bars.kind !== "histogram"
+                        ? bars.labels
+                        : undefined
+                    }
+                    selection={plot.selection}
+                    colors={
+                      new Map(
+                        plot.graph.traces.map((trace, index) => [
+                          plot.selection.y[index] ?? trace.id,
+                          trace.style.color,
+                        ]),
+                      )
+                    }
+                    disabled={!!busy.value}
+                    onSelect={(next) => {
+                      void select(next);
+                    }}
+                  />
+                )}
+                {!plot.readOnly && !bars && bridge.current && (
                   <FitPanel
                     key={generation.value}
                     columns={plot.columns}
                     x={plot.selection.x}
-                    series={plot.graph.traces
-                      .filter((t) => !hidden.value.includes(t.id))
-                      .map((t) => t.id)}
+                    series={plot.selection.y.filter(
+                      (_, index) =>
+                        !hidden.value.includes(
+                          plot.graph.traces[index]?.id ?? "",
+                        ),
+                    )}
                     range={interval.value ?? visibleX.value}
                     selected={!!interval.value}
                     onClear={() => {
@@ -751,7 +938,7 @@ export function App({
             (error.value ? (
               <span class="error">{error.value}</span>
             ) : (
-              "Files stay on this device."
+              notice.value || "Files stay on this device."
             ))}
           {rejected.value && !busy.value && (
             <div>

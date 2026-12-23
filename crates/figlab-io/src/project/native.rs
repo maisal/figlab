@@ -91,9 +91,12 @@ fn manifest(root: &Path) -> io::Result<Manifest> {
 /// committed revision in the recovery area. Reading never modifies them.
 pub fn open(root: &Path) -> io::Result<Project> {
     let revision = manifest(root)?.revision;
+    // Browser writers create empty entries before copying the old files.
+    // Only trust those backups once the entire copy has finished.
+    let preparing = optional(input(root, &format!("{WORK}/preparing")))?.is_some();
     Project::read(&Snapshot {
         root,
-        previous: Some(format!("{WORK}/{revision}")),
+        previous: (!preparing).then(|| format!("{WORK}/{revision}")),
     })
 }
 
@@ -696,6 +699,17 @@ mod tests {
         assert!(!path.join("data/foreign.npy").exists());
         assert!(!path.join(WORK).exists());
         assert_eq!(manifest(&path).unwrap().revision, 5);
+    }
+
+    #[test]
+    fn ignore_unfinished_browser_backups() {
+        let temp = Temp::new();
+        let path = temp.0.join("test.figlab");
+        save(&path, &initial()).unwrap();
+        fs::create_dir_all(path.join(WORK).join("1/data")).unwrap();
+        fs::write(path.join(WORK).join("preparing"), []).unwrap();
+        fs::write(path.join(WORK).join("1/data/spectrum.npy"), []).unwrap();
+        assert!(open(&path).unwrap().store.data("spectrum").is_ok());
     }
 
     #[test]
