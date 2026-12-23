@@ -154,6 +154,16 @@ pub struct Command {
 
 include!(concat!(env!("OUT_DIR"), "/rules.rs"));
 
+/// Resolve a color name from the command table to its RGB literal.
+pub fn named_color(name: &str) -> Option<&'static str> {
+    COLORS
+        .iter()
+        .position(|&value| value == name)
+        .map(|i| RGB[i])
+}
+
+pub use replay::number as literal_number;
+
 pub(crate) fn lookup(name: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|command| command.name == name)
 }

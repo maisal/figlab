@@ -1,0 +1,8 @@
+array x = [0, 1, 2, 3, 4]
+array y = [2, 5, 8, 11, 20]
+array err = [1, 2, 1, 2, 0]
+fit y vs x model=line init=(a=1, b=2) range=0..3 sigma=err into=fit1
+fit1.curve
+graph fig1 width=60mm height=45mm
+plot fig1 root.fit1.curve vs x as="model1" color=blue
+export fig1 "curve.svg"

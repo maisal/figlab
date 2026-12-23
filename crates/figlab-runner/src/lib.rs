@@ -14,11 +14,11 @@ pub mod points;
 mod prepare;
 pub use figlab_lang::{error_summary, functions::procedure_memory};
 
-use figlab_core::store::Store;
-use figlab_graph::{GraphError, Operation};
+use figlab_core::{names::NameError, store::Store};
+use figlab_graph::{Graph, GraphError, Operation};
 use figlab_lang::{
     help::{Catalog, Page},
-    lexer::{Diagnostic, Position},
+    lexer::{Diagnostic, Position, Token},
     parser::{FileKind, StatementKind, parse},
 };
 use prepare::Action;
@@ -42,6 +42,8 @@ pub enum ExportError {
     Graph(GraphError),
     /// A trace now references arrays of different lengths.
     LengthMismatch,
+    /// A saved calendar no longer matches the current X data.
+    InvalidCalendar,
     /// The output could not be written.
     File(String),
 }
@@ -67,6 +69,9 @@ pub trait Host {
         file: &str,
         budget: usize,
     ) -> impl Future<Output = Result<Input, String>>;
+    /// Read the graph for a single edit. An asynchronous owner must reject a
+    /// stale edit if the graph changes before the following apply.
+    fn graph(&mut self, id: &str) -> impl Future<Output = Option<figlab_graph::Graph>>;
     /// Apply one operation on the owner of the graph model (ADR 0016).
     fn apply(&mut self, operation: Operation) -> impl Future<Output = Result<(), GraphError>>;
     /// Resolve the graph, select its data at export resolution and write the SVG.
@@ -140,6 +145,16 @@ impl std::fmt::Display for RunError {
 }
 
 impl std::error::Error for RunError {}
+
+async fn target_graph(host: &mut impl Host, graph: Token<'_>) -> Result<Graph, RunError> {
+    host.graph(graph.text).await.ok_or_else(|| {
+        RunError::new(
+            "E3001",
+            graph.start,
+            format!("undefined name '{}'", graph.text),
+        )
+    })
+}
 
 /// A fresh session starts in the root folder with no registered sources.
 /// Reuse the session and host together to retain successful statements.
@@ -224,50 +239,91 @@ impl Session {
                 graph,
                 x,
                 y,
+                trace: (trace, trace_at),
+                color,
                 replace,
             } => {
-                let lookup = |name: figlab_lang::lexer::Token<'_>| {
-                    self.store.array(name.text).map_err(|e| {
+                let lookup = |name: &prepare::Column<'_>| {
+                    self.store.array(&name.path).map_err(|e| {
+                        if matches!(e, NameError::Undefined(_)) {
+                            return eval::missing(&self.store, name.parts, false);
+                        }
                         RunError::new(
                             e.code(),
-                            name.start,
-                            format!("{} '{}'", error_summary(e.code()), name.text),
+                            name.parts[0].start,
+                            format!("{} '{}'", error_summary(e.code()), name.path),
                         )
                     })
                 };
-                let vertical = lookup(y)?;
-                let horizontal = lookup(x)?;
+                let vertical = lookup(&y)?;
+                let horizontal = lookup(&x)?;
                 if horizontal.array.len() != vertical.array.len() {
                     return Err(RunError::new(
                         "E5003",
-                        x.start,
-                        format!("'{}' and '{}' have different lengths", y.text, x.text),
+                        x.parts[0].start,
+                        format!("'{}' and '{}' have different lengths", y.path, x.path),
                     ));
                 }
-                let trace = figlab_graph::Trace::line(y.text, horizontal.path, vertical.path)
-                    .map_err(|e| RunError::graph(y.start, e))?;
-                let target = figlab_graph::Name::new(graph.text)
-                    .map_err(|e| RunError::graph(graph.start, e))?;
+                let mut trace = figlab_graph::Trace::line(&trace, horizontal.path, vertical.path)
+                    .map_err(|e| RunError::graph(trace_at, e))?;
+                trace.style.color = color;
+                let target = target_graph(host, graph).await?;
+                // Leave duplicate IDs to the host's AddTrace operation.
+                // It rejects them before it checks the proposed trace.
+                let duplicate = !replace && target.traces().iter().any(|old| old.id == trace.id);
+                if !duplicate && !points::calendar_matches(&self.store, &target, Some(&trace)) {
+                    return Err(RunError::new(
+                        "E4005",
+                        x.parts[0].start,
+                        "a calendar axis requires the same date-time X column and origin",
+                    ));
+                }
                 host.apply(Operation::AddTrace {
-                    graph: target,
+                    graph: target.id,
                     trace,
                     replace,
                 })
                 .await
                 .map_err(|error| {
                     let at = if matches!(error, GraphError::Exists(_)) {
-                        y.start
+                        trace_at
                     } else {
                         graph.start
                     };
                     RunError::graph(at, error)
                 })?;
             }
+            Action::Unplot { graph, trace } => {
+                let target = target_graph(host, graph).await?;
+                let id = figlab_graph::Name::new(trace.text)
+                    .map_err(|e| RunError::graph(trace.start, e))?;
+                host.apply(Operation::RemoveTrace {
+                    graph: target.id,
+                    trace: id,
+                })
+                .await
+                .map_err(|error| RunError::graph(trace.start, error))?;
+            }
+            Action::Axis { graph, edit } => {
+                let mut target = target_graph(host, graph).await?;
+                edit.update(&mut target, &self.store)?;
+                host.apply(Operation::CreateGraph {
+                    graph: target,
+                    replace: true,
+                })
+                .await
+                .map_err(|e| RunError::graph(graph.start, e))?;
+            }
             Action::Export { graph, file, at } => {
                 host.export_svg(graph.text, &file, &self.store)
                     .await
                     .map_err(|error| match error {
                         ExportError::Graph(error) => RunError::graph(graph.start, error),
+                        ExportError::InvalidCalendar => RunError::new(
+                            "E4005",
+                            graph.start,
+                            "the calendar axis no longer matches the X column and origin",
+                        ),
                         ExportError::LengthMismatch => RunError::new(
                             "E5003",
                             graph.start,

@@ -401,3 +401,78 @@ fn wildcard_import_uses_regular_files_in_the_named_source() {
     assert!(result.status.success(), "{result:?}");
     assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), "5");
 }
+
+#[test]
+fn restoring_the_full_view_recovers_the_original_svg() {
+    let example = Example::new();
+    fs::write(
+        example.cwd.join("figure.figc"),
+        include_bytes!("../../../tests/lang/graphs/view.figc"),
+    )
+    .unwrap();
+    let output = example.invoke();
+    assert!(output.status.success(), "{output:?}");
+    let svg = |file: &str| fs::read_to_string(example.project.join(file)).unwrap();
+    let both = svg("both.svg");
+    assert_eq!(both, svg("reset.svg"));
+    assert!(both.contains(r##"stroke="#1f77b4""##));
+    for file in ["single.svg", "removed.svg"] {
+        let one = svg(file);
+        assert!(!one.contains("#1f77b4"));
+        assert_eq!(one.matches(r#"class="trace""#).count(), 1);
+    }
+}
+
+#[test]
+fn both_time_labels_use_the_same_five_rows_from_the_full_column_origin() {
+    let example = Example::new();
+    fs::write(
+        example.project.join("raw/times.csv"),
+        include_bytes!("../../../tests/lang/graphs/inputs/raw/times.csv"),
+    )
+    .unwrap();
+    fs::write(
+        example.cwd.join("figure.figc"),
+        include_bytes!("../../../tests/lang/graphs/time.figc"),
+    )
+    .unwrap();
+    let output = example.invoke();
+    assert!(output.status.success(), "{output:?}");
+    for (file, label) in [
+        ("calendar.svg", "time (2025-01-02)"),
+        ("elapsed.svg", "time (elapsed s)"),
+    ] {
+        let svg = fs::read_to_string(example.project.join(file)).unwrap();
+        assert!(svg.contains(&format!(">{label}</text>")));
+        let trace = svg
+            .lines()
+            .find(|line| line.contains(r#"class="trace""#))
+            .unwrap();
+        assert_eq!(trace.matches(" L").count(), 4);
+    }
+}
+
+#[test]
+fn a_stale_origin_or_numeric_replacement_cannot_overwrite_a_calendar_export() {
+    let example = Example::new();
+    fs::write(
+        example.project.join("raw/times.csv"),
+        include_bytes!("../../../tests/lang/graphs/inputs/raw/times.csv"),
+    )
+    .unwrap();
+    let source = include_str!("../../../tests/lang/graphs/time.figc");
+    let (setup, _) = source.split_once("axis fig1 both").unwrap();
+    let output = example.project.join("calendar.svg");
+    fs::write(&output, "previous").unwrap();
+    for change in [
+        "root.scan1.time[1] = 1735775998",
+        "root.scan1.time[1] = 1735775999.5",
+        "array root.scan1.time = [0,1,2,3,4,5,6]",
+    ] {
+        example.failure(
+            &format!("{setup}{change}\nexport fig1 \"calendar.svg\""),
+            "7:8: E4005:",
+        );
+        assert_eq!(fs::read_to_string(&output).unwrap(), "previous");
+    }
+}

@@ -116,6 +116,10 @@ impl Host for Project {
         files::read_file(source, file, budget).map_err(|e| e.to_string())
     }
 
+    async fn graph(&mut self, id: &str) -> Option<figlab_graph::Graph> {
+        self.model.get(id).cloned()
+    }
+
     async fn apply(&mut self, operation: Operation) -> Result<(), GraphError> {
         self.apply_graph(operation)
     }

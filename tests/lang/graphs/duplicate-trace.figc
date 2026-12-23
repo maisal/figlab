@@ -1,0 +1,5 @@
+array a = [2, 3]
+array x = [1, 2]
+graph g width=60mm height=45mm
+plot g a vs x as="blue"
+plot g a vs x as="blue"

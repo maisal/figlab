@@ -218,16 +218,22 @@ fn bar_settings<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Bars>, D::Erro
 
 // JSON Schema also accepts integer-valued JSON numbers written as 1.0.
 fn time_origin<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
-    let seconds = f64::deserialize(d)?;
-    if !(-62_135_596_800.0..=253_402_300_799.0).contains(&seconds) || seconds.trunc() != seconds {
-        return Err(D::Error::custom(
-            "expected a whole second in years 1 to 9999",
-        ));
-    }
-    Ok(Some(seconds as i64))
+    Axes::calendar_origin(f64::deserialize(d)?)
+        .map(Some)
+        .ok_or_else(|| D::Error::custom("expected a whole second in years 1 to 9999"))
 }
 
 impl Axes {
+    /// Check the calendar bounds and precision before converting Unix seconds.
+    pub fn calendar_origin(seconds: f64) -> Option<i64> {
+        if (-62_135_596_800.0..=253_402_300_799.0).contains(&seconds) && seconds.trunc() == seconds
+        {
+            Some(seconds as i64)
+        } else {
+            None
+        }
+    }
+
     /// The saved Quick Plot window. A pair of automatic ranges gives None.
     pub fn bounds(&self) -> Option<[f64; 4]> {
         match (self.bottom.range, self.left.range) {
@@ -404,6 +410,25 @@ impl Graph {
     pub(crate) fn validate(self) -> Result<Self, GraphError> {
         self.check_traces()?;
         Ok(self)
+    }
+
+    /// Replace the full hidden set. Check all IDs before changing any trace.
+    pub fn set_hidden<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = &'a Name>,
+    ) -> Result<(), GraphError> {
+        let ids: BTreeSet<_> = self.traces.iter().map(|t| &t.id).collect();
+        let mut hidden = BTreeSet::new();
+        for id in names {
+            if !ids.contains(id) {
+                return Err(GraphError::Undefined(id.clone()));
+            }
+            hidden.insert(id);
+        }
+        for trace in &mut self.traces {
+            trace.visible = !hidden.contains(&trace.id);
+        }
+        Ok(())
     }
 
     /// Keep only traces included in the stored figure.

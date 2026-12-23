@@ -1,0 +1,6 @@
+{
+  "doc": "Hide a named trace on a log view, reset both axes and remove that trace.",
+  "mode": "run",
+  "errors": [],
+  "outputs": ["both.svg", "removed.svg", "reset.svg", "single.svg"]
+}

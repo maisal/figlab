@@ -57,17 +57,20 @@ impl Fixtures {
 }
 
 /// Compare this script against its expected result with the CLI checker.
+/// Return ordered [name, SVG] pairs as JSON for the native byte comparison.
 #[wasm_bindgen]
-pub fn check(path: &str, bytes: &[u8], expected: &[u8], host: Host) -> Result<(), String> {
+pub fn check(path: &str, bytes: &[u8], expected: &[u8], host: Host) -> Result<String, String> {
     let path = Path::new(path);
     let kind = match path.extension().and_then(|s| s.to_str()) {
         Some("figc") => FileKind::Command,
         Some("figf") => FileKind::Function,
         _ => return Err("expected a .figc or .figf file".into()),
     };
-    conformance::check(path, kind, bytes, expected, || {
+    let mut exports = Vec::new();
+    conformance::check(path, kind, bytes, expected, Some(&mut exports), || {
         host.fixtures()
             .map(|f| f.0)
             .map_err(|e| format!("cannot list fixtures: {e:?}"))
-    })
+    })?;
+    serde_json::to_string(&exports).map_err(|e| e.to_string())
 }

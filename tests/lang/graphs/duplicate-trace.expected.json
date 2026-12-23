@@ -1,0 +1,6 @@
+{
+  "doc": "Report a duplicate trace at the name supplied by the second plot.",
+  "mode": "run",
+  "errors": [{"code": "E3008", "line": 5, "column": 18}],
+  "outputs": []
+}
