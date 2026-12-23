@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 figlab-core.workspace = true
 figlab-graph.workspace = true
+figlab-io.workspace = true
 figlab-lang.workspace = true
 figlab-render.workspace = true
 figlab-runner.workspace = true

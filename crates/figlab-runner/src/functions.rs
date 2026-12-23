@@ -70,6 +70,20 @@ fn parse_files(files: &Sources) -> Vec<Parsed<'_>> {
 }
 
 impl Session {
+    /// Resume a checked folder snapshot without replaying its history.
+    /// The host owns the graphs and resolves the registered source names.
+    pub fn from_project(
+        project: figlab_io::project::Project,
+    ) -> Result<(Self, figlab_graph::Model), FunctionErrors> {
+        let mut session = Self {
+            store: project.store,
+            sources: project.sources,
+            ..Self::default()
+        };
+        session.replace_functions(project.procedures)?;
+        Ok((session, project.graphs))
+    }
+
     /// Space left for the sum of [procedure_memory] estimates while the last
     /// accepted set is live. Hosts check this before allocating file buffers.
     pub fn procedure_budget(&self) -> usize {

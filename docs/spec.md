@@ -405,6 +405,11 @@ Details are in language.md Section 10.
 - The definitions of commands and functions are published in machine-readable form as `commands.json`. AI can read it to write commands and verify them with `figlab check`.
 - Errors are reported in a fixed format: `<file>:<line>:<column>: <code>: <message>`.
 
+Both `figlab check` and `figlab run` can open a saved project (Section 11).
+`check` uses the same static checks as the editor.
+`run --dry-run` evaluates commands and renders exports in memory without writing files.
+See [language.md 10.2](language.md#102-command-line-tool-figlab) for path resolution and exit status.
+
 #### 6.7.1 CSV to SVG in M2
 
 The [M2 example](../tests/lang/m2/README.md) runs the same plot on the command line and on the published page ([#42](https://github.com/maisal/figlab/issues/42)).
@@ -420,7 +425,7 @@ Each run uses a new temporary file for each export. If the temporary name is tak
 Only a complete write can replace an existing writable SVG.
 On Unix, the CLI requests mode `0600` for both new and replacement exports to keep measurement data private.
 The process umask can restrict these permissions further.
-Each run starts in an empty `root` with no graphs or sources. It neither reads nor writes project state (Section 11).
+The M2 example has no project manifest. Each run starts in an empty `root` with no graphs or sources.
 
 If the CLI cannot render a figure as SVG, it reports E5007 at the output file name in `export`.
 For example, M2 cannot select line points when x is out of ascending order (9.3).
