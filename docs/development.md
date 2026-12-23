@@ -374,7 +374,7 @@ Standard runners are free for public repositories. Every workflow sets up the to
 
 | Workflow | Trigger | Content |
 |---|---|---|
-| `ci.yml` | PRs, pushes to main | "CI jobs" below |
+| `ci.yml` | PRs, pushes to main and manual runs | See the CI jobs below. Manual runs use macOS for the ARM64 comparison. |
 | `pages.yml` | Pushes to main | Tests and publishes the web app and notices. Verifies the deployed files and SVG downloads. M4 adds the command reference |
 | `release.yml` (M5) | Publishing a Release (tag `v*`) | Builds the `figlab` command for macOS (arm64, x86_64), Linux, and Windows. Attaches the binaries to the Release with artifact attestations (build provenance) |
 | `bench.yml` | Pushes to main and manual runs | Measures Quick Plot import, navigation and series changes (spec.md Section 13). Publishes a job summary and keeps the individual measurements as JSON for 30 days |
@@ -390,11 +390,11 @@ CI jobs (`ci.yml`):
 | lang | Schema and consistency checks of `spec/*.json` and the expected results in `tests/lang` and `tests/import` (`tools/check-spec.mjs`). Checking the code examples in docs/ will follow when `figlab check` is available |
 | english | Fails if CJK text appears outside test fixtures (6.4) |
 | deps | `mise run check:deps`: the licenses of Rust and npm dependencies are on the allow list, and crates come only from crates.io (6.6) |
-| determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, macOS arm64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
+| determinism | Compares SHA-256 hashes of selected xy pairs and SVG bytes across Linux x86_64, ARM64 and wasm on Node for both M2 inputs. Extend to the conformance cases as the runner grows (spec.md Section 13) |
 | numeric | Comparison with the certified values of NIST StRD |
 | web | Production build and wasm smoke test, type check, lint, format check and unit tests. In M5 the job also uses Vite's manifest to find the hashed assets in the Pages build. It compares the gzip -9 sizes with the budgets in ADR 0013 for each startup module, the startup JS, the startup fonts, the whole startup download and each export module |
 | e2e | Playwright. All features in Chromium; Quick Plot and export in Firefox and WebKit. Includes graph interactions (zoom, tooltips, showing/hiding series from the legend, the view-state export dialog) |
-| figures | Runs the [M2 figure comparison](../tests/figures/m2/README.md) on macOS arm64. The web job runs it on Linux and wasm and compares Chrome and Firefox downloads to the Linux CLI. Both jobs keep actual files and any SVG diffs for seven days. M5 adds the five publication figures and image diffs |
+| figures | Runs the [M2 figure comparison](../tests/figures/m2/README.md) on Linux ARM64 for PRs and pushes to main. Manual runs use macOS ARM64 in a separate concurrency group. The web job runs the comparison on Linux x86_64 and wasm. It compares Chrome and Firefox downloads to the Linux CLI. Both jobs keep actual files and any SVG diffs for seven days. M5 adds the five publication figures and image diffs |
 
 - Actions are pinned by commit hash, not by version tag. A tag can be moved to other code, but a hash cannot.
 - Each job installs only the tools it needs (`install_args` of `jdx/mise-action`) and runs its task with `mise run --skip-tools`, so it does not install the other tools.
@@ -562,7 +562,7 @@ Third-party notices:
 | Numerical verification | tests/numeric | Correctness of built-in functions and fitting | CI |
 | Import tests | tests/import | Automatic CSV detection (spec.md 10.1) | CI |
 | Figure comparison | tests/figures | The acceptance figures have not changed | `mise run figures`, CI |
-| Determinism tests | (uses the results above) | Bit-identical results across OS, CPU, and wasm | CI |
+| Determinism tests | (uses the results above) | Bit-identical results across CPU architectures and wasm. Manual runs also compare operating systems. | CI |
 | End-to-end tests | web/e2e | The flow from dropping a file to exporting, differences between browsers | `mise run e2e`, CI |
 | Fuzzing | fuzz/ | No crashes on malformed input | Weekly CI |
 | Performance | Benchmarks in crates, web | Targets in spec.md Section 13 | Pushes to main |

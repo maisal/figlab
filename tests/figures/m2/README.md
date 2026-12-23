@@ -15,7 +15,7 @@ and compares it with [expected.svg](expected.svg) byte for byte.
 On a difference the task fails and leaves a unified diff in `figure.diff`
 beside the actual SVG. CI keeps the files from both jobs for seven days,
 including successful runs. This lets you inspect a difference found only
-when comparing platforms. The Linux job also keeps the Chrome and Firefox
+when comparing platforms. The web job also keeps the Chrome and Firefox
 downloads before and after resizing, with diffs for mismatches.
 
 The second script, [gaps.figc](gaps.figc), uses
@@ -87,5 +87,10 @@ reads the two CSV columns in order and selects points at a fixed width
 of 60 mm. Update the example if the scripts change columns or plot width.
 The SVG comparison runs the actual scripts. On wasm, the samples
 come directly from compute before layout. The second hash covers every
-byte of the SVG. CI compares both hashes across native Linux x86_64,
-native macOS arm64 and wasm on Node.
+byte of the SVG. Every PR and push to main compares both hashes across
+native Linux x86_64, native Linux ARM64 and wasm on Node.
+
+To compare operating systems, run `gh workflow run ci.yml --ref main`.
+The manual run uses macOS ARM64 for the `figures` job. It compares the
+result with Linux x86_64 and wasm from the same commit. Manual runs have
+a separate queue so a wait for a Mac cannot delay a push to main.
