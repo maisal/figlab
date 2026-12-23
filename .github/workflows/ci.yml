@@ -84,6 +84,10 @@ jobs:
           test "$(uname -m)" = x86_64
           mise run --skip-tools figures
           node tools/figures.mjs wasm
+      - name: Compare the M4 inventory, help and formulas with the CLI
+        run: node tools/check-m4.mjs
+      - name: Replay browser projects with the CLI
+        run: node web/e2e/replay.mjs
       - id: hashes
         run: |
           echo "x86_64=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"

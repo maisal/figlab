@@ -61,7 +61,7 @@ The reader rejects unknown fields and requires each listed file.
   "kind": "figlab",
   "formatVersion": 1,
   "revision": 1,
-  "appVersion": "0.1.0",
+  "appVersion": "0.2.0",
   "createdMs": 1700000000000,
   "modifiedMs": 1700000001000,
   "current": "root.scan",
