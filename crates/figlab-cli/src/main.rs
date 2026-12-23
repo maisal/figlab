@@ -82,11 +82,14 @@ fn run(script: &Path, dir: &Path) -> Result<(), String> {
         shaper: TextShaper::bundled()
             .map_err(|e| startup_error(Path::new("Arimo-Regular.ttf"), e))?,
     };
-    run_sync(&mut project, &bytes).map_err(|error| error.to_string())
+    run_sync(&mut Session::default(), &mut project, &bytes).map_err(|error| error.to_string())
 }
 
-fn run_sync(host: &mut impl Host, bytes: &[u8]) -> Result<(), figlab_runner::RunError> {
-    let mut session = Session::default();
+fn run_sync(
+    session: &mut Session,
+    host: &mut impl Host,
+    bytes: &[u8],
+) -> Result<(), figlab_runner::RunError> {
     let mut task = pin!(session.run(host, bytes));
     // The CLI host completes every operation synchronously.
     let Poll::Ready(result) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {

@@ -239,3 +239,111 @@ fn requires_one_directory_argument() {
         );
     }
 }
+
+#[test]
+fn checks_surviving_state_after_the_first_error_and_reports_the_sample() {
+    let suite = Suite::new();
+    fs::create_dir_all(suite.0.join("inputs/raw")).unwrap();
+    suite.write("inputs/raw/file.csv", "x,y\n1,2\n3,4\n");
+    suite.write(
+        "a.figc",
+        "source raw\nload \"file.csv\" from=raw format=csv header=1\nsource absent\n",
+    );
+    let want = r#"{
+        "doc":"State after load", "mode":"run", "outputs":[],
+        "errors":[{"code":"E5007","line":3,"column":8}],
+        "arrays":{
+            "root.x":{"type":"float64","shape":[2],"unit":"","coordinates":[null],"values":[1,3]},
+            "root.y":{"type":"float64","shape":[2],"unit":"","coordinates":[null],"values":[2,4]}
+        },
+        "variables":{}
+    }"#;
+    suite.write("a.expected.json", want);
+    let output = run(&suite.0);
+    assert!(output.status.success(), "{output:?}");
+    suite.write("a.expected.json", &want.replace("[2,4]", "[2,5]"));
+    assert!(
+        suite
+            .failure()
+            .contains("root.y: values[1]: expected 5, got 4")
+    );
+    for invalid in [
+        want.replace(r#""variables":{}"#, r#""variables":null"#),
+        want.replace(r#""variables":{}"#, r#""variables":[]"#),
+        want.replace(r#""root.x":"#,r#""root.x":{"type":"float64","shape":[2],"unit":"","coordinates":[null],"values":[1,3]},"root.x":"#),
+        want.replace(r#""unit":"""#, r#""unit":"","extra":true"#),
+        want.replace(r#"{"type":"float64","shape":[2],"unit":"","coordinates":[null],"values":[1,3]}"#,r#"["float64",[2],[null],"",[1,3]]"#),
+    ] {
+        suite.write("a.expected.json", &invalid);
+        assert!(suite.failure().contains("0 passed, 1 failed"));
+    }
+}
+
+#[test]
+fn only_run_permits_state_maps_and_null_does_not_disable_checks() {
+    let suite = Suite::new();
+    for (name, expected) in [
+        (
+            "parse",
+            r#"{"doc":"Parse","mode":"parse","errors":[],"arrays":{}}"#,
+        ),
+        (
+            "null",
+            r#"{"doc":"Null","mode":"run","errors":[],"outputs":[],"arrays":null}"#,
+        ),
+        (
+            "unknown",
+            r#"{"doc":"Unknown","mode":"run","errors":[],"outputs":[],"array":{}}"#,
+        ),
+    ] {
+        suite.write(&format!("{name}.figc"), "");
+        suite.write(&format!("{name}.expected.json"), expected);
+    }
+    assert!(suite.failure().contains("0 passed, 3 failed"));
+}
+
+#[test]
+fn schema_integers_accept_decimal_and_exponent_forms_in_both_modes() {
+    let suite = Suite::new();
+    fs::create_dir_all(suite.0.join("inputs/raw")).unwrap();
+    suite.write("inputs/raw/file.csv", "x,y\n1,2\n3,4\n");
+    suite.write("parse.figc", "@");
+    suite.write(
+        "parse.expected.json",
+        r#"{"doc":"Parse","mode":"parse","errors":[{"code":"E1003","line":1e0,"column":1.0}]}"#,
+    );
+    suite.write(
+        "run.figc",
+        "source raw\nload \"file.csv\" from=raw format=csv header=1\nsource absent\n",
+    );
+    let want = r#"{
+        "doc":"Integral sizes and positions", "mode":"run", "outputs":[],
+        "errors":[{"code":"E5007","line":3.0,"column":8e0}],
+        "arrays":{
+            "root.x":{"type":"float64","shape":[2.0],"unit":"","coordinates":[null],"values":[1,3]},
+            "root.y":{"type":"float64","shape":[2e0],"unit":"","coordinates":[null],"values":[2,4]}
+        }
+    }"#;
+    suite.write("run.expected.json", want);
+    let output = run(&suite.0);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"2 passed, 0 failed\n");
+    for invalid in ["2.5", "-1", "18446744073709551616", "null", r#""2""#] {
+        suite.write(
+            "run.expected.json",
+            &want.replace("[2.0]", &format!("[{invalid}]")),
+        );
+        assert!(suite.failure().contains("nonnegative integer dimension"));
+    }
+    for invalid in ["3.5", "0", "-1", "18446744073709551616", "null", r#""3""#] {
+        suite.write("run.expected.json", &want.replace("3.0", invalid));
+        assert!(suite.failure().contains("positive integer for line"));
+    }
+    suite.write("run.expected.json", &want.replace("8e0", "null"));
+    assert!(suite.failure().contains("positive integer for column"));
+    suite.write(
+        "run.expected.json",
+        &want.replace("8e0", r#"8e0,"extra":true"#),
+    );
+    assert!(suite.failure().contains(r#""extra":true"#));
+}

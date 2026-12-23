@@ -19,7 +19,7 @@ figlab-lang.workspace = true
 figlab-render.workspace = true
 figlab-runner.workspace = true
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 # Open both input components without following links. Stable std lacks openat.
 [target.'cfg(unix)'.dependencies]

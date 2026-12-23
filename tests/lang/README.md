@@ -70,14 +70,18 @@ Each test is a source file and its expected result:
 - `errors` lists every error that the file must report, in order. An empty list means the file must be accepted with no errors.
 - Only the code and the position are compared. Messages may change.
 - Positions follow language.md 8: lines and columns start at 1, and columns count code points. `at` in `spec/errors.json` says where each error used in these tests points.
+- Use positive integers for positions and nonnegative integers for dimension sizes. JSON numbers such as `20`, `20.0` and `2e1` give the same integer.
 
-### Planned checks for execution results
+### Checking execution results
 
-The current schema covers diagnostics and output paths.
-The following example shows the proposed additional fields for a `run` case.
-These fields need schema and runner support before they can be used in fixtures.
-Define exact encodings for float32, integers, complex128 and date-time values with that schema change.
-For example, a binary64 JSON reader cannot distinguish all adjacent 64-bit integers.
+A `run` case may include `arrays`, `variables` or both.
+Each map lists every expected entry of its kind by absolute path.
+An empty object requires none. Omit a map to skip that check.
+A null map and duplicate paths are errors.
+The CLI compares the state after the last successful statement, even if the next one fails.
+For example, a case that loads a table and then fails to export can still check every column.
+
+Here are both fields in a sample expectation.
 
 ```json
 {
@@ -97,12 +101,29 @@ For example, a binary64 JSON reader cannot distinguish all adjacent 64-bit integ
 }
 ```
 
-- Start each case in a fresh session with its folder's fixture inputs. Compare the state after the last successful statement, even if the next statement fails.
-- When present, each map gives the complete set of arrays or variables by absolute path. An empty map requires none. Omitted maps leave existing M2 cases unchanged.
-- Compare the element type, shape, data unit and all values. List dimensions in index order. Flatten values with the last index changing fastest. The value count must equal the product of the dimensions.
-- Give one coordinate entry per dimension. Use `null` for unset coordinates. An explicit start of 0 and step of 1 still count as set.
-- For floating-point values, compare bits including the sign of zero. Use `"nan"` for any NaN and `"inf"` or `"-inf"` for infinities. String values compare literally, including strings such as `"nan"`.
-- Compare `outputs` as the exact set of relative paths written by the case. Exclude unchanged fixture inputs. The [figure tests](../figures/m2/README.md) also compare SVG bytes.
+The CLI checks the element type, shape, data unit and every value.
+A vector has shape `[length]`. A matrix has shape `[columns, rows]`.
+Give one coordinate entry per dimension, starting with x.
+Use `null` for an unset axis. An explicit start of 0 and step of 1 count as set.
+The data unit and each coordinate unit are separate strings. Use `""` for no unit.
+The length of `values` must equal the product of the dimensions.
+List samples in row order with x changing fastest.
+An error in `values[i]` gives the zero-based index in this flat list.
+
+| Array type | JSON sample |
+|---|---|
+| `float64` | A binary64 number, or `"nan"`, `"inf"` or `"-inf"` |
+| `float32` | The same format. The CLI rounds the binary64 number to binary32 and rejects overflow. |
+| `datetime` | A `float64` in seconds since 1970-01-01T00:00:00 |
+| `complex128` | A pair of `float64` values, real part first |
+| `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`, `uint64` | A decimal string such as `"-42"` or `"18446744073709551615"`. Use no leading zeros or plus sign. Zero is `"0"`. |
+| `string` | A literal string, including `"nan"` or `""`. Use `null` for a missing sample. |
+
+Coordinates and numeric variables use the `float64` format.
+The CLI compares floating-point bits, including the sign of zero. Any NaN matches `"nan"`.
+Decimal strings preserve every integer even when a JSON reader uses binary64 for numbers.
+A variable of type `string` requires a literal string.
+The [figure tests](../figures/m2/README.md) also compare SVG bytes.
 
 ## Folders
 
@@ -122,7 +143,7 @@ Edit these files with a script, not with an editor that may change line endings.
 
 1. Write the source file and its `.expected.json` file.
 2. If the test is about a rule that language.md does not state clearly, make the rule clear in language.md in the same change.
-3. Run `mise run check:lang`. For syntax cases, also run `figlab test tests/lang/syntax`.
+3. Run `mise run check:lang` and `figlab test tests/lang`.
 
 ## Recovery cases
 
