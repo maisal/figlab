@@ -116,3 +116,51 @@
     padding: 10px;
   }
 }
+.table-view [role="cell"] {
+  user-select: none;
+  cursor: cell;
+}
+.table-view .table-outside {
+  background: #f6f8f8;
+}
+.table-view .table-selection {
+  background: #ddf6ed;
+  box-shadow: inset 0 0 0 2px #006957;
+}
+.table-tools [type="checkbox"] {
+  width: auto;
+  accent-color: #006957;
+}
+.data-table .table-edit {
+  min-height: 38px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0 0;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+}
+.table-edit span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.table-edit button {
+  margin: 0;
+  padding: 7px 12px;
+}
+.table-edit input,
+.table-edit textarea {
+  border: 1px solid #bad0c8;
+  border-radius: 6px;
+  padding: 7px;
+  color: inherit;
+  min-width: 8rem;
+  max-width: 100%;
+  font: inherit;
+}
+.table-edit textarea {
+  flex: 1;
+  resize: vertical;
+}

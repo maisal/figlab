@@ -102,6 +102,52 @@ export function App({
     [],
   );
   const plot = current.value;
+  const repaired = useRef<Graph | undefined>(undefined);
+  const tableButton = (
+    <TableButton
+      file={plot?.file ?? project.value?.dir.name ?? "Data table"}
+      disabled={!!busy.value}
+      openSession={async () => {
+        if (bridge.current) return bridge.current;
+        busy.value = "Opening table…";
+        try {
+          const session = await connect();
+          if (disposed.current) {
+            session.dispose();
+            throw new Error("The table has closed.");
+          }
+          bridge.current = session;
+          return session;
+        } finally {
+          busy.value = "";
+        }
+      }}
+      onClose={() => {
+        if (repaired.current) commandGraph(repaired.current);
+        repaired.current = undefined;
+      }}
+      onCommit={({ graph, columns }) => {
+        commandsStarted.value = true;
+        editorRevision.value++;
+        const active = current.peek();
+        // Restoring a chart moves Table to its toolbar. Wait for the
+        // dialog to close before unmounting the current button.
+        if (!active && graph?.traces.length) repaired.current = graph;
+        if (active && graph) {
+          generation.value++;
+          fit.current = null;
+          paintedFit.current = null;
+          interval.value = null;
+          const bars = graph.axes.bars;
+          const selection =
+            Array.isArray(active.selection.order) && bars && "labels" in bars
+              ? { ...active.selection, order: bars.labels }
+              : active.selection;
+          current.value = { ...active, graph, columns, selection };
+        }
+      }}
+    />
+  );
   const bars = plot?.graph.axes.bars;
   const categorical = plot ? categoryAxis(plot.selection) : false;
   const xScale = logX.value;
@@ -614,6 +660,7 @@ export function App({
             Open file
           </button>
         )}
+        {!plot && tableButton}
         <a
           class="reference"
           href="./reference.html"
@@ -813,14 +860,7 @@ export function App({
                   {plot.graph.axes.left.label} vs {plot.graph.axes.bottom.label}
                 </span>
               </div>
-              {bridge.current && !plot.readOnly && (
-                <TableButton
-                  file={plot.file}
-                  columns={plot.columns}
-                  session={bridge.current}
-                  disabled={!!busy.value}
-                />
-              )}
+              {tableButton}
               <button
                 disabled={!!busy.value}
                 onClick={chooseExport}

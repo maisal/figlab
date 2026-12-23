@@ -1,3 +1,4 @@
+import type { TableArray, TableEdit, TableKey } from "./table-data";
 import { replayLoad, type Sources } from "./source";
 import { Recording, graphCommands, viewCommand, binding } from "./recording";
 import type { FitRequest, FitResult } from "./fit";
@@ -39,6 +40,11 @@ export type View = {
   hidden: readonly string[];
   logX: boolean;
   logY: boolean;
+};
+export type TableResult = {
+  arrays: TableArray[];
+  columns: PlotInfo["columns"];
+  graph?: Graph;
 };
 export interface PlotBridge {
   history(): Promise<string>;
@@ -82,6 +88,13 @@ export interface PlotBridge {
   hover: (paths: HoverPaths, options: HoverQuery) => Promise<Hit[]>;
   /** Read a small window in source column order. */
   cells(range: TableRange): Promise<TableCells>;
+  tableArrays(): Promise<TableArray[]>;
+  tableCells(
+    columns: TableKey[],
+    row: number,
+    rows: number,
+  ): Promise<TableCells>;
+  editTable(edit: TableEdit): Promise<TableResult>;
   /** Supply the plot width in device pixels. Read the view only during paint. */
   draw(
     widthPx: number,
@@ -695,6 +708,50 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         const data = await request({ kind: "cells", id: ++counter, range });
         if (!("cells" in data)) throw new Error("Missing cells");
         return JSON.parse(new TextDecoder().decode(data.cells)) as TableCells;
+      });
+    },
+    tableArrays() {
+      return schedule(async () => {
+        let reply = await command({ type: "arrays" });
+        // A fresh drop has no fit folders yet. Keep the quick path until
+        // the first edit, command or save needs the full project.
+        if (!reply.quickTable && recording.pending().length) {
+          await materialize();
+          reply = await command({ type: "arrays" });
+        }
+        if (!reply.arrays) throw new Error("Missing array index");
+        return reply.arrays;
+      });
+    },
+    tableCells(columns, row, rows) {
+      return schedule(async () => {
+        const data = await request({
+          kind: "arrayCells",
+          id: ++counter,
+          columns,
+          row,
+          rows,
+        });
+        if (!("cells" in data)) throw new Error("Missing cells");
+        return JSON.parse(new TextDecoder().decode(data.cells)) as TableCells;
+      });
+    },
+    editTable(edit) {
+      return schedule(async () => {
+        await materialize();
+        const { arrays, columns, paths, operation, recorded } = await command({
+          type: "edit",
+          edit,
+        });
+        if (!arrays || !columns || !recorded || !paths)
+          throw new Error("Missing table result");
+        if (operation) graph = applyTo(graph, operation);
+        recording.reserve(paths);
+        recording.add(recorded);
+        accepted = undefined;
+        barsChanged = false;
+        checkCalendar = true;
+        return { graph: structuredClone(graph), columns, arrays };
       });
     },
     draw(widthPx, paint, view, fit) {

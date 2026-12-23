@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { initSync, Samples } from "../../web/wasm/projects.js";
+import { initSync, Samples, FunctionFiles } from "../../web/wasm/projects.js";
 
 initSync({ module: readFileSync("web/wasm/projects_bg.wasm") });
 const exe =
@@ -208,3 +208,96 @@ try {
   changed.free();
 }
 console.log("Project paths, bar lengths and fit budgets passed");
+
+// Read only the requested rows. A late conversion error must leave the
+// earlier assignments, the matrix and the current plot untouched.
+const edits = open({});
+try {
+  const grid = "root.scan.grid";
+  const signal = "root.scan.signal";
+  const columns = JSON.stringify([
+    { path: signal },
+    { path: grid, index: 1 },
+    { path: grid, index: 2 },
+    { path: grid, coordinate: true },
+  ]);
+  const cells = () => JSON.parse(new TextDecoder().decode(edits.table_cells(columns, 0, 3)));
+  const before = cells();
+  assert.deepEqual(before, [
+    [1, -0, 3], ["1", "9007199254740993"], ["2", "18446744073709551615"],
+    [0.125, -0.25],
+  ]);
+  const info = JSON.parse(edits.table_arrays()).find((a) => a.path === grid);
+  assert.equal(info.width, 3);
+  assert.equal(info.count, 2);
+  assert.equal(info.integer, true);
+  assert.throws(() => edits.table_cells(columns, 0, 257), /Invalid table range/);
+  assert.throws(() => edits.table_edit("signal[0] = 9\ngrid[2, 0] = -1"), /E5005/);
+  assert.deepEqual(cells(), before);
+  assert.throws(() => edits.table_edit("signal[0] = 9\nenergy[0] = 100"), /ascending X/);
+  assert.deepEqual(cells(), before);
+  const result = edits.table_edit(
+    'root.scan.signal[0..1] = [8, -0]\ngrid[1, 0..1] = [6, 7]\n' +
+    'labels[0..2] = textcells(["", "\\N", "a\\nb"])\narray root.more = [5]\n',
+  );
+  assert.equal(JSON.parse(result).changed, true);
+  assert.deepEqual(cells(), [[8, -0, 3], ["6", "7"], before[2], before[3]]);
+  const extra = JSON.stringify([{ path: "root.more" }, { path: "root.scan.labels" }]);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(edits.table_cells(extra, 0, 4))),
+    [[5], ["", null, "a\nb"]]);
+  assert.equal(JSON.parse(edits.table_arrays(true)).find((a) => a.path === signal).max, 8);
+} finally {
+  edits.free();
+}
+
+const bars = open({});
+try {
+  const { graphs } = JSON.parse(
+    readFileSync("tests/lang/graphs/bars.expected.json", "utf8"),
+  );
+  const graph = graphs.find((g) => g.id === "counts");
+  graph.traces[0].x = graph.traces[0].y = "root.scan.labels";
+  graph.axes.bars.labels = ["a", "b", "c"];
+  const action = JSON.parse(bars.table_edit(
+    'labels[0..2] = ["Q", "R", "Q"]',
+    JSON.stringify(graph),
+  ));
+  assert.deepEqual(action.operation.graph.axes.bars.labels, ["Q", "R"]);
+  const values = () => [...bars.points(
+    JSON.stringify([["root.scan.labels", "root.scan.labels"]]),
+    new Uint32Array(1),
+    640,
+  )];
+  assert.deepEqual(values(), [0, 2, 1, 1]);
+  assert.throws(() => bars.table_edit(
+    'labels[0] = "broken"\nlabels[3] = "missing"',
+    JSON.stringify(action.operation.graph),
+  ), /E5001/);
+  assert.deepEqual(values(), [0, 2, 1, 1]);
+  // Saving the chart and then switching panels must keep the same guard.
+  const saved = bars.stage_project(
+    { begin: () => true, append: () => {} }, 1n, 1n, JSON.stringify(action.operation.graph),
+  );
+  bars.accept_save(saved);
+  assert.throws(() => bars.table_edit(
+    String.raw`labels[0..2] = textcells(["\N", "\N", "\N"])`,
+  ), /E4005/);
+  assert.deepEqual(values(), [0, 2, 1, 1]);
+} finally {
+  bars.free();
+}
+console.log("Table windows and atomic edits passed");
+
+const guarded = Samples.blank();
+try {
+  assert.throws(() => guarded.table_edit("array root.ok = [1]\narray root.cOm1 = [2]"), /E5007/);
+  assert.deepEqual(guarded.root_paths(), []);
+  assert.throws(() => guarded.table_edit("array root.ok = [1]", undefined, 128), /E5007/);
+  const files = new FunctionFiles();
+  files.add("long.figf", Buffer.from("//" + "p".repeat(3906232) + "\n"));
+  guarded.use_procedures(files);
+  assert.throws(() => guarded.table_edit('array root.note1 = ["' + "q".repeat(5000) + '"]'), /E5007/);
+  assert.deepEqual(guarded.root_paths(), []);
+} finally {
+  guarded.free();
+}

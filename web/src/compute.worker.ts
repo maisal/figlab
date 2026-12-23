@@ -1,3 +1,5 @@
+import { tableCommands } from "./table-edit";
+import { maxRows, maxColumns, type TableArray } from "./table-data";
 import { runImport } from "./imports";
 import { Sources } from "./source";
 import type { FitResult } from "./fit";
@@ -212,6 +214,36 @@ function describe(samples: PlotSamples, name: string): Table {
   return { samples, name, columns, summary: parts.join(" · ") };
 }
 
+// Preserve import order and source labels for the displayed table. Never
+// confuse a local name with an identically named array in another folder.
+function tableIndex(
+  samples: import("../wasm/projects.js").Samples,
+  source: Table,
+  refresh = false,
+) {
+  const arrays = JSON.parse(samples.table_arrays(refresh)) as TableArray[];
+  const byName = new Map(
+    arrays
+      .filter((a) => a.displayed && a.width === undefined)
+      .map((a) => [a.path.slice(a.path.lastIndexOf(".") + 1), a]),
+  );
+  const first = new Set<TableArray>();
+  const columns = source.columns.map((column) => {
+    const item = byName.get(column.name);
+    if (!item) return column;
+    item.name = column.name;
+    item.label = column.label;
+    item.unit ??= column.unit;
+    first.add(item);
+    return refresh ? { ...column, ...item, origin: item.origin } : column;
+  });
+  if (refresh) {
+    for (const column of columns) formatExtremes(column);
+    source.columns = columns;
+  }
+  return [...first, ...arrays.filter((a) => !first.has(a))];
+}
+
 function formatExtremes(column: Column) {
   if (column.type !== "datetime") return;
   for (const key of ["min", "max"] as const) {
@@ -364,6 +396,22 @@ async function installProcedures(active: ProjectSession, target: Table) {
 }
 async function run(request: Request) {
   const { id } = request;
+  // Reading a fresh drop needs neither a second copy of its samples
+  // nor the project module. The first edit still uses prepareProject.
+  if (
+    request.kind === "command" &&
+    request.action.type === "arrays" &&
+    table &&
+    project?.input
+  ) {
+    const arrays = table.columns.map((column) => ({
+      ...column,
+      path: "root." + column.name,
+      displayed: true,
+    }));
+    send({ kind: "command", id, reply: { arrays, quickTable: true } });
+    return;
+  }
   if (request.kind === "command" || request.kind === "import") {
     const module = await startup;
     if (module instanceof Error) throw module;
@@ -380,7 +428,11 @@ async function run(request: Request) {
     }
     await prepareProject(project, table, request.graph);
     if (request.kind === "command") {
-      if (request.action.type === "run" || request.action.type === "editor")
+      if (
+        request.action.type === "run" ||
+        request.action.type === "editor" ||
+        request.action.type === "edit"
+      )
         await installProcedures(project, table);
       const { samples } = table;
       if (!(samples instanceof backend.Samples))
@@ -402,6 +454,38 @@ async function run(request: Request) {
           >,
         };
         send({ kind: "command", id, reply: { editor } });
+      } else if (action.type === "arrays") {
+        send({
+          kind: "command",
+          id,
+          reply: { arrays: tableIndex(samples, table) },
+        });
+      } else if (action.type === "edit") {
+        const recorded = tableCommands(
+          action.edit,
+          tableIndex(samples, table),
+          samples.root_paths(),
+        );
+        const reply = JSON.parse(
+          samples.table_edit(
+            recorded,
+            graph && JSON.stringify(graph),
+            functions?.procedure_budget(),
+          ),
+        ) as import("./messages").CommandReply;
+        project.changed(samples.source_names());
+        const arrays = tableIndex(samples, table, true);
+        send({
+          kind: "command",
+          id,
+          reply: {
+            ...reply,
+            arrays,
+            columns: table.columns,
+            paths: samples.root_paths(),
+            recorded,
+          },
+        });
       } else if (action.type === "history") {
         send({
           kind: "command",
@@ -650,6 +734,40 @@ async function run(request: Request) {
     return;
   }
   if (!table) throw new Error("No file is open");
+  if (request.kind === "arrayCells") {
+    const { row, rows, columns } = request;
+    if (
+      !Number.isSafeInteger(row) ||
+      row < 0 ||
+      row > 0xffffffff ||
+      !Number.isSafeInteger(rows) ||
+      rows < 1 ||
+      rows > maxRows ||
+      columns.length < 1 ||
+      columns.length > maxColumns
+    )
+      throw new Error("Invalid table range");
+    const samples = table.samples;
+    let bytes: Uint8Array;
+    if (project?.input) {
+      const names = columns.map(({ path, index, coordinate }) => {
+        if (!path.startsWith("root.") || index !== undefined || coordinate)
+          throw new Error("Invalid table range");
+        return path;
+      });
+      bytes = samples.cells(JSON.stringify(names), row, rows);
+    } else {
+      const backend = await import("../wasm/projects.js");
+      if (!(samples instanceof backend.Samples))
+        throw new Error("Project is not ready");
+      bytes = samples.table_cells(JSON.stringify(columns), row, rows);
+    }
+    const { buffer } = bytes;
+    if (!(buffer instanceof ArrayBuffer))
+      throw new Error("Expected a transferable buffer");
+    send({ kind: "cells", id, cells: buffer });
+    return;
+  }
   if (
     project &&
     !project.input &&

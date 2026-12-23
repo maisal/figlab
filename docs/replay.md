@@ -27,6 +27,7 @@ fresh session. It checks arrays, fit results, graph state and SVG bytes.
 The test also runs the recorded file in the CLI.
 The [editor](editor.md) runs one statement at a time through the same bridge.
 It targets the single Quick Plot panel.
+The [table test](../web/e2e/table.mjs) checks edits and copies between overlapping ranges.
 
 ## How to test a recording
 
@@ -274,6 +275,31 @@ The native and wasm tests compare SVG bytes and the plotted endpoints and midpoi
 
 ## Pasting text
 
+Open **Table** to work with the arrays in a project. The table also works before opening a file.
+A fresh Quick Plot uses the original samples for viewing and copying. It loads
+the project module on the first edit, command or save. Arrays outside the displayed
+folder show their full paths, even if they are in `root`.
+Select a cell and press Enter to edit it. Use **Missing** to clear a sample.
+Use Shift+Enter for a line break in a text cell. Press Escape to cancel.
+The table shows and copies calendar times with a `T` separator. Enter a date and time
+as `YYYY-MM-DDTHH:MM:SS` or enter seconds since 1970. Fractional times use seconds
+so copying them keeps all digits. Signed zero and infinities use `-0`, `inf` and `-inf`. Integer cells outside the safe integer range
+can be read and copied exactly. Edits to integer arrays require safe integers.
+
+Shift-click or Shift+Arrow selects a rectangle. Copy as TSV with the usual shortcut.
+To paste, select the top left cell of the destination. Use **New column** to start
+at row 0 of the blank column. Optionally enter a name and press Enter before pasting.
+This creates one vector in `root` per pasted column. Automatic names start at `column1`
+and skip existing names. An exact duplicate gives E3008. A case-only conflict gives E3003. A new column with only numbers and missing values becomes numeric.
+Other new columns contain text. An existing column keeps its type and length.
+
+Use tabs between cells and a line break between rows. Quote a field containing tabs,
+line breaks or quotes. Double a quote inside a quoted field. An unquoted empty field is missing.
+A quoted empty field is empty text. A paste can cover up to 256 rows and 64 columns.
+Both the clipboard text and the generated commands must fit in 8 MiB of UTF-8.
+The worker checks every assignment together, including the resulting graph.
+For example, a change to the time origin of a calendar axis fails without changing any cell.
+
 Read every cell before writing a slice. Split the rectangle into destination columns or rows in order.
 Use one-element ranges for single missing cells. A missing string has no scalar value.
 Encode the original cell contents after parsing the clipboard table. Use the following spelling inside `textcells`.
@@ -291,3 +317,12 @@ Double embedded quotes as usual. Escape each original backslash once.
 Reject an unknown escape or an incomplete pair with E4010. Reject a numeric vector with E4004.
 A paste must survive a save and replay without a clipboard or an external file.
 Each GUI paste commits all assignments together. A bad cell in the last column cancels the entire edit.
+
+The worker stages edits against a copy of the name index. It shares the original
+array buffers until the first write. It reserves space for parsing, old samples,
+function files and the new table index. New array names must work on every
+supported file system. Names such as `aux` give E5007 before any write.
+The worker checks affected saved graphs and the current graph before committing.
+For example, an edit cannot leave a count chart without categories or change
+the first timestamp of a calendar axis. Rejected edits leave the table,
+graph and command history intact.

@@ -1,8 +1,16 @@
 import { useSignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
-import type { PlotBridge, TableCells } from "./bridge";
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import type { PlotBridge, TableCells, TableResult } from "./bridge";
 import type { TableRange } from "./messages";
-import { columnHeading, type Column } from "./selection";
+import {
+  cellText,
+  checkSize,
+  maxColumns,
+  maxRows,
+  type TableArray,
+} from "./table-data";
+import { TableLayout } from "./table-layout";
+import { statusMessage } from "./status";
 import "./table.css";
 
 const px = (value: number) => String(value) + "px";
@@ -36,10 +44,7 @@ export function windowAt(
   };
 }
 
-type Window = TableRange & { x: number; y: number };
-type Page = { range: TableRange; cells: TableCells; source: Column[] };
-type Source = { session: Pick<PlotBridge, "cells">; columns: Column[] };
-
+type Window = TableRange & { x: number; y: number; source: TableLayout };
 function same(a: TableRange, b: TableRange) {
   return (
     a.row === b.row &&
@@ -56,25 +61,26 @@ function shorten(text: string) {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? 1023 : 1024) + "…";
 }
 
-function display(value: string | number, column: Column) {
-  if (
-    column.type === "datetime" &&
-    typeof value === "number" &&
-    Number.isFinite(new Date(value * 1000).getTime())
-  )
-    return new Date(value * 1000).toISOString().slice(0, 19);
-  if (typeof value === "string") return shorten(value);
-  return Object.is(value, -0) ? "-0" : String(value);
+type Point = { row: number; column: number };
+type Picked = { from: Point; to: Point };
+
+function rectangle({ from, to }: Picked): TableRange {
+  return {
+    row: Math.min(from.row, to.row),
+    column: Math.min(from.column, to.column),
+    rows: Math.abs(from.row - to.row) + 1,
+    columns: Math.abs(from.column - to.column) + 1,
+  };
 }
 
-export function TableView({ session, columns }: Source) {
+type Page = { range: TableRange; cells: TableCells; source: TableLayout };
+type TableSource = Pick<PlotBridge, "tableCells" | "editTable">;
+
+function useWindow(session: TableSource, layout: TableLayout) {
   const viewport = useRef<HTMLDivElement>(null);
-  const total = columns[0]?.count ?? 0;
   const view = useSignal<Window | null>(null);
   const page = useSignal<Page | null>(null);
   const error = useSignal("");
-  const selected = useSignal<number | null>(null);
-
   useEffect(() => {
     const node = viewport.current;
     if (!node) return;
@@ -85,13 +91,15 @@ export function TableView({ session, columns }: Source) {
     async function load(range: TableRange) {
       pending = true;
       try {
-        const cells = await session.cells(range);
+        const keys = layout.keys(range.column, range.columns);
+        const cells = keys.length
+          ? await session.tableCells(keys, range.row, range.rows)
+          : [];
         if (active && latest && same(latest, range))
-          page.value = { range, cells, source: columns };
+          page.value = { range, cells, source: layout };
       } catch (reason) {
         if (active && latest && same(latest, range))
-          error.value =
-            reason instanceof Error ? reason.message : "Could not load rows.";
+          error.value = statusMessage(reason);
       } finally {
         pending = false;
         // A fast scrollbar drag can skip many windows. Only fetch the last.
@@ -101,21 +109,31 @@ export function TableView({ session, columns }: Source) {
     const update = () => {
       const width = node.clientWidth - indexWidth;
       const height = node.clientHeight - headerHeight;
-      if (width <= 0 || height <= 0 || !total) return;
-      const vertical = windowAt(total, rowHeight, height, node.scrollTop);
+      if (width <= 0 || height <= 0) return;
+      const vertical = windowAt(
+        Math.max(1, layout.height),
+        rowHeight,
+        height,
+        node.scrollTop,
+      );
       const horizontal = windowAt(
-        columns.length,
+        layout.width + 1,
         cellWidth,
         width,
         node.scrollLeft,
       );
       const range = {
         row: vertical.first,
-        rows: vertical.count,
+        rows: Math.min(maxRows, vertical.count),
         column: horizontal.first,
-        columns: horizontal.count,
+        columns: Math.min(maxColumns, horizontal.count),
       };
-      view.value = { ...range, x: horizontal.offset, y: vertical.offset };
+      view.value = {
+        ...range,
+        x: horizontal.offset,
+        y: vertical.offset,
+        source: layout,
+      };
       if (latest && same(latest, range)) return;
       latest = range;
       error.value = "";
@@ -135,21 +153,227 @@ export function TableView({ session, columns }: Source) {
       cancelAnimationFrame(frame);
       node.removeEventListener("scroll", schedule);
     };
-  }, [columns, session, total, error, view, page]);
+  }, [layout, session, error, view, page]);
+  const range = view.value?.source === layout ? view.value : null;
+  const data = page.value?.source === layout ? page.value : null;
+  return { viewport, range, data, error };
+}
 
-  const range = view.value;
-  const data = page.value?.source === columns ? page.value : null;
+type ViewProps = {
+  session: TableSource;
+  initial: TableArray[];
+  onCommit: (result: TableResult) => void;
+  onBusy: (pending: boolean) => void;
+};
+
+export function TableView({ session, initial, onCommit, onBusy }: ViewProps) {
+  const arrays = useSignal(initial);
+  const axes = useSignal(false);
+  const catalog = arrays.value;
+  const showAxes = axes.value;
+  const layout = useMemo(
+    () => new TableLayout(catalog, showAxes),
+    [catalog, showAxes],
+  );
+  const { viewport, range, data, error } = useWindow(session, layout);
+  const issue = useSignal("");
+  const note = useSignal("");
+  const selected = useSignal<number | null>(null);
+  const pick = useSignal<Picked | null>(null);
+  const draft = useSignal<string | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const editing = draft.value !== null;
+  useEffect(() => {
+    if (editing) editor.current?.focus();
+  }, [editing]);
+  const name = useSignal("");
+  const pending = useSignal(false);
   const ready = data && range && same(range, data.range);
   const visible = range
-    ? columns.slice(range.column, range.column + range.columns)
+    ? Array.from({ length: range.columns }, (_, i) =>
+        layout.field(range.column + i),
+      )
     : [];
+  const total = Math.max(1, layout.height);
   const length = total * rowHeight;
+  const width = (layout.width + 1) * cellWidth;
+  const focus = pick.value?.to;
+  const area = pick.value && rectangle(pick.value);
+  const field = focus && layout.field(focus.column);
+
+  function move(next: Point, extend = false, ensure = false) {
+    if (pending.value) return;
+    const node = viewport.current;
+    if (!node) return;
+    issue.value = "";
+    note.value = "";
+    draft.value = null;
+    pick.value = {
+      from: extend && pick.value ? pick.value.from : next,
+      to: next,
+    };
+    node.focus({ preventScroll: true });
+    if (!ensure) return;
+    const h = node.clientHeight - headerHeight,
+      w = node.clientWidth - indexWidth;
+    const scroll = (
+      index: number,
+      size: number,
+      length: number,
+      space: number,
+      current: number,
+    ) => {
+      const step = scale(length, space);
+      const position = index * size;
+      if (position < current * step) return Math.floor(position / step);
+      if (position + size > current * step + space)
+        return Math.ceil((position + size - space) / step);
+      return current;
+    };
+    node.scrollTop = scroll(next.row, rowHeight, length, h, node.scrollTop);
+    node.scrollLeft = scroll(next.column, cellWidth, width, w, node.scrollLeft);
+  }
+
+  function edit() {
+    if (
+      !focus ||
+      !field ||
+      area?.rows !== 1 ||
+      area.columns !== 1 ||
+      field.readOnly ||
+      pending.value ||
+      focus.row >= field.count
+    )
+      return;
+    const value =
+      data?.cells[focus.column - data.range.column]?.[
+        focus.row - data.range.row
+      ];
+    if (field.key && value === undefined) {
+      issue.value = "Scroll to the selected cell before editing.";
+      return;
+    }
+    issue.value = "";
+    draft.value =
+      value === undefined || value === null ? "" : cellText(value, field.type);
+  }
+
+  async function commit(text: string | null, literal: boolean) {
+    if (!area || pending.value) return;
+    try {
+      if (text !== null) checkSize(text);
+      pending.value = true;
+      onBusy(true);
+      const result = await session.editTable({
+        row: area.row,
+        columns: layout.keys(area.column, maxColumns),
+        text,
+        literal,
+        name: name.value,
+      });
+      pick.value = null;
+      draft.value = null;
+      name.value = "";
+      issue.value = "";
+      note.value = "Applied to the project.";
+      arrays.value = result.arrays;
+      onCommit(result);
+      viewport.current?.focus({ preventScroll: true });
+    } catch (reason) {
+      issue.value = statusMessage(reason);
+    } finally {
+      pending.value = false;
+      onBusy(false);
+    }
+  }
+
+  function copy(event: ClipboardEvent) {
+    if (!area || !event.clipboardData || pending.value) return;
+    event.preventDefault();
+    try {
+      const { row, rows, column, columns } = area;
+      if (
+        rows > maxRows ||
+        columns > maxColumns ||
+        column + columns > layout.width
+      )
+        throw new Error("Select up to 256 rows and 64 columns of data.");
+      if (
+        data &&
+        row >= data.range.row &&
+        row + rows <= data.range.row + data.range.rows &&
+        column >= data.range.column &&
+        column + columns <= data.range.column + data.range.columns
+      ) {
+        const x = column - data.range.column,
+          y = row - data.range.row;
+        const cells = data.cells
+          .slice(x, x + columns)
+          .map((values) => values.slice(y, y + rows));
+        event.clipboardData.setData("text/plain", layout.copy(area, cells));
+      } else {
+        // Request just the selected rectangle when it crosses the viewport.
+        if (
+          !("ClipboardItem" in window) ||
+          !("clipboard" in navigator) ||
+          !("write" in navigator.clipboard)
+        )
+          throw new Error(
+            "Select a smaller visible range to copy in this browser.",
+          );
+        const text = session
+          .tableCells(layout.keys(column, columns), row, rows)
+          .then(
+            (cells) =>
+              new Blob([layout.copy(area, cells)], { type: "text/plain" }),
+          );
+        // A browser may replace the worker error with a generic clipboard
+        // failure. Preserve the original diagnostic even in that case.
+        const failure = text.then(
+          () => "Could not copy. Select a smaller visible range.",
+          statusMessage,
+        );
+        void navigator.clipboard
+          .write([new ClipboardItem({ "text/plain": text })])
+          .catch(async () => {
+            issue.value = await failure;
+          });
+      }
+    } catch (reason) {
+      issue.value = statusMessage(reason);
+    }
+  }
+
   return (
     <>
       <div class="table-tools">
         <span>
-          {total.toLocaleString("en-US")} rows · {columns.length} columns
+          {layout.height.toLocaleString("en-US")} rows · {layout.width} columns
         </span>
+        {catalog.some((a) => a.coordinates || a.x) && (
+          <label>
+            <input
+              type="checkbox"
+              checked={axes.value}
+              disabled={pending.value}
+              onChange={() => {
+                pick.value = null;
+                draft.value = null;
+                axes.value = !axes.value;
+              }}
+            />{" "}
+            Coordinates
+          </label>
+        )}
+        <button
+          class="secondary"
+          disabled={pending.value}
+          onClick={() => {
+            move({ column: layout.width, row: 0 }, false, true);
+          }}
+        >
+          New column
+        </button>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -163,7 +387,7 @@ export function TableView({ session, columns }: Source) {
             node.scrollTop =
               (index * rowHeight - (height - rowHeight) / 2) /
               scale(length, height);
-            node.focus();
+            move({ row: index, column: range?.column ?? 0 });
           }}
         >
           <label>
@@ -177,7 +401,9 @@ export function TableView({ session, columns }: Source) {
               placeholder="0"
             />
           </label>
-          <button class="secondary">Go</button>
+          <button class="secondary" disabled={pending.value}>
+            Go
+          </button>
         </form>
       </div>
       <div
@@ -186,22 +412,66 @@ export function TableView({ session, columns }: Source) {
         tabIndex={0}
         role="region"
         aria-label="Scroll data"
+        onCopy={copy}
+        onPaste={(event) => {
+          if (
+            !event.clipboardData ||
+            !event.clipboardData.types.includes("text/plain")
+          )
+            return;
+          event.preventDefault();
+          if (area)
+            void commit(event.clipboardData.getData("text/plain"), false);
+          else issue.value = "Select the first destination cell.";
+        }}
         onKeyDown={(event) => {
+          if (event.ctrlKey || event.metaKey || event.altKey || pending.value)
+            return;
+          if (event.key === "Enter" || event.key === "F2") {
+            event.preventDefault();
+            edit();
+            return;
+          }
           const node = event.currentTarget;
           const height = node.clientHeight - headerHeight;
+          if (event.key.startsWith("Arrow")) {
+            event.preventDefault();
+            const current = focus ?? {
+              row: range?.row ?? 0,
+              column: range?.column ?? 0,
+            };
+            const dx =
+              event.key === "ArrowRight"
+                ? 1
+                : event.key === "ArrowLeft"
+                  ? -1
+                  : 0;
+            const dy =
+              event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+            move(
+              {
+                column: Math.min(
+                  layout.width,
+                  Math.max(0, current.column + dx),
+                ),
+                row: Math.min(total - 1, Math.max(0, current.row + dy)),
+              },
+              event.shiftKey,
+              true,
+            );
+            return;
+          }
           const step = scale(length, height);
-          const move = {
-            ArrowUp: -rowHeight,
-            ArrowDown: rowHeight,
+          const distance = {
             PageUp: -height,
             PageDown: height,
             Home: -length,
             End: length,
           }[event.key];
-          if (typeof move === "number") {
+          if (typeof distance === "number") {
             event.preventDefault();
             node.scrollTop +=
-              Math.sign(move) * Math.ceil(Math.abs(move) / step);
+              Math.sign(distance) * Math.ceil(Math.abs(distance) / step);
           }
         }}
       >
@@ -209,14 +479,14 @@ export function TableView({ session, columns }: Source) {
           role="table"
           aria-label="Imported data"
           aria-rowcount={total + 1}
-          aria-colcount={columns.length + 1}
-          aria-busy={!ready && !error.value}
+          aria-colcount={layout.width + 2}
+          aria-busy={pending.value || (!ready && !error.value)}
           style={{
             height: px(track(length) + headerHeight),
-            width: px(track(columns.length * cellWidth) + indexWidth),
+            width: px(track(width) + indexWidth),
             "--index-width": px(indexWidth),
             "--cell-width": px(cellWidth),
-            "--columns": String(columns.length),
+            "--columns": String(layout.width + 1),
             "--row-height": px(rowHeight),
             "--head-height": px(headerHeight),
           }}
@@ -227,13 +497,10 @@ export function TableView({ session, columns }: Source) {
             </div>
             {range &&
               visible.map((column, i) => {
-                const label = shorten(
-                  columnHeading(column) +
-                    (column.unit ? " (" + column.unit + ")" : ""),
-                );
+                const label = shorten(column.heading);
                 return (
                   <div
-                    key={column.name}
+                    key={range.column + i}
                     role="columnheader"
                     aria-colindex={range.column + i + 2}
                     title={label}
@@ -261,29 +528,47 @@ export function TableView({ session, columns }: Source) {
                   <div role="rowheader" aria-colindex={1}>
                     {row}
                   </div>
-                  {visible.map((column, j) => {
+                  {visible.map((field, j) => {
+                    const column = range.column + j;
                     const value =
-                      data.cells[range.column + j - data.range.column]?.[
-                        offset
-                      ];
+                      data.cells[column - data.range.column]?.[offset];
                     const text =
                       value === null || value === undefined
                         ? ""
-                        : display(value, column);
+                        : shorten(cellText(value, field.type));
+                    const chosen =
+                      area &&
+                      row >= area.row &&
+                      row < area.row + area.rows &&
+                      column >= area.column &&
+                      column < area.column + area.columns;
                     return (
                       <div
-                        key={column.name}
+                        key={column}
                         role="cell"
-                        aria-colindex={range.column + j + 2}
+                        aria-colindex={column + 2}
                         title={value === null ? "Missing" : text}
+                        class={
+                          chosen
+                            ? "table-selection"
+                            : row >= field.count
+                              ? "table-outside"
+                              : ""
+                        }
                         style={{
                           marginLeft: j === 0 ? px(range.x) : undefined,
                         }}
+                        onClick={(e) => {
+                          move({ row, column }, e.shiftKey);
+                        }}
+                        onDblClick={edit}
                       >
                         {value === null ? (
                           <span role="img" aria-label="Missing">
                             —
                           </span>
+                        ) : !field.key && row === 0 ? (
+                          "Paste here"
                         ) : (
                           text
                         )}
@@ -295,13 +580,121 @@ export function TableView({ session, columns }: Source) {
             })}
         </div>
       </div>
-      <p class="table-note">
-        {error.value ? (
-          <span role="alert" class="error">
-            {error.value}
+      {field && area ? (
+        <form
+          class="table-edit"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.value !== null) void commit(draft.value, true);
+            else viewport.current?.focus();
+          }}
+        >
+          <span aria-live="polite">
+            {area.rows > 1 || area.columns > 1
+              ? String(area.rows) + " × " + String(area.columns) + " cells"
+              : shorten(field.name) + " · " + String(focus.row)}
           </span>
+          {!field.key && (
+            <label>
+              Name{" "}
+              <input
+                value={name.value}
+                placeholder="Automatic"
+                maxLength={255}
+                onInput={(e) => {
+                  name.value = e.currentTarget.value;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.isComposing) {
+                    e.preventDefault();
+                    viewport.current?.focus();
+                  }
+                }}
+                onPaste={(e) => {
+                  const text = e.clipboardData?.getData("text/plain");
+                  if (text && /[\t\r\n]/.test(text)) {
+                    e.preventDefault();
+                    void commit(text, false);
+                  }
+                }}
+              />
+            </label>
+          )}
+          {area.rows === 1 &&
+            area.columns === 1 &&
+            !field.readOnly &&
+            focus.row < field.count &&
+            (draft.value === null ? (
+              <button
+                type="button"
+                class="secondary"
+                disabled={pending.value}
+                onClick={edit}
+              >
+                Edit cell
+              </button>
+            ) : (
+              <>
+                <textarea
+                  aria-label="Cell value"
+                  rows={1}
+                  value={draft.value}
+                  disabled={pending.value}
+                  ref={editor}
+                  onInput={(e) => {
+                    draft.value = e.currentTarget.value;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                      e.preventDefault();
+                      void commit(draft.value, true);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      draft.value = null;
+                      viewport.current?.focus();
+                    }
+                  }}
+                />
+                <button disabled={pending.value}>Apply</button>
+                {field.key && (
+                  <button
+                    disabled={pending.value}
+                    type="button"
+                    class="secondary"
+                    onClick={() => void commit(null, true)}
+                  >
+                    Missing
+                  </button>
+                )}
+                <button
+                  type="button"
+                  class="secondary"
+                  disabled={pending.value}
+                  onClick={() => {
+                    draft.value = null;
+                    issue.value = "";
+                    viewport.current?.focus();
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ))}
+          {field.readOnly && <span>Read only</span>}
+        </form>
+      ) : (
+        <div class="table-edit" aria-hidden="true" />
+      )}
+      <p class="table-note">
+        {error.value || issue.value ? (
+          <span role="alert" class="error">
+            {issue.value || error.value}
+          </span>
+        ) : pending.value ? (
+          "Applying changes…"
         ) : (
-          "Indices start at 0. A dash marks a missing value."
+          note.value ||
+          "Select a cell to paste or edit. Shift-click extends the selection. Copy as TSV. A dash marks a missing value."
         )}
       </p>
     </>
@@ -310,22 +703,45 @@ export function TableView({ session, columns }: Source) {
 
 export function TableButton({
   file,
-  session,
-  columns,
+  openSession,
   disabled,
-}: Source & { file: string; disabled: boolean }) {
+  onClose,
+  onCommit,
+}: {
+  file: string;
+  openSession: () => Promise<PlotBridge>;
+  disabled: boolean;
+  onClose: () => void;
+  onCommit: (result: TableResult) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const open = useSignal(false);
+  const session = useSignal<{
+    session: PlotBridge;
+    initial: TableArray[];
+  } | null>(null);
+  const loading = useSignal("");
+  const busy = useSignal(false);
+  const serial = useRef(0);
+  async function open() {
+    dialog.current?.showModal();
+    const ticket = ++serial.current;
+    loading.value = "Reading arrays…";
+    try {
+      const bridge = await openSession();
+      const initial = await bridge.tableArrays();
+      if (ticket === serial.current)
+        session.value = { session: bridge, initial };
+    } catch (reason) {
+      if (ticket === serial.current) loading.value = statusMessage(reason);
+    }
+  }
   return (
     <>
       <button
         class="secondary"
         aria-haspopup="dialog"
         disabled={disabled}
-        onClick={() => {
-          dialog.current?.showModal();
-          open.value = true;
-        }}
+        onClick={() => void open()}
       >
         Table
       </button>
@@ -333,17 +749,34 @@ export function TableButton({
         ref={dialog}
         class="data-table"
         aria-labelledby="table-file"
+        onCancel={(event) => {
+          if (busy.value) event.preventDefault();
+        }}
         onClose={() => {
-          open.value = false;
+          serial.current++;
+          session.value = null;
+          onClose();
         }}
       >
         <div class="table-title">
           <h2 id="table-file">{file}</h2>
           <form method="dialog">
-            <button class="secondary">Close</button>
+            <button class="secondary" disabled={busy.value}>
+              Close
+            </button>
           </form>
         </div>
-        {open.value && <TableView session={session} columns={columns} />}
+        {session.value ? (
+          <TableView
+            {...session.value}
+            onCommit={onCommit}
+            onBusy={(flag) => {
+              busy.value = flag;
+            }}
+          />
+        ) : (
+          <p role="status">{loading.value}</p>
+        )}
       </dialog>
     </>
   );
