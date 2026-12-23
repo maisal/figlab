@@ -1,4 +1,4 @@
-import { render } from "preact";
+import { Formula } from "./formula";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   colors,
@@ -79,30 +79,6 @@ function Fields({
         ))}
       </dl>
     </section>
-  );
-}
-
-// Typeset the simple powers and numbered parameters in the built-in models.
-// The exact command-language expression is always available just below it.
-function Formula({ body }: { body: string }) {
-  const parts = body.match(/\^(?:\d+|[a-zA-Z]+)|[a-zA-Z]+\d*|./gu) ?? [];
-  return (
-    <div class="formula" aria-hidden="true">
-      {parts.map((part, i) => {
-        if (part.startsWith("^")) return <sup key={i}>{part.slice(1)}</sup>;
-        if (part === "*") return " · ";
-        if (part === "-") return "−";
-        const pair = /^([a-zA-Z]+)(\d*)$/.exec(part);
-        if (!pair || ["exp", "ln", "sin", "voigtpeak"].includes(part))
-          return part;
-        return (
-          <span key={i}>
-            <i>{pair[1]}</i>
-            {pair[2] && <sub>{pair[2]}</sub>}
-          </span>
-        );
-      })}
-    </div>
   );
 }
 
@@ -229,31 +205,49 @@ function currentName() {
   return location.hash.slice(1) || "load";
 }
 
-function Reference() {
-  const [name, setName] = useState(currentName);
+// Only the public page owns the document title and fragment. The panel
+// keeps its own selection so browsing topics cannot navigate away from a plot.
+export function Reference({ panel = false }: { panel?: boolean }) {
+  const [name, setName] = useState(() => (panel ? "load" : currentName()));
   const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const navigation = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
+  const Content = panel ? "article" : "main";
   const topic = topics.find((t) => t.name === name);
   const matches = findTopics(query);
   const best =
     matches.find((t) => t.name === query.toLowerCase().trim()) ?? matches[0];
 
-  const follow = useCallback(() => {
-    setName(currentName());
-    setQuery("");
-    content.current?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }, []);
+  const follow = useCallback(
+    (next: string) => {
+      setName(next);
+      setQuery("");
+      const text = content.current;
+      text?.focus({ preventScroll: true });
+      if (!panel) window.scrollTo(0, 0);
+      else if (text) text.scrollTop = 0;
+    },
+    [panel],
+  );
   useLayoutEffect(() => {
-    window.addEventListener("hashchange", follow);
-    return () => {
-      window.removeEventListener("hashchange", follow);
+    if (panel) {
+      search.current?.focus();
+      return;
+    }
+    const onHash = () => {
+      follow(currentName());
     };
-  }, [follow]);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, [follow, panel]);
   useLayoutEffect(() => {
-    document.title = (topic?.name ?? "Unknown topic") + " · figlab reference";
+    if (!panel)
+      document.title = (topic?.name ?? "Unknown topic") + " · figlab reference";
     if (query) return;
-    const nav = document.querySelector("nav");
+    const nav = navigation.current;
     const current = nav?.querySelector("[aria-current]");
     if (!nav || !current) return;
     // Scroll the topic list without moving the page header off screen.
@@ -262,30 +256,35 @@ function Reference() {
     if (item.top < list.top || item.bottom > list.bottom) {
       nav.scrollTop += item.top - list.top - (list.height - item.height) / 2;
     }
-  }, [topic, query]);
+  }, [panel, topic, query]);
 
   return (
-    <>
+    <div class="topic-browser">
       <aside>
         <label htmlFor="query">Find a topic</label>
         <input
+          ref={search}
           id="query"
           type="search"
-          placeholder="Search names or descriptions"
+          placeholder="Name, option or description"
           value={query}
           onInput={(e) => {
             setQuery(e.currentTarget.value);
           }}
           onKeyDown={(e) => {
-            if (!e.isComposing && e.key === "Enter" && best) {
+            if (e.isComposing) return;
+            if (e.key === "Enter" && best) {
               e.preventDefault();
-              if (location.hash === "#" + best.name) follow();
+              if (panel || location.hash === "#" + best.name) follow(best.name);
               else location.hash = best.name;
             }
-            if (e.key === "Escape") setQuery("");
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              setQuery("");
+            }
           }}
         />
-        <nav aria-label="Topics">
+        <nav ref={navigation} aria-label="Topics">
           {!matches.length && <p role="status">No topics found.</p>}
           {groups.map(([kind, title]) => {
             const items = matches.filter((item) => item.kind === kind);
@@ -297,7 +296,7 @@ function Reference() {
                 {items.map((item) => (
                   <a
                     key={item.name}
-                    href={"#" + item.name}
+                    href={(panel ? "./reference.html#" : "#") + item.name}
                     onClick={(event) => {
                       if (
                         event.button === 0 &&
@@ -305,10 +304,10 @@ function Reference() {
                         !event.ctrlKey &&
                         !event.altKey &&
                         !event.shiftKey &&
-                        location.hash === "#" + item.name
+                        (panel || location.hash === "#" + item.name)
                       ) {
                         event.preventDefault();
-                        follow();
+                        follow(item.name);
                       }
                     }}
                     aria-current={item === topic ? "page" : undefined}
@@ -321,7 +320,12 @@ function Reference() {
           })}
         </nav>
       </aside>
-      <main ref={content} tabIndex={-1}>
+      <Content
+        class="topic-content"
+        ref={content}
+        tabIndex={-1}
+        aria-label={topic?.name}
+      >
         {topic ? (
           <Details topic={topic} />
         ) : (
@@ -336,10 +340,7 @@ function Reference() {
           This reference describes the language specification. Some features are
           still in development.
         </footer>
-      </main>
-    </>
+      </Content>
+    </div>
   );
 }
-
-const root = document.getElementById("reference");
-if (root) render(<Reference />, root);

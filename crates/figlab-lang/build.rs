@@ -1,4 +1,7 @@
-//! Generate the command names and rules at build time to avoid a JSON reader in wasm.
+//! Generate command names, rules and help at build time to avoid a JSON reader in wasm.
+
+#[path = "build/help.rs"]
+mod help;
 
 use serde_json::Value;
 use std::{env, fmt::Write, fs, path::PathBuf};
@@ -15,6 +18,7 @@ fn main() {
         .map(|entry| entry["name"].as_str().unwrap())
         .collect();
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(output.join("help.rs"), help::generate(&table)).unwrap();
     fs::write(output.join("commands.rs"), format!("&{commands:?}")).unwrap();
     fs::write(output.join("rules.rs"), rules_table(&table)).unwrap();
 }

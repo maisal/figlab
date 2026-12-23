@@ -178,6 +178,10 @@ impl Command {
         errors: &mut Vec<CommandError>,
     ) {
         for (arg, rule) in args.iter().zip(self.args) {
+            // The shared argument check already covers the full topic form.
+            if rule.accepts("topic") {
+                continue;
+            }
             let expr = &file[arg.value];
             if matches!(self.name, "mkdir" | "mv")
                 && rule.accepts("name")
@@ -311,10 +315,20 @@ fn arguments(
                     "`..` can only be an argument of `cd`",
                 ))?;
             }
-        } else if let Some(rule) = command.args.get(i)
-            && !(matches!(mode, Mode::Check(_)) && rule.missing_vs(arg))
-        {
-            rule.check(file, arg.value, &mut mode)?;
+        } else if let Some(rule) = command.args.get(i) {
+            if rule.accepts("topic") {
+                let expr = &file[arg.value];
+                if arg.vs.is_some() || !matches!(&expr.kind, ExprKind::Ref(path) if path.len() == 1)
+                {
+                    mode.emit(CommandError::new(
+                        "E4004",
+                        arg.vs.map_or(expr.start, |prefix| prefix.start),
+                        "expected a single help topic name without a prefix",
+                    ))?;
+                }
+            } else if !(matches!(mode, Mode::Check(_)) && rule.missing_vs(arg)) {
+                rule.check(file, arg.value, &mut mode)?;
+            }
         }
     }
     for option in options {

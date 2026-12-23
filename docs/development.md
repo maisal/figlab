@@ -402,7 +402,7 @@ CI jobs (`ci.yml`):
 ### 5.3 Pages
 
 - After [Pages setup](pages.md), each merge to main publishes the web app at `https://<owner>.github.io/figlab/`. The app uses relative paths. The Service Worker comes in M5.
-- The same site hosts `reference.html`. It lists commands, functions and fit models from `spec/commands.json`. Use the same table for `help` in the app.
+- The same site hosts `reference.html`. It lists commands, functions and fit models from `spec/commands.json`. Quick Plot loads the same search and topic components when **Help** opens. Only the public page changes the URL when a user chooses a topic.
 - The site has a page with the third-party license notices (6.6). The About dialog in the app links to it.
 - Pages cannot host per-PR previews. If needed, keep the build output as an artifact or consider another host [To confirm].
 

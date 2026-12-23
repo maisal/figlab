@@ -3,6 +3,7 @@
 mod conformance;
 mod files;
 mod formatter;
+mod help;
 
 use figlab_core::{
     line::{LineError, LogAxes},
@@ -25,6 +26,7 @@ use std::{
 const USAGE: &str = "usage: figlab --version
        figlab run <script.figc> --project <dir>
        figlab fmt <file> [--check]
+       figlab help [<name>] [--json]
        figlab test <dir>";
 
 fn main() -> ExitCode {
@@ -38,6 +40,7 @@ fn main() -> ExitCode {
         [cmd, path, check] if cmd == "fmt" && check == "--check" => {
             formatter::run(Path::new(path), true)
         }
+        [cmd, args @ ..] if cmd == "help" => help::run(args),
         [cmd, script, flag, dir] if cmd == "run" && flag == "--project" => {
             let script = Path::new(script);
             match run(script, Path::new(dir)) {
@@ -94,6 +97,10 @@ struct Project {
 }
 
 impl Host for Project {
+    fn show_help(&mut self, page: figlab_lang::help::Page<'_>) {
+        print!("{page}");
+    }
+
     async fn check_source(&mut self, source: &str) -> Result<(), String> {
         files::source(source)
             .map(drop)

@@ -1,6 +1,52 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+export async function checkHelp(page) {
+  const url = page.url();
+  const title = await page.title();
+  const button = page.getByRole("button", { name: "Help", exact: true });
+  const panel = page.getByRole("dialog", { name: "Help" });
+  const field = panel.getByRole("searchbox");
+  await button.press("Enter");
+  await field.waitFor();
+  assert.ok(await field.evaluate((el) => el === document.activeElement));
+  await field.fill("no-such-topic");
+  await panel.getByText("No topics found.").waitFor();
+  await field.press("Escape");
+  assert.equal(await field.inputValue(), "");
+  await field.fill("GAUSS");
+  await field.press("Enter");
+  await panel.getByText("w > 0", { exact: true }).waitFor();
+  const article = panel.getByRole("article");
+  assert.ok(await article.evaluate((el) => el === document.activeElement));
+  await article.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  assert.ok(await article.evaluate((el) => el.scrollTop > 0));
+  await panel.getByRole("link", { name: "fit", exact: true }).click();
+  await panel.getByRole("heading", { name: "fit", exact: true }).waitFor();
+  assert.equal(await article.evaluate((el) => el.scrollTop), 0);
+  assert.equal(page.url(), url);
+  assert.equal(await page.title(), title);
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  assert.ok(await button.evaluate((el) => el === document.activeElement));
+
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 740 });
+  await button.click();
+  await field.fill("plot");
+  await panel.getByRole("link", { name: "plot", exact: true }).click();
+  await panel.getByText("#rrggbbaa", { exact: true }).waitFor();
+  for (const box of [panel, article, panel.getByRole("navigation")]) {
+    assert.ok(await box.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  }
+  await panel.getByRole("button", { name: "Close" }).click();
+  await panel.waitFor({ state: "hidden" });
+  await page.setViewportSize(viewport);
+  assert.equal(page.url(), url);
+}
+
 export async function checkReference(page) {
   const link = page.getByRole("link", { name: "Reference" });
   assert.equal(await link.getAttribute("target"), "_blank");

@@ -11,6 +11,7 @@ use figlab_core::store::{OnConflict, Store};
 use figlab_graph::{GraphError, Operation};
 use figlab_io::{FileMetadata, ImportError, import_csv};
 use figlab_lang::{
+    help::{Catalog, Page},
     lexer::{Diagnostic, Position},
     parser::{FileKind, parse},
 };
@@ -50,6 +51,8 @@ pub enum ExportError {
 /// A browser implementation can await a reply on the worker thread.
 /// The native implementation can return a ready result after a direct call.
 pub trait Host {
+    /// Show a help page without changing the project.
+    fn show_help(&mut self, page: Page<'_>);
     /// Verify that the named source directory is accessible.
     fn check_source(&mut self, source: &str) -> impl Future<Output = Result<(), String>>;
     /// Read a single file from a registered source.
@@ -129,6 +132,8 @@ impl std::error::Error for RunError {}
 pub struct Session {
     store: Store,
     sources: BTreeSet<String>,
+    /// Help for the built-ins and any functions loaded for this session.
+    pub help: Catalog,
 }
 
 impl Session {
@@ -156,6 +161,20 @@ impl Session {
 
     async fn execute(&mut self, host: &mut impl Host, action: Action<'_>) -> Result<(), RunError> {
         match action {
+            Action::Help(None) => host.show_help(Page::Index(&self.help)),
+            Action::Help(Some(name)) => {
+                let page = self.help.lookup(name.text).ok_or_else(|| {
+                    RunError::new(
+                        "E3001",
+                        name.start,
+                        format!(
+                            "unknown help topic '{}'. Use `help` to list names.",
+                            name.text
+                        ),
+                    )
+                })?;
+                host.show_help(page);
+            }
             Action::Source(name) => {
                 if !self.sources.contains(name.text) {
                     host.check_source(name.text)

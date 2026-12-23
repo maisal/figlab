@@ -3,6 +3,11 @@
 
 use figlab_core::store::Store;
 use figlab_graph::{GraphError, Model, Name, Operation, apply};
+use figlab_lang::{
+    checker::check_commands,
+    help::Page,
+    parser::{FileKind, parse},
+};
 use figlab_runner::{ExportError, Host, Input, RunError, Session};
 use serde_json::{Value, json};
 use std::{
@@ -24,9 +29,14 @@ struct TestHost {
     delay: bool,
     events: Rc<RefCell<Vec<&'static str>>>,
     outputs: Vec<String>,
+    pages: Vec<String>,
 }
 
 impl Host for TestHost {
+    fn show_help(&mut self, page: Page<'_>) {
+        self.pages.push(page.to_string());
+    }
+
     async fn check_source(&mut self, source: &str) -> Result<(), String> {
         self.events.borrow_mut().push("source");
         if source == "raw" {
@@ -212,10 +222,41 @@ fn failed_graph_reply_stops_before_export_and_preserves_graph() {
 }
 
 #[test]
+fn help_argument_errors_match_the_checker_in_code_and_position() {
+    for (source, code, line, column) in [
+        ("help vs fit", "E4004", 1, 6),
+        ("help a.b", "E4004", 1, 6),
+        ("help (x)", "E4004", 1, 6),
+        ("help fit[0]", "E4004", 1, 6),
+        ("help vs fit[0]", "E4004", 1, 6),
+        ("help\r\n    root.x[0]", "E4004", 2, 5),
+        ("help 12", "E4004", 1, 6),
+        ("help \"gauss\"", "E4004", 1, 6),
+        ("help a b", "E4003", 1, 1),
+        ("help ..", "E4008", 1, 6),
+    ] {
+        let file = parse(FileKind::Command, source.as_bytes());
+        assert!(file.errors.is_empty(), "{source}");
+        let checked = check_commands(&file);
+        assert_eq!(checked.len(), 1, "{source}: {checked:?}");
+        let error = &checked[0];
+        assert_eq!(
+            (error.code, error.at.line, error.at.column),
+            (code, line, column),
+            "{source}"
+        );
+
+        let mut host = TestHost::default();
+        let failed = run(&mut Session::default(), &mut host, source.as_bytes()).unwrap_err();
+        assert_eq!((failed.code, failed.at), (error.code, error.at), "{source}");
+        assert_eq!(failed.message, error.message, "{source}");
+        assert!(host.pages.is_empty());
+    }
+}
+
+#[test]
 fn checks_command_table_before_subset_and_name_resolution() {
     for (line, code, column) in [
-        ("help a b", "E4003", 1),
-        ("help ..", "E4008", 6),
         ("source ..", "E4008", 8),
         ("cd ..", "E5011", 1),
         ("load 1 2 who=1", "E4003", 1),
@@ -382,4 +423,35 @@ fn syntax_failures_stop_in_statement_order() {
     )
     .unwrap_err();
     assert_eq!((e.code, e.at.line), ("E5007", 1));
+}
+
+#[test]
+fn help_uses_only_the_current_session_and_stops_at_unknown_topics() {
+    let mut session = Session::default();
+    let mut host = TestHost::default();
+    let file = parse(
+        FileKind::Function,
+        b"/// Private notes\n/// a: slope\nfn slope(x | a) = x*a",
+    );
+    session.help.add_functions(&file).unwrap();
+    let error = run(
+        &mut session,
+        &mut host,
+        b"help\nhelp slope\nhelp fit\nhelp Gauss\nhelp gauss",
+    )
+    .unwrap_err();
+    assert_eq!(
+        (error.code, error.at.line, error.at.column),
+        ("E3001", 4, 6)
+    );
+    assert!(error.message.contains("Gauss"));
+    assert!(host.events.borrow().is_empty());
+    assert_eq!(host.pages.len(), 3);
+    assert!(host.pages[0].contains("slope"));
+    assert!(!host.pages[0].contains("Private"));
+    assert!(host.pages[1].contains("Private notes"));
+    assert!(host.pages[1].contains("slope(x | a)"));
+    assert!(host.pages[2].starts_with("fit (command)"));
+    let error = run(&mut Session::default(), &mut host, b"help slope").unwrap_err();
+    assert_eq!(error.code, "E3001");
 }

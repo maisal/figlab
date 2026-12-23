@@ -1,15 +1,42 @@
 # Checking the built-in names for v0.2
 
 The [command table](../spec/commands.json) is the source for names and signatures.
-A name in this table does not imply that the current CLI can run it.
-The [M2 runner](../crates/figlab-runner/src/prepare.rs) accepts a subset of
-`source`, `load`, `graph`, `plot` and `export`. Quick Plot also calls the core
-directly for histograms, category counts and fits.
+The [runner](../crates/figlab-runner/src/prepare.rs) accepts `help` and a
+subset of `source`, `load`, `graph`, `plot` and `export`.
+Quick Plot also calls the core directly for histograms, category counts and fits.
 
 Run `mise run check:lang` to validate the table and its examples against the
 schema. Run `cargo test --locked -p figlab-lang` to parse examples and check
 [function signatures and model expressions](../crates/figlab-lang/tests/catalog.rs).
 Run `cargo test --locked -p figlab-core` for the model and aggregation tests.
+
+## Looking up a topic
+
+Run `figlab help` to list commands, built-in functions and fit models.
+Look up a name with `figlab help fit`, `figlab help ramp` or `figlab help gauss`.
+In a script, `help` and `help gauss` write the same text to standard output.
+Names are case-sensitive. An unknown topic gives E3001 at the topic name.
+Execution stops there, even if the script has more statements.
+
+Use `figlab help gauss --json` to get the complete `gauss` object from the table.
+Use `figlab help --json` for the array of all entries in table order.
+Errors go to standard error. An unknown topic exits with status 1.
+An invalid command line exits with status 2.
+
+In **Quick Fit**, select a model and open **Model details**. Compare the
+typeset formula with the expression you can copy into a script.
+Parameter units use the units of x and y. For example, a Gaussian peak
+measured in counts against energy in meV has width in meV and area in
+counts times meV.
+
+The CLI and the public reference show only built-ins. Neither searches
+for function files. A project host can add help to its own session with
+[`Catalog::add_functions`](../crates/figlab-lang/src/help.rs). It takes a
+parsed `.figf` file and keeps the signatures and adjacent
+[`///` comments](language.md#61-documentation-comments).
+The catalog adds all the signatures together or rejects the file. It reports
+E3009 for an unknown argument in a comment and E3010 for a repeated one.
+The host must check function bodies separately.
 
 ## Names in a project
 

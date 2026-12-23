@@ -1,69 +1,29 @@
-:root {
+.topic-browser {
+  --green: #006957;
+  --muted: #4a625e;
+  --line: #dce7e3;
   font:
     100%/1.55 system-ui,
     sans-serif;
   color: #142b29;
-  background: #fff;
-  --green: #006957;
-  --muted: #4a625e;
-  --line: #dce7e3;
-}
-* {
-  box-sizing: border-box;
-}
-body,
-h1,
-h2,
-p,
-dl,
-dd {
-  margin: 0;
-}
-a {
-  color: var(--green);
-  text-underline-offset: 4px;
-}
-a:hover {
-  text-decoration-thickness: 2px;
-}
-a:focus-visible,
-input:focus-visible {
-  outline: 3px solid #30a88a;
-  outline-offset: 2px;
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 15px max(20px, (100% - 1100px) / 2);
-  border-bottom: 1px solid var(--line);
-  font-size: 0.93rem;
-  font-weight: 550;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: inherit;
-  font-size: 1.45rem;
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  text-decoration: none;
-}
-header span {
-  margin-right: auto;
-  color: var(--muted);
-  border-left: 1px solid #bdd1ca;
-  padding-left: 17px;
-}
-#reference {
   display: grid;
   grid-template-columns: 17rem minmax(0, 1fr);
   max-width: 1140px;
   margin: auto;
   padding: 0 20px;
 }
-aside {
+.topic-browser :is(h1, h2, p, dl, dd) {
+  margin: 0;
+}
+.topic-browser a {
+  color: var(--green);
+  text-underline-offset: 4px;
+}
+.topic-browser :is(a, input):focus-visible {
+  outline: 3px solid #30a88a;
+  outline-offset: 2px;
+}
+.topic-browser aside {
   position: sticky;
   top: 0;
   align-self: start;
@@ -73,11 +33,11 @@ aside {
   padding: 34px 24px 10px 0;
   border-right: 1px solid var(--line);
 }
-aside label {
+.topic-browser aside label {
   font-size: 0.88rem;
   font-weight: 650;
 }
-input {
+.topic-browser input {
   margin: 8px 0 18px;
   width: 100%;
   border: 1px solid #abc2b9;
@@ -86,17 +46,17 @@ input {
   font-size: 0.9rem;
   padding: 9px 11px;
 }
-nav {
+.topic-browser nav {
   overflow: auto;
   padding: 5px;
   margin: 0 -5px;
   scroll-padding-block: 12px;
 }
-nav section + section {
+.topic-browser nav section + section {
   margin-top: 22px;
 }
-nav h2,
-.kind {
+.topic-browser nav h2,
+.topic-browser .kind {
   font-size: 0.75rem;
   line-height: 1.5;
   font-weight: 700;
@@ -104,57 +64,60 @@ nav h2,
   text-transform: uppercase;
   color: var(--green);
 }
-nav h2 {
+.topic-browser nav h2 {
   display: flex;
   justify-content: space-between;
   padding: 4px 10px 7px;
 }
-nav h2 span {
+.topic-browser nav h2 span {
   color: var(--muted);
   font-weight: 500;
 }
-nav a {
+.topic-browser nav a {
   display: block;
   text-decoration: none;
   padding: 5px 10px;
   color: var(--muted);
   border-radius: 6px;
 }
-nav a:hover {
+.topic-browser nav a:hover {
   background: #f2f6f5;
 }
-nav a[aria-current] {
+.topic-browser nav a[aria-current] {
   background: #e0f3eb;
   color: #005747;
   font-weight: 700;
 }
-main {
+.topic-browser .topic-content {
+  min-width: 0;
   padding: 42px 0 60px clamp(28px, 5vw, 80px);
   max-width: 780px;
   overflow-wrap: anywhere;
   outline: 0;
 }
-h1,
-code,
-pre,
-nav a {
+.topic-browser h1,
+.topic-browser code,
+.topic-browser pre,
+.topic-browser nav a {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
-h1 {
+.topic-browser h1 {
   font-size: clamp(2rem, 5vw, 2.65rem);
+  font-weight: 700;
+  letter-spacing: normal;
   line-height: 1.25;
   margin: 4px 0 14px;
 }
-.intro {
+.topic-browser .intro {
   font-size: 1.1rem;
   color: #35534c;
 }
-main h2 {
+.topic-browser .topic-content h2 {
   font-size: 1.18rem;
   margin: 30px 0 10px;
   letter-spacing: -0.02em;
 }
-pre {
+.topic-browser pre {
   background: #103d35;
   color: #f1fff8;
   border-radius: 9px;
@@ -164,52 +127,52 @@ pre {
   line-height: 1.8;
   margin: 8px 0;
 }
-code {
+.topic-browser code {
   padding: 0.12em 0.32em;
   border-radius: 4px;
   background: #edf5f1;
   color: #005a49;
   font-size: 0.92em;
 }
-code + code {
+.topic-browser code + code {
   margin-left: 5px;
 }
-main section p + p,
-section > div + div {
+.topic-browser .topic-content section p + p,
+.topic-browser section > div + div {
   margin-top: 12px;
 }
-dl > div {
+.topic-browser dl > div {
   display: grid;
   grid-template-columns: minmax(130px, 28%) minmax(0, 1fr);
   gap: 20px;
   border-top: 1px solid var(--line);
   padding: 15px 0;
 }
-dl {
+.topic-browser dl {
   margin-top: 14px;
 }
-dt code {
+.topic-browser dt code {
   font-weight: 650;
 }
-small,
-footer {
+.topic-browser small,
+.topic-browser footer {
   color: var(--muted);
   font-size: 0.85rem;
 }
-small {
+.topic-browser small {
   display: block;
   margin-top: 4px;
 }
-.values {
+.topic-browser .values {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
   margin-block: 7px;
 }
-.values code {
+.topic-browser .values code {
   margin: 0;
 }
-.swatch {
+.topic-browser .swatch {
   display: inline-block;
   width: 0.8em;
   height: 0.8em;
@@ -217,51 +180,99 @@ small {
   border-radius: 50%;
   margin-right: 0.4em;
 }
-.formula {
+.topic-browser .formula {
   font:
     1.5rem/1.55 Georgia,
     serif;
   padding: 13px 0;
 }
-footer {
+.topic-browser footer {
   margin-top: 42px;
   border-top: 1px solid var(--line);
   padding-top: 18px;
 }
 @media (max-width: 740px) {
-  header {
-    padding: 12px 16px;
-    gap: 10px;
-  }
-  header span {
-    padding-left: 10px;
-  }
-  #reference {
+  .topic-browser {
     display: block;
     padding: 0 16px;
   }
-  aside {
+  .topic-browser aside {
     position: static;
     border-right: none;
     border-bottom: 1px solid var(--line);
     padding: 18px 0 12px;
   }
-  input {
+  .topic-browser input {
     font-size: 1rem;
     margin-bottom: 10px;
   }
-  nav {
+  .topic-browser nav {
     max-height: 10rem;
   }
-  nav a {
+  .topic-browser nav a {
     display: inline-block;
     padding: 7px 10px;
   }
-  main {
+  .topic-browser .topic-content {
     padding: 24px 0 40px;
   }
-  dl > div {
+  .topic-browser dl > div {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+}
+
+/* Both columns scroll inside the dialog. The search and Close stay visible. */
+.help-panel .topic-browser {
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.help-panel .topic-browser aside {
+  position: static;
+  align-self: stretch;
+  max-height: none;
+  min-height: 0;
+  padding: 20px;
+}
+.help-panel .topic-content {
+  max-width: none;
+  overflow: auto;
+  padding: 24px 32px;
+}
+.help-panel :is(nav, .topic-content) {
+  overscroll-behavior: contain;
+}
+.help-panel .topic-content:focus-visible {
+  outline: 2px solid #30a88a;
+  outline-offset: -2px;
+}
+@media (max-width: 740px) {
+  .help-panel .topic-browser {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .help-panel .topic-browser aside {
+    max-height: min(37dvh, 16rem);
+    padding: 10px 16px;
+  }
+  .help-panel .topic-content {
+    padding: 18px 16px;
+  }
+}
+
+@media (max-width: 740px) and (max-height: 500px) {
+  .help-panel .topic-browser aside {
+    max-height: 46dvh;
+  }
+  .help-panel aside label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .help-panel aside input {
+    margin: 0 0 6px;
+    padding-block: 6px;
   }
 }

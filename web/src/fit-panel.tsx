@@ -1,6 +1,7 @@
 import { signal, useSignal, type Signal } from "@preact/signals";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { entries } from "../../spec/commands.json";
+import { Formula } from "./formula";
 import {
   compact,
   fitDigits,
@@ -30,7 +31,8 @@ type Model = {
   doc: string;
   params: { name: string; unit?: string; doc: string; constraint?: string }[];
   guess?: string;
-  derived?: { name: string; expr: string; doc: string }[];
+  derived?: { name: string; expr: string; doc: string; unit?: string }[];
+  examples?: string[];
 };
 
 const models = entries.filter((entry) => entry.kind === "model") as Model[];
@@ -482,17 +484,31 @@ export function FitPanel(props: Props) {
               <details>
                 <summary>Model details</summary>
                 <p>{model.doc}</p>
+                <Formula body={model.body} />
                 <code>{model.body}</code>
+                <p>
+                  Units use x for the horizontal data and y for the fitted data.
+                </p>
                 {model.params.map((p) => (
                   <p key={p.name}>
-                    <strong>{p.name}</strong> · {p.doc} {p.constraint}
+                    <strong>{p.name}</strong>
+                    {p.unit && " (unit " + p.unit + ")"} · {p.doc}{" "}
+                    {p.constraint}
                   </p>
                 ))}
-                {model.guess && <p>{model.guess}</p>}
+                {model.guess && (
+                  <p>
+                    <strong>Initial estimates</strong> · {model.guess}
+                  </p>
+                )}
                 {model.derived?.map((d) => (
                   <p key={d.name}>
-                    <strong>{d.name}</strong> = {d.expr} · {d.doc}
+                    <strong>{d.name}</strong> = {d.expr}
+                    {d.unit && " (unit " + d.unit + ")"} · {d.doc}
                   </p>
+                ))}
+                {model.examples?.map((example) => (
+                  <code key={example}>{example}</code>
                 ))}
               </details>
             )}

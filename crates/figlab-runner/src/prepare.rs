@@ -9,6 +9,7 @@ use figlab_lang::{
 };
 
 pub(super) enum Action<'a> {
+    Help(Option<Token<'a>>),
     Source(Token<'a>),
     Load {
         source: Token<'a>,
@@ -83,6 +84,8 @@ pub(super) fn prepare<'a>(
     let inputs: Vec<_> = args.iter().map(|arg| &file[arg.value]).collect();
     let read_options = || supported_options(file, *name, spec, options);
     let action = match (name.text, inputs.as_slice()) {
+        ("help", []) => Action::Help(None),
+        ("help", [topic]) => Action::Help(Some(word(topic).ok_or_else(form)?)),
         ("source", [source]) => Action::Source(word(source).ok_or_else(form)?),
         ("load", [path]) => {
             let file = file_name(path).ok_or_else(form)?;

@@ -39,13 +39,19 @@ Hold F and drag across the plot to select an X range. Move either edge to refit.
 Choose a different series or a column of standard deviations if needed.
 Use **Copy** to paste parameters, errors and units into a spreadsheet.
 **Edit initial values** lets you preview the starting curve and retry.
+Open **Model details** to see the formula, parameter units and initial estimates.
 Only the fitted curve goes into the SVG. Choose no model to remove it.
+
+Choose **Help** to search commands, functions and fit models alongside your plot.
+Use **Reference** to open the same topics in a separate tab.
 
 Open [Quick Plot](https://maisal.github.io/figlab/).
 Drop the [example CSV](tests/import/utf8_bom.csv) onto the page and choose **Save SVG**.
 For several traces, try [simple.csv](tests/import/simple.csv) and toggle **error** in the Y column.
 The [command-line example](tests/lang/m2/README.md) shows how to draw the same plot
 with `figlab run` and compare the two files.
+Use `figlab help` to list topics. Try `figlab help fit` for the options or
+[`figlab help gauss --json`](docs/catalog.md#looking-up-a-topic) for a model description.
 
 ## Development
 

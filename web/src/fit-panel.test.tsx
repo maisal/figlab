@@ -3,6 +3,7 @@ import { render, type ComponentProps } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FitPanel } from "./fit-panel";
+import { entries } from "../../spec/commands.json";
 import {
   fitDigits,
   fitText,
@@ -404,4 +405,29 @@ it("keeps weights with their own series and blocks starts while disabled", async
   await flush();
   expect(request.mock.lastCall?.[0]).toMatchObject({ y: "control" });
   expect(request.mock.lastCall?.[0].sigma).toBeUndefined();
+});
+
+it("shows the selected model's catalog help and typesets the formula", async () => {
+  setup();
+  for (const item of entries.filter((entry) => entry.kind === "model")) {
+    await choose("model", item.name);
+    const details = root.querySelector("details");
+    expect(details?.textContent).toContain(item.doc);
+    expect(details?.textContent).toContain(item.body);
+    expect(details?.textContent).toContain(item.guess);
+    expect(details?.querySelector(".formula")).toBeTruthy();
+    for (const q of [...(item.params ?? []), ...(item.derived ?? [])]) {
+      expect(details?.textContent).toContain(q.doc);
+      if (q.unit) expect(details?.textContent).toContain("unit " + q.unit);
+      if ("expr" in q) expect(details?.textContent).toContain(q.expr);
+      if ("constraint" in q && q.constraint)
+        expect(details?.textContent).toContain(q.constraint);
+    }
+    for (const example of item.examples ?? [])
+      expect(details?.textContent).toContain(example);
+    if (item.name === "gauss") {
+      expect(details?.querySelector("sub")?.textContent).toBe("0");
+      expect(details?.querySelector("sup")?.textContent).toBe("2");
+    }
+  }
 });
