@@ -251,6 +251,7 @@
     },
     {
       "code": "E3010",
+      "at": "the repeated name in the documentation comment",
       "name": "doc_duplicate_name",
       "message": "'{name}' is described twice",
       "doc": "Each input or parameter can be described once.",
@@ -315,6 +316,7 @@
     },
     {
       "code": "E4005",
+      "at": "the invalid option value or parameter key, or the option name for a setting on the wrong axis",
       "name": "invalid_option_value",
       "message": "invalid value for option '{option}': {reason}",
       "doc": "The value is not one of the allowed words, or it is outside the allowed range. This also covers text with invalid figlab text notation (spec.md 8.4), and keys of init, fix, or bounds that are not parameters of the model.",
@@ -330,6 +332,7 @@
     },
     {
       "code": "E4007",
+      "at": "the cd command in the loop body",
       "name": "cd_in_loop",
       "message": "`cd` cannot be used in the body of a `for`",
       "doc": "Name resolution must not change in the middle of a loop.",

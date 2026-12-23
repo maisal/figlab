@@ -1,0 +1,5 @@
+plot g y label="🚀" style=bad
+let a =
+for i in 1..2 do
+    cd root
+end

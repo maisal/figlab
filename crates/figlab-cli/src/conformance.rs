@@ -28,7 +28,12 @@ enum Expected {
         doc: String,
         errors: Vec<Value>,
     },
-    Check,
+    Check {
+        #[serde(default, rename = "$schema")]
+        _schema: String,
+        doc: String,
+        errors: Vec<Value>,
+    },
     Run {
         #[serde(default, rename = "$schema")]
         _schema: String,
@@ -62,10 +67,10 @@ pub(crate) fn check(
     bytes: &[u8],
     inputs: impl FnOnce() -> Result<Sources, String>,
 ) -> Result<(), String> {
-    let (doc, mut errors, execution) =
+    let (doc, mut errors, semantic, execution) =
         match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
-            Expected::Parse { doc, errors, .. } => (doc, errors, None),
-            Expected::Check => return Err("unsupported mode 'check'".into()),
+            Expected::Parse { doc, errors, .. } => (doc, errors, false, None),
+            Expected::Check { doc, errors, .. } => (doc, errors, true, None),
             Expected::Run {
                 doc,
                 errors,
@@ -74,7 +79,7 @@ pub(crate) fn check(
                 arrays,
                 variables,
                 ..
-            } => (doc, errors, Some((outputs, arrays, variables, log))),
+            } => (doc, errors, false, Some((outputs, arrays, variables, log))),
         };
     if doc.is_empty() {
         return Err("doc must not be empty".into());
@@ -101,6 +106,13 @@ pub(crate) fn check(
             return Err("run requires a .figc source".into());
         }
         execute::run(&mut session, inputs()?, raw, log.as_deref())?
+    } else if semantic {
+        let parsed = parse(kind, raw);
+        let errors = figlab_lang::service::diagnostics(kind, &parsed, None)
+            .into_iter()
+            .map(|e| json!({"code":e.code,"line":e.at.line,"column":e.at.column}))
+            .collect();
+        (errors, Vec::new())
     } else {
         let errors = parse(kind, raw)
             .errors

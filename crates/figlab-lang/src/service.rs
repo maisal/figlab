@@ -7,7 +7,7 @@ use crate::{
     },
     functions,
     lexer::{Position, TokenKind, lex_with_comments},
-    parser::{COMMANDS, FileKind, parse_lines},
+    parser::{COMMANDS, FileKind, Parsed, parse_lines},
 };
 
 /// A physical span. The start and exclusive end count Unicode code points.
@@ -87,8 +87,18 @@ pub fn analyze_with_project<'a>(
     }
     spans.sort_by_key(|span| span.start);
     let parsed = parse_lines(kind, &mut lines);
-    if kind == FileKind::Function {
-        return (spans, functions::check_document(&parsed, project));
+    (spans, diagnostics(kind, &parsed, project))
+}
+
+/// Check a parsed command or function file without lexing it again.
+/// Pass the file kind used by the parser. No project defers external names.
+pub fn diagnostics(
+    kind: FileKind,
+    parsed: &Parsed<'_>,
+    project: Option<&Project>,
+) -> Vec<CommandError> {
+    match kind {
+        FileKind::Function => functions::check_document(parsed, project),
+        FileKind::Command => semantic::check(parsed, project),
     }
-    (spans, semantic::check(&parsed, project))
 }

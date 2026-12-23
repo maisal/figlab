@@ -42,7 +42,7 @@ Rules:
 5. `end` is written at the same depth as its `for`.
 6. Indentation that matches no block depth is an error (E1001).
 
-```
+```figc
 plot fig1 norm vs energy                 // first line of a statement (depth 0)
     style=markers marker=circle          // deeper than the first line: a continuation
 axis fig1 bottom scale=log               // a new statement (depth 0)
@@ -297,7 +297,7 @@ Use the command table for option types and [the replay cases](replay.md) for com
 
 ### 5.5 Loops (for)
 
-```
+```figc
 for d in folders(root.scans) do
     array d.norm = d.intensity / max(d.intensity)
     fit d.norm vs d.energy model=gauss into=d.peakfit
@@ -333,7 +333,7 @@ Only these four kinds of collections can be iterated:
 
 ## 6. Functions (fn)
 
-```
+```figf
 fn linbg(x | a, b) = a + b*x
 fn gauss2(x | a1, c1, w1, a2, c2, w2) =
     a1*exp(-((x - c1)/w1)^2) + a2*exp(-((x - c2)/w2)^2)
@@ -353,7 +353,7 @@ fn ratio(a, b) = if b == 0 then nan else a / b
 
 The `///` lines right before an `fn` become the help of that function.
 
-```
+```figf
 /// Gaussian peak on a linear baseline
 /// a: peak height
 /// c: peak center

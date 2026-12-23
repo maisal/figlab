@@ -13,7 +13,7 @@ files and changes left by an interrupted save.
 
 For example, save this as `my-project/procedures/background.figf`.
 
-```
+```figf
 /// Linear background
 /// a: intercept
 /// b: slope
@@ -23,7 +23,7 @@ fn corrected(y, x | a, b) = y - linbg(x, a, b)
 
 Use both functions in `example.figc`.
 
-```
+```figc
 help linbg
 linbg(2, 1, 3)
 corrected([7, 11], [1, 2], 1, 3)

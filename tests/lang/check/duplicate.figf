@@ -1,0 +1,4 @@
+/// Example
+/// a: scale
+/// a: repeated
+fn scaled(x | a) = a * x
