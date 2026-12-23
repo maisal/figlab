@@ -1,5 +1,13 @@
 # Checking commands without running them
 
+Use `figlab check example.figc` to check a script on its own.
+Add `--project my-project` to resolve names against a project snapshot.
+For a function file, use `figlab check example.figf`.
+The CLI sends errors to standard error in physical source order.
+To check imports and rendering with real data, use
+`figlab run example.figc --project my-project --dry-run`
+([language.md 10.2](language.md#102-command-line-tool-figlab)).
+
 Parse a command file with `figlab_lang::parser::parse`, then pass the result
 to `figlab_lang::checker::semantic::check`. The [language worker](development.md#23-language-service-in-m4)
 uses the same checker through `service::analyze_with_project`.
@@ -58,6 +66,10 @@ are registered. The [language worker](development.md#23-language-service-in-m4)
 supplies names, types, dimensions, coordinate flags and function signatures.
 It also accepts source names and the trace names of each graph.
 It never receives sample buffers.
+
+The CLI opens the project with the same loader as `figlab run`.
+It passes the store index, function signatures, source names and graph
+and trace names to the checker. It drops the sample buffers before checking.
 
 Successful declarations update a local copy in script order. A load with
 explicit names can declare arrays without reading a file. When the file

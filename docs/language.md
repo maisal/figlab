@@ -503,11 +503,34 @@ The computational core (Rust) is also built, from the same source as the browser
 | `figlab lsp` | Runs as a Language Server Protocol server. VS Code, Neovim, etc. get the same highlighting, completion, help, and diagnostics as the app (v1) |
 | `figlab test <dir>` | Runs the conformance tests |
 
-In M2, `figlab run` starts with an empty root folder and no registered sources or graphs.
+The CLI resolves the input file from the caller's working directory.
+For a file or directory whose name starts with `--`, use a path such as `./--data`.
+With `--project`, both `check` and `run` open the [saved project](project.md) in `<dir>` if it contains `manifest.json`.
+They use its current folder, arrays, variables, graphs, source names and listed procedures.
+They never replay saved history. An invalid manifest stops the command.
+
+Without a manifest, the project starts with an empty root folder and no registered sources or graphs.
+The CLI reads the [functions](functions.md) in `<dir>/procedures/*.figf` if present.
 `source raw` registers the existing folder `<dir>/raw` without a prompt.
 `export fig1 "fig1.svg"` writes `<dir>/fig1.svg`.
 Both paths use the directory given by `--project`, regardless of the script's location.
 See [spec.md 6.7.1](spec.md#671-csv-to-svg-in-m2) for the supported forms and [the M2 tests](../tests/lang/m2/README.md) for the setup.
+
+`figlab check` checks a `.figc` or `.figf` file with the [editor's checker](checker.md).
+Without `--project` it defers names that may come from a project.
+It does not execute commands or read import files.
+It reports all errors in source order (Section 8).
+Missing argument descriptions in a valid function file produce notes.
+
+`figlab run` takes a `.figc` file. It keeps changes to the session in memory. Only explicit SVG exports write files.
+`--dry-run` runs the same commands, reads imports and prints results.
+It renders each export and checks its destination without creating or replacing any file.
+It cannot test space or permission to create a temporary file.
+Both modes stop at the first error.
+To replay a history from scratch, use a project directory with just the needed inputs and procedures.
+
+`check` and `run` exit with status 0 on success, 1 on errors and 2 for incorrect usage.
+Diagnostics go to standard error. Notes do not change the exit status.
 
 To make results bit-identical between the browser and the command line:
 

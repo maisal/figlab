@@ -1,19 +1,14 @@
 //! The CLI owns file access. All formatting decisions live in figlab-lang.
 
-use crate::{files, startup_error};
-use figlab_lang::{format, parser::FileKind};
+use crate::{file_kind, files, startup_error};
+use figlab_lang::format;
 use figlab_runner::error_summary;
 use std::{path::Path, process::ExitCode};
 
 pub(super) fn run(path: &Path, check: bool) -> ExitCode {
     let name = path.display();
-    let kind = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("figc") => FileKind::Command,
-        Some("figf") => FileKind::Function,
-        _ => {
-            eprintln!("expected a .figc or .figf file, got '{name}'");
-            return ExitCode::from(2);
-        }
+    let Some(kind) = file_kind(path) else {
+        return ExitCode::from(2);
     };
     let failure = |error: std::io::Error| {
         let message = match error.get_ref() {

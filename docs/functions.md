@@ -3,13 +3,12 @@
 Place UTF-8 function files directly in the project's `procedures/` folder.
 Run `figlab run example.figc --project my-project` from the directory
 containing the script. The script and the project can be in different places.
-The CLI reads `my-project/procedures/*.figf` before the first statement.
-A project without a `procedures/` folder starts with no user functions.
+Use `figlab check example.figc --project my-project` to check the script without running it.
 
-This CLI reads the folder directly. It does not open a saved project
-manifest yet. When opening a project from a manifest, pass only the files
-in its saved `Project.procedures` map to the session. This excludes unrelated
-files and changes left by an interrupted save.
+Both commands load the functions listed in the [project manifest](project.md).
+This excludes unrelated files and changes left by an interrupted save.
+Without a manifest the CLI reads `my-project/procedures/*.figf` directly.
+If that folder is absent, the session starts with no user functions.
 
 For example, save this as `my-project/procedures/background.figf`.
 

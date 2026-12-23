@@ -200,7 +200,7 @@ pub(super) fn read_file(folder: &str, name: &str, budget: usize) -> io::Result<I
     })
 }
 
-pub(super) fn write_svg(name: &str, svg: &[u8]) -> io::Result<()> {
+pub(super) fn write_svg(name: &str, svg: &[u8], dry_run: bool) -> io::Result<()> {
     let path = entry(name)?;
     if !name.ends_with(".svg") {
         return Err(ErrorKind::InvalidInput.into());
@@ -213,6 +213,9 @@ pub(super) fn write_svg(name: &str, svg: &[u8]) -> io::Result<()> {
         _ => {}
     }
 
+    if dry_run {
+        return Ok(());
+    }
     replace_file(path, svg, None)
 }
 
