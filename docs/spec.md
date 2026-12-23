@@ -903,6 +903,7 @@ myproject.figlab/
 │       ├── energy.npy     numeric data (NumPy format)
 │       ├── energy.json    coordinates, units, dimension labels, note
 │       ├── labels.json    string arrays are stored as JSON arrays
+│       ├── labels.meta.json   metadata for the string array
 │       └── ...
 ├── graphs/fig1.json     graph model (8.1)
 ├── pages/page1.json     pages (8.6)
@@ -917,6 +918,8 @@ myproject.figlab/
 - The history `history.figc` is a command file that can be re-run as is with `figlab run`.
 
 ### 11.2 Folder and zip [To confirm]
+
+See [folder format 1](project.md) for the manifest, sidecars, validation and recovery rules.
 
 This document reads the draft's Decision 4 ("something like the Excel file format") as follows:
 

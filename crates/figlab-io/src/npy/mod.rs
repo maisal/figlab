@@ -4,6 +4,7 @@
 //! failed read or write to E5007 with the file name and I/O error.
 
 mod header;
+pub(crate) mod project;
 
 use std::io::{self, Read, Write};
 

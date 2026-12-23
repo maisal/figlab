@@ -222,6 +222,7 @@ Run with `mise run <task>`. A task always uses the tool versions pinned in 3.1. 
 | `mise run install:web` | Installs the npm packages from `pnpm-lock.yaml`. `check:lang`, `check:web`, `check:deps`, and `dev` run it first |
 | `mise run e2e` | End-to-end tests in browsers (Playwright) |
 | `mise run figures` | Runs the [M2 comparison](../tests/figures/m2/README.md) with the release CLI. Included in `mise run check` |
+| `mise run project` | Compares every file in the [sample project](project.md#verification) on native and wasm. Included in `mise run check:web` |
 | `mise run push <BOOKMARK>` | Passes `check`, then pushes the bookmark with `jj git push -b BOOKMARK`. Replaces a pre-push hook. Name bookmarks as in 6.1 |
 
 Example definitions:
