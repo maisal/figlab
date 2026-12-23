@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "if": { "properties": { "mode": { "const": "run" } } },
   "then": { "required": ["outputs"] },
-  "else": { "properties": { "outputs": false, "arrays": false, "variables": false } },
+  "else": { "properties": { "outputs": false, "arrays": false, "variables": false, "log": false } },
   "properties": {
     "$schema": { "type": "string" },
     "doc": {
@@ -29,6 +29,11 @@
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/path" },
       "additionalProperties": { "$ref": "#/$defs/variable" }
+    },
+    "log": {
+      "description": "Each expression result in execution order, without the final newline.",
+      "type": "array",
+      "items": { "type": "string" }
     },
     "outputs": {
       "description": "Files written by the script, relative to the project directory.",

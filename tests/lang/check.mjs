@@ -76,6 +76,14 @@ function missing(file) {
 missing("absent.csv");
 assert.throws(() => missing("unused.csv"), /cannot read fixture raw\/unused[.]csv/);
 
+// Matching the error and state alone must not hide a missing log result.
+const log = JSON.parse(readFileSync(join(root, "expressions/log.expected.json"), "utf8"));
+log.log.pop();
+assert.throws(
+  () => check(join(root, "expressions/log.figc"), Buffer.from(JSON.stringify(log))),
+  /expression log differs at result 5/,
+);
+
 // A changed sample must fail even when the script writes the expected SVG.
 const wrong = JSON.parse(readFileSync(join(root, "m2/figure.expected.json"), "utf8"));
 wrong.arrays["root.signal"].values[0] = "nan";

@@ -1,0 +1,7 @@
+{
+  "doc": "Log each result in order and stop at the first error.",
+  "mode": "run",
+  "errors": [{ "code": "E3001", "line": 8, "column": 11 }],
+  "log": ["[1, 2, 4]", "[1, 3, 6]", "\"Å\"\"B\"", "6", "6"],
+  "outputs": []
+}

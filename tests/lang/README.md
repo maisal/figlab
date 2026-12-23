@@ -94,6 +94,13 @@ Each test is a source file and its expected result:
 
 ### Checking execution results
 
+Use `log` to compare expression results in order. Give one string per result.
+Keep the quotes around string values. Leave out the newline that the CLI adds.
+For example, `"log": ["3", "\"ok\"", "3"]` expects three results.
+An empty list requires no results. Omit `log` to skip the check.
+The comparison includes results before the first error.
+It excludes help pages and the test report.
+
 A `run` case may include `arrays`, `variables` or both.
 Each map lists every expected entry of its kind by absolute path.
 An empty object requires none. Omit a map to skip that check.
