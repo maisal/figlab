@@ -1,4 +1,4 @@
-# Checks for pull requests and for main (docs/development.md 5.2).
+# Checks for pull requests, main and manual macOS comparisons (docs/development.md 5.2).
 # Each job installs only the tools it needs and runs the same mise task as
 # `mise run check` does locally.
 name: ci
@@ -7,12 +7,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A manual run waiting for a Mac must not hold up pushes to the same branch.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -56,7 +58,7 @@ jobs:
   web:
     runs-on: ubuntu-24.04
     outputs:
-      linux: ${{ steps.hashes.outputs.linux }}
+      x86_64: ${{ steps.hashes.outputs.x86_64 }}
       wasm: ${{ steps.hashes.outputs.wasm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +74,7 @@ jobs:
           node tools/figures.mjs wasm
       - id: hashes
         run: |
-          echo "linux=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
+          echo "x86_64=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
           echo "wasm=$(cat target/figures/wasm/hashes.json)" >> "$GITHUB_OUTPUT"
       - name: Compare Chrome downloads with the Linux CLI before and after resize
         env:
@@ -109,23 +111,25 @@ jobs:
             tests/figures/m2/expected.svg
 
   figures:
-    runs-on: macos-15
+    # Keep ARM64 coverage on every change, even when hosted Macs are unavailable.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-15' || 'ubuntu-24.04-arm' }}
     outputs:
-      macos: ${{ steps.hashes.outputs.macos }}
+      arm64: ${{ steps.hashes.outputs.arm64 }}
     steps:
+      - name: Check the ARM64 runner
+        run: test "$RUNNER_ARCH" = ARM64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: rust node
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: test "$(uname -m)" = arm64
       - run: mise run --skip-tools figures
       - id: hashes
-        run: echo "macos=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
+        run: echo "arm64=$(cat target/figures/native/hashes.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
-          name: figures-macos
+          name: figures-${{ runner.os }}-arm64
           retention-days: 7
           path: |
             target/figures/
@@ -137,14 +141,14 @@ jobs:
     steps:
       - name: Compare SHA-256 of the selected f64 pairs and SVG bytes for both inputs
         env:
-          LINUX: ${{ needs.web.outputs.linux }}
+          X86_64: ${{ needs.web.outputs.x86_64 }}
           WASM: ${{ needs.web.outputs.wasm }}
-          MACOS: ${{ needs.figures.outputs.macos }}
+          ARM64: ${{ needs.figures.outputs.arm64 }}
         shell: bash
         run: |
-          jq -e . <<<"$LINUX" > linux.json
-          jq -e . <<<"$MACOS" > macos.json
+          jq -e . <<<"$X86_64" > x86_64.json
+          jq -e . <<<"$ARM64" > arm64.json
           jq -e . <<<"$WASM" > wasm.json
-          test -s linux.json
-          diff -u linux.json macos.json
-          diff -u linux.json wasm.json
+          test -s x86_64.json
+          diff -u x86_64.json arm64.json
+          diff -u x86_64.json wasm.json
