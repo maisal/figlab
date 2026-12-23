@@ -94,8 +94,15 @@ fn summarize_numbers(info: &mut Value, values: &[f64], date: bool) {
 impl Samples {
     /// Describe the arrays by absolute path. Refresh Quick Plot statistics
     /// after edits only.
-    pub fn table_arrays(&self, refresh: Option<bool>) -> Result<String, JsError> {
-        self.table_index(refresh == Some(true), IMPORT_LIMIT)
+    pub fn table_arrays(
+        &self,
+        refresh: Option<bool>,
+        budget: Option<usize>,
+    ) -> Result<String, JsError> {
+        self.table_index(
+            refresh == Some(true),
+            IMPORT_LIMIT.min(budget.unwrap_or(IMPORT_LIMIT)),
+        )
     }
 }
 

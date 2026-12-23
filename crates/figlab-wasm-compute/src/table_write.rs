@@ -3,7 +3,7 @@ use super::{Graph, Samples, Store, commands::Command, name_error};
 use figlab_runner::points::calendar_matches;
 use wasm_bindgen::prelude::*;
 
-fn validate(store: &Store, graph: &Graph) -> Result<(), JsError> {
+pub(super) fn validate(store: &Store, graph: &Graph) -> Result<(), JsError> {
     if !calendar_matches(store, graph, None) {
         return Err(JsError::new(
             "E4005: the edit would change the calendar origin",

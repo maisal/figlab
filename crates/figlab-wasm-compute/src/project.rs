@@ -272,6 +272,7 @@ impl Samples {
 
     /// The graph comes from the main thread. Preserve all other graphs,
     /// procedures and variables, even when Quick Plot cannot display them.
+    #[allow(clippy::too_many_arguments)]
     pub fn stage_project(
         &mut self,
         files: &Files,
@@ -280,6 +281,7 @@ impl Samples {
         graph: Option<String>,
         history: Option<String>,
         fresh: bool,
+        remove_graph: Option<String>,
     ) -> Result<SavedProject, JsError> {
         let project = &mut self.project;
         let history = history
@@ -289,11 +291,16 @@ impl Samples {
             })
             .transpose()?;
         let previous = project.graphs.clone();
-        if let Some(graph) = graph {
-            let graph: Graph = serde_json::from_str(&graph)?;
+        if graph.is_some() || remove_graph.is_some() {
             let mut graphs = project.graphs.graphs().to_vec();
-            graphs.retain(|g| g.id != graph.id);
-            graphs.push(graph);
+            if let Some(id) = remove_graph {
+                graphs.retain(|g| g.id.as_str() != id);
+            }
+            if let Some(graph) = graph {
+                let graph: Graph = serde_json::from_str(&graph)?;
+                graphs.retain(|g| g.id != graph.id);
+                graphs.push(graph);
+            }
             project.graphs = Model::try_from(graphs)?;
         }
         if fresh {
@@ -303,20 +310,24 @@ impl Samples {
             }
         }
         let length = project.history.len();
-        if let Some(history) = history {
-            project.history.push_str(&history);
-        }
+        let commands = history.unwrap_or_default();
+        project.history.push_str(&commands);
         project.modified_ms = project.modified_ms.max(now);
         let result = project.stage(&mut Output(files), revision);
-        let commands = project.history.split_off(length);
+        project.history.truncate(length);
+        project.history.shrink_to_fit();
         let graphs = std::mem::replace(&mut project.graphs, previous);
         result.map_err(|e| file_error(&self.file, e))?;
         Ok(SavedProject { graphs, commands })
     }
 
-    /// Accept one completed save. A failed save drops the staged update.
-    pub fn accept_save(&mut self, saved: SavedProject) {
+    /// A host with undo keeps its entire editable suffix across saves.
+    /// Only the history present on open belongs to the fixed prefix.
+    pub fn accept_save(&mut self, saved: SavedProject, keep_prefix: Option<bool>) -> usize {
         self.project.graphs = saved.graphs;
-        self.project.history.push_str(&saved.commands);
+        if keep_prefix != Some(true) {
+            self.project.history.push_str(&saved.commands);
+        }
+        self.project.graphs.graphs().len()
     }
 }

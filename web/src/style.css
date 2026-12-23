@@ -376,3 +376,34 @@ canvas {
   color: white;
   background: #006957;
 }
+.change-buttons {
+  display: inline-flex;
+  border: 1px solid #c7dad3;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.change-buttons button {
+  background: white;
+  color: #005747;
+  border-radius: 0;
+  padding: 7px 11px;
+  font-size: 0.87rem;
+}
+.change-buttons button + button {
+  border-left-color: #c7dad3;
+}
+.change-buttons button:enabled:hover {
+  background: #edfaf4;
+}
+.change-buttons button:disabled {
+  cursor: default;
+}
+.change-buttons button:focus-visible {
+  outline-offset: -3px;
+}
+.undo-limit {
+  align-self: center;
+  color: #74450b;
+  font-size: 0.88rem;
+  margin-top: 12px;
+}

@@ -156,14 +156,16 @@ impl Store {
         })
     }
 
-    /// Stage a group of writes in this worker. Arrays share immutable buffers
-    /// until written. Charge owned names, notes and scalar text before copying.
-    /// The caller reserves any old sample buffers retained across writes.
-    pub fn snapshot(&self, budget: usize) -> Option<(Self, usize)> {
+    fn snapshot_cost(&self, include_buffers: bool) -> Option<usize> {
         let mut cost = self.current.len();
+        if include_buffers {
+            cost = cost.checked_add(self.value_bytes())?;
+        }
         for (key, entry) in &self.entries {
             let owned = match &entry.value {
                 Value::Array(_) => 128,
+                // value_bytes already includes scalar text and notes.
+                _ if include_buffers => 0,
                 Value::Variable(Variable::Text(text), note) => {
                     text.len().checked_add(note.len())?
                 }
@@ -177,6 +179,20 @@ impl Store {
                 .checked_add(entry.path.len())?
                 .checked_add(owned)?;
         }
+        Some(cost)
+    }
+
+    /// Space for a retained undo entry, including every shared array
+    /// buffer in case the live store replaces all of them.
+    pub fn snapshot_bytes(&self) -> usize {
+        self.snapshot_cost(true).unwrap_or(usize::MAX)
+    }
+
+    /// Stage a group of writes in this worker. Arrays share immutable buffers
+    /// until written. Charge owned names, notes and scalar text before copying.
+    /// The caller reserves any old sample buffers retained across writes.
+    pub fn snapshot(&self, budget: usize) -> Option<(Self, usize)> {
+        let cost = self.snapshot_cost(false)?;
         (cost <= budget).then(|| {
             (
                 Self {

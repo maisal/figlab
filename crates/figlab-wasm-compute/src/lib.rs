@@ -15,6 +15,8 @@ mod project;
 mod table_read;
 #[cfg(feature = "projects")]
 mod table_write;
+#[cfg(feature = "projects")]
+mod undo;
 
 use wasm_bindgen::prelude::*;
 

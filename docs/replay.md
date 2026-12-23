@@ -1,7 +1,7 @@
 # Quick Plot replay cases for M4
 
 This is the recording contract and test plan for [#126](https://github.com/maisal/figlab/issues/126).
-It covers the actions in the M3 browser and the table edits planned for M4.
+It covers the actions in the M3 browser and the M4 table edits.
 [The command table](../spec/commands.json) and [language.md](language.md) define the language.
 The checker validates the [replay options](language.md#recording-quick-plot-commands).
 The shared runner executes expressions, [built-in fits](fit-models.md#running-a-fit-command)
@@ -326,3 +326,32 @@ The worker checks affected saved graphs and the current graph before committing.
 For example, an edit cannot leave a count chart without categories or change
 the first timestamp of a calendar axis. Rejected edits leave the table,
 graph and command history intact.
+
+## Undo and Redo
+
+Use **Undo** (Ctrl or Command + Z) and **Redo** (add Shift, or use Ctrl + Y).
+Input fields and the command editor keep their own text history.
+Opening a file or project starts a new stack. Saving keeps the stack.
+
+One accepted command, selection change, import correction or paste is one step.
+Applying a view restores both axes and trace visibility together.
+Repeated changes to the same fit form one step until the recording starts a new group.
+A preview, cancelled action, failed command or temporary view adds no step.
+A script stops at its first error. Earlier successful statements remain separate steps.
+Undo restores the matching command history. Redo follows the same steps forward.
+A new edit or a recorded read or export ends the redo branch.
+Undo does not change files already written, folder access or saved procedure definitions.
+
+The page keeps inverse graph operations and the matching part of the recording.
+The worker owns the data. It rebuilds plot caches from the restored values.
+If a command leaves a chart without usable data, the chart stays hidden until
+another edit or a history step restores valid values.
+
+Graph changes have no fixed step limit. Data steps share 100,000,000 bytes
+across Undo and Redo. Count the larger of the old and new project data,
+including names, column descriptions and shared array buffers, for each step.
+For a pending fit, reserve two full arrays for the curve and residuals,
+their unit strings and 256 KiB for the other results.
+This is a conservative estimate even for a single cell.
+Discard the oldest steps first. If a single edit cannot fit, keep the edit
+and clear older steps. A notice explains the limit. Later graph edits still work.

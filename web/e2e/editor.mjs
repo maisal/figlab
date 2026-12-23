@@ -266,6 +266,10 @@ try {
   await type("array z = [8]");
   await doc.press("Enter");
   await page.locator(".column-panel").waitFor({ state: "hidden" });
+  await button("Undo").click();
+  await page.locator(".column-panel").filter({ hasText: "Min 7" }).waitFor();
+  await button("Redo").click();
+  await page.locator(".column-panel").waitFor({ state: "hidden" });
   await page.getByLabel("Data file", { exact: true }).setInputFiles({
     name: "dates.csv",
     mimeType: "text/csv",

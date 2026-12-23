@@ -301,3 +301,124 @@ try {
 } finally {
   guarded.free();
 }
+
+// Checkpoint handles never cross to the page. Swapping the same handle
+// back restores the edited state without rereading any input.
+const history = open({});
+try {
+  const graph = parse("graphs/fig1.json");
+  const paths = JSON.stringify([["root.scan.energy", "root.scan.signal"]]);
+  const points = () => [...history.points(paths, new Uint32Array(1), 640)];
+  const original = points();
+  const before = history.undo_bytes();
+  assert.ok(before > 0);
+  assert.ok(history.fit_reserve("root.scan.signal") > 256 * 1024);
+  assert.equal(history.fit_reserve("root.missing"), 100_000_000);
+  assert.equal(history.checkpoint(before - 1), undefined);
+  const entry = history.checkpoint(before);
+  try {
+    history.table_edit('signal[0] = 9\ngrid[2, 1] = 6\narray root.newData = [1]');
+    history.command("cd root");
+    history.finish_import(history.start_import("source extra", 0));
+    history.use_procedures(new FunctionFiles());
+    const edited = points();
+    assert.equal(edited[1], 9);
+    const restore = (target, budget = 2_000_000_000) =>
+      history.restore_checkpoint(entry, JSON.stringify(target), budget);
+    const broken = structuredClone(graph);
+    broken.traces[0].y = "root.newData";
+    assert.throws(() => restore(broken), /E3001/);
+    assert.throws(() => restore(graph, 0), /E5007/);
+    assert.deepEqual(points(), edited);
+    assert.deepEqual(history.source_names(), ["extra", "raw"]);
+    assert.equal(JSON.parse(history.editor_index()).folder, "root");
+    restore(graph);
+    assert.deepEqual(points(), original);
+    assert.deepEqual(history.source_names(), ["raw"]);
+    assert.equal(JSON.parse(history.editor_index()).folder, "root.scan");
+    assert.ok(!history.root_paths().includes("root.newData"));
+    const matrix = () => JSON.parse(new TextDecoder().decode(history.table_cells(
+      JSON.stringify([{path:"root.scan.grid",index:2}]), 1, 1,
+    )));
+    assert.deepEqual(matrix(), [["18446744073709551615"]]);
+    assert.deepEqual(JSON.parse(history.procedure_text()), {});
+    restore(undefined);
+    assert.deepEqual(points(), edited);
+    assert.deepEqual(matrix(), [["6"]]);
+    assert.deepEqual(history.source_names(), ["extra", "raw"]);
+    assert.ok(history.root_paths().includes("root.newData"));
+  } finally {
+    entry.free();
+  }
+} finally {
+  history.free();
+}
+
+const chart = open({"data/scan/labels.json":json(["a","a","b"])});
+try {
+  const graph = JSON.parse(
+    readFileSync("tests/lang/graphs/bars.expected.json", "utf8"),
+  ).graphs.find((g) => g.id === "counts");
+  const path = "root.scan.labels";
+  graph.traces[0].x = graph.traces[0].y = path;
+  graph.axes.bars.labels = ["a", "b"];
+  chart.set_bars(chart.prepare_graph_bars(JSON.stringify(graph)));
+  const points = () => [...chart.points(
+    JSON.stringify([[path, path]]), new Uint32Array(1), 640,
+  )];
+  const entry = chart.checkpoint(100_000_000);
+  try {
+    chart.table_edit('labels[0..2] = ["a", "b", "b"]', JSON.stringify(graph));
+    const restore = (target) =>
+      chart.restore_checkpoint(entry, JSON.stringify(target), 2_000_000_000);
+    const broken = structuredClone(graph);
+    broken.traces[0].x = broken.traces[0].y = "root.scan.missing";
+    assert.throws(() => restore(broken), /E3001|E400[45]|E5007/);
+    assert.deepEqual(points(), [0, 1, 1, 2]);
+    restore(graph);
+    assert.deepEqual(points(), [0, 2, 1, 1]);
+    restore(graph);
+    assert.deepEqual(points(), [0, 1, 1, 2]);
+  } finally {
+    entry.free();
+  }
+} finally {
+  chart.free();
+}
+
+// A save changes the disk baseline, not the history prefix from open.
+// An undo can remove the last active graph and the entire editable suffix.
+const written = open({});
+try {
+  const original = written.history("");
+  function save(commands, remove) {
+    const files = new Map();
+    let data;
+    const staged = written.stage_project({
+      begin(path) { files.set(path, data = []); return true; },
+      append(chunk) { data.push(Buffer.from(chunk)); },
+    }, 2n, 1n, undefined, commands, false, remove);
+    written.accept_save(staged, true);
+    assert.equal(written.history(""), original);
+    assert.equal(Buffer.concat(files.get("history.figc")).toString(), original + commands);
+    return JSON.parse(Buffer.concat(files.get("manifest.json"))).graphs;
+  }
+  assert.deepEqual(save("let a = 1\n"), ["fig1"]);
+  assert.deepEqual(save("let a = 1\nlet b = 2\n"), ["fig1"]);
+  assert.deepEqual(save("", "fig1"), []);
+} finally {
+  written.free();
+}
+
+const reserved = Samples.blank();
+try {
+  assert.throws(() => reserved.command(
+    "array x = zeros(2048)", undefined, 2_000_000_000 - 4096,
+  ), /E5011|E5007/);
+  assert.deepEqual(reserved.root_paths(), []);
+  reserved.command("array x = zeros(2048)");
+  assert.deepEqual(reserved.root_paths(), ["root.x"]);
+} finally {
+  reserved.free();
+}
+console.log("Undo checkpoints, restored caches and saved history passed");

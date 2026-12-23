@@ -95,34 +95,11 @@ impl Samples {
         graph: &str,
         budget: Option<usize>,
     ) -> Result<PreparedBars, JsError> {
-        let mut graph: Graph = serde_json::from_str(graph)?;
-        let prepared =
-            figlab_runner::bars::for_graph(&self.project.store, &graph, self.bar_budget(budget))
-                .map_err(|error| JsError::new(&format!("{}: {}", error.code, error.message)))?;
-        let arrangement = prepared.arrangement();
-        let x = graph
-            .traces()
-            .first()
-            .map_or("", |trace| trace.x.as_str())
-            .to_owned();
-        let series = graph
-            .traces()
-            .iter()
-            .zip(prepared.series)
-            .map(|(t, rows)| (t.y.as_str().to_owned(), rows))
-            .collect();
-        let mut operations = Vec::new();
-        if graph.axes.bars.as_ref() != Some(&prepared.settings) {
-            graph.axes.bars = Some(prepared.settings);
-            operations.push(serde_json::to_string(&Operation::CreateGraph {
-                graph,
-                replace: true,
-            })?);
-        }
-        Ok(PreparedBars {
-            data: Data::new(x, series, arrangement),
-            operations,
-        })
+        PreparedBars::from_graph(
+            &self.project.store,
+            serde_json::from_str(graph)?,
+            self.bar_budget(budget),
+        )
     }
 
     /// Prepare one histogram, a frequency table or bars for selected Y columns.
@@ -221,6 +198,42 @@ impl Samples {
                 replace: false,
             })?);
             series.push((y, points));
+        }
+        Ok(PreparedBars {
+            data: Data::new(x, series, arrangement),
+            operations,
+        })
+    }
+}
+
+#[cfg(feature = "projects")]
+impl PreparedBars {
+    pub(super) fn from_graph(
+        store: &super::Store,
+        mut graph: Graph,
+        budget: usize,
+    ) -> Result<Self, JsError> {
+        let prepared = figlab_runner::bars::for_graph(store, &graph, budget)
+            .map_err(|error| JsError::new(&format!("{}: {}", error.code, error.message)))?;
+        let arrangement = prepared.arrangement();
+        let x = graph
+            .traces()
+            .first()
+            .map_or("", |trace| trace.x.as_str())
+            .to_owned();
+        let series = graph
+            .traces()
+            .iter()
+            .zip(prepared.series)
+            .map(|(t, rows)| (t.y.as_str().to_owned(), rows))
+            .collect();
+        let mut operations = Vec::new();
+        if graph.axes.bars.as_ref() != Some(&prepared.settings) {
+            graph.axes.bars = Some(prepared.settings);
+            operations.push(serde_json::to_string(&Operation::CreateGraph {
+                graph,
+                replace: true,
+            })?);
         }
         Ok(PreparedBars {
             data: Data::new(x, series, arrangement),

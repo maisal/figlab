@@ -1,3 +1,10 @@
+import {
+  UndoStack,
+  undoBudget,
+  type Availability,
+  type Direction,
+} from "./undo";
+import type { Checkpoint } from "./messages";
 import type { TableArray, TableEdit, TableKey } from "./table-data";
 import { replayLoad, type Sources } from "./source";
 import { Recording, graphCommands, viewCommand, binding } from "./recording";
@@ -46,7 +53,16 @@ export type TableResult = {
   columns: PlotInfo["columns"];
   graph?: Graph;
 };
+export type RestoredPlot = {
+  file?: File;
+  graph?: Graph;
+  info?: PlotInfo;
+  overrides?: Overrides;
+  sources?: string[];
+};
 export interface PlotBridge {
+  undoStatus(): Availability;
+  travel(direction: Direction): Promise<RestoredPlot>;
   history(): Promise<string>;
   editor(): Promise<EditorSnapshot>;
   runCommand(
@@ -130,6 +146,20 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   let accepted: FitResult | undefined;
   let dropped: File | undefined;
   let folder = "root";
+  let info: PlotInfo | undefined;
+  let settings: Overrides | undefined;
+  function capture() {
+    return {
+      graph,
+      info,
+      folder,
+      accepted,
+      settings,
+      recording: recording.fork(),
+      hiddenChart: !!graph && plotChanged,
+    };
+  }
+  const steps = new UndoStack<ReturnType<typeof capture>>();
   let counter = 0;
   let pending: ((reason: Error) => void) | undefined;
   let closed: Error | undefined;
@@ -324,15 +354,20 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           graph,
         };
       }
-      const result = await request(message, options);
+      const prior = capture();
+      const correcting = message.kind === "open" && !!message.correction;
+      const token = correcting ? await checkpoint() : undefined;
+      const result = await attempt(token, () => request(message, options));
       if (!("graph" in result)) throw new Error("Missing graph");
       const replace = message.kind === "select" || !!message.correction;
       if (message.kind === "open") {
         if (!replace) {
+          steps.reset();
           recording = new Recording();
           recording.add("source raw");
         }
         dropped = message.file;
+        settings = message.overrides;
         const x = result.graph.traces[0]?.x ?? "root.x";
         folder = x.slice(0, x.lastIndexOf("."));
         recording.reserve(result.columns.map((c) => folder + "." + c.name));
@@ -359,8 +394,14 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       );
       accepted = undefined;
       graph = result.graph;
+      info = {
+        columns: result.columns,
+        summary: result.summary,
+        selection: result.selection,
+      };
+      if (replace) await commit(prior, token);
       checkCalendar = false;
-      barsChanged = false;
+      plotChanged = false;
       return { ...result, graph: structuredClone(graph) };
     }, message.kind);
   }
@@ -375,6 +416,116 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     });
     if (!("reply" in data)) throw new Error("Missing command reply");
     return data.reply;
+  }
+
+  type Before = ReturnType<typeof capture>;
+
+  async function forget(ids: number[]) {
+    if (ids.length) await command({ type: "forget", ids });
+  }
+
+  async function checkpoint(fitY?: string) {
+    return (await command({ type: "checkpoint", fitY })).checkpoint ?? null;
+  }
+
+  async function attempt<T>(
+    data: Checkpoint | null | undefined,
+    action: () => Promise<T>,
+  ) {
+    try {
+      return await action();
+    } catch (error) {
+      if (data) await forget([data.id]);
+      throw error;
+    }
+  }
+
+  async function commit(prior: Before, data?: Checkpoint | null) {
+    if (data) {
+      const { bytes } = await command({ type: "undoSize" });
+      data.bytes = Math.max(data.bytes, bytes ?? Infinity);
+      if (data.bytes > undoBudget) {
+        await forget([data.id]);
+        data = null;
+      }
+    }
+    await forget(steps.push(prior, data));
+  }
+
+  async function travel(direction: Direction) {
+    // A redo must find the fit folder referenced by its overlay, even
+    // when Undo was the first action after accepting a fit.
+    if (steps.swapsData(direction)) await materialize();
+    const current = capture();
+    let restored: CommandReply = {};
+    let next: Graph | undefined;
+    const target = await steps.move(direction, current, async (prior, data) => {
+      // Graph models stay on the main thread. Apply the inverse through
+      // Rust before swapping any worker buffers.
+      if (prior.graph) {
+        next = applyTo(graph, {
+          kind: "createGraph",
+          graph: prior.graph,
+          replace: true,
+        });
+      } else if (graph) {
+        apply_operation(
+          JSON.stringify([graph]),
+          JSON.stringify({ kind: "removeGraph", graph: graph.id }),
+        );
+      }
+      if (data) {
+        const result = await request({
+          kind: "command",
+          id: ++counter,
+          action: { type: "restore", id: data.id },
+          // A command can break X ordering or remove every category. Keep the model
+          // for later repairs without rebuilding a chart we cannot show.
+          graph: prior.hiddenChart ? undefined : next,
+        });
+        if (!("reply" in result)) throw new Error("Missing restore response");
+        restored = result.reply;
+        next = restored.refreshed ?? next;
+      } else if (next?.axes.bars || graph?.axes.bars) {
+        const result = await request({
+          kind: "command",
+          id: ++counter,
+          action: {
+            type: "plot",
+            selection: prior.hiddenChart ? undefined : prior.info?.selection,
+          },
+          graph: prior.hiddenChart ? undefined : next,
+        });
+        if (!("reply" in result)) throw new Error("Missing plot response");
+        next = result.reply.refreshed ?? next;
+      }
+    });
+    if (!restored.checkpoint) target.recording.shareData(current.recording);
+    graph = next;
+    recording = target.recording;
+    recording.saved();
+    settings = target.settings;
+    accepted = target.accepted;
+    folder = target.folder;
+    info = target.info;
+    if (info && restored.columns)
+      info = {
+        ...info,
+        columns: restored.columns,
+        summary: restored.summary ?? info.summary,
+      };
+    plotChanged = target.hiddenChart;
+    checkCalendar = true;
+    return {
+      ...structuredClone({
+        graph: target.hiddenChart ? undefined : graph,
+        info,
+        overrides: settings,
+        sources: restored.sources,
+      }),
+      // Corrections identify the original drop by File identity.
+      file: dropped,
+    };
   }
 
   async function materialize() {
@@ -393,20 +544,26 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   ) {
     signal?.throwIfAborted();
     await materialize();
-    const data = await request(
-      {
-        kind: "import",
-        id: ++counter,
-        command: text,
-        graph,
-        sources: [...sources.entries()],
-      },
-      signal && { signal },
+    const prior = capture();
+    const token = await checkpoint();
+    const data = await attempt(token, () =>
+      request(
+        {
+          kind: "import",
+          id: ++counter,
+          command: text,
+          graph,
+          sources: [...sources.entries()],
+        },
+        signal && { signal },
+      ),
     );
     if (!("paths" in data)) throw new Error("Missing import index");
     recording.reserve(data.paths);
     recording.add(text);
-    if (graph?.axes.bars) barsChanged = true;
+    await commit(prior, token);
+    plotChanged = !!graph;
+    await commandGraph();
     checkCalendar = true;
     return data.paths;
   }
@@ -434,18 +591,21 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     });
   }
 
-  let barsChanged = false;
+  let plotChanged = false;
   let checkCalendar = false;
-  async function refreshBars() {
-    if (!barsChanged || !graph?.axes.bars) return;
+  async function refreshPlot() {
+    if (!plotChanged || !graph) return;
     graph = (await command({ type: "plot" }, graph)).refreshed ?? graph;
-    barsChanged = false;
+    const bars = graph.axes.bars;
+    if (info && bars && "labels" in bars && Array.isArray(info.selection.order))
+      info = { ...info, selection: { ...info.selection, order: bars.labels } };
+    plotChanged = false;
   }
   // Data edits have already committed when the chart is recomputed. A
   // failure hides the stale plot but leaves a later repair command possible.
   async function commandGraph() {
     try {
-      await refreshBars();
+      await refreshPlot();
       return { graph: structuredClone(graph) };
     } catch (error) {
       return {
@@ -478,7 +638,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
 
   async function exportGraph(fit?: FitResult | null) {
     if (!graph) throw new Error("No file is open");
-    await refreshBars();
+    await refreshPlot();
     if (checkCalendar && graph.axes.xTimeOrigin !== undefined) {
       await command({
         type: "run",
@@ -508,6 +668,8 @@ export async function createPlotBridge(): Promise<PlotBridge> {
   }
 
   return {
+    undoStatus: () => steps.status(),
+    travel: (direction) => schedule(() => travel(direction)),
     history() {
       return schedule(
         async () =>
@@ -536,13 +698,27 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           return { log: [], changed: true, ...(await commandGraph()) };
         }
         await materialize();
-        const reply = await command({ type: "run", text });
+        const prior = capture();
+        // A graph operation needs only its inverse model. Commands that
+        // can change data get a private worker snapshot before execution.
+        const readsOrGraph =
+          /^(?:\s|\/\/[^\n]*\n)*(?:graph|plot|axis|style|unplot|export|help)\b/.test(
+            text,
+          );
+        const token = readsOrGraph ? undefined : await checkpoint();
+        const reply = await attempt(token, () =>
+          command({ type: "run", text }),
+        );
         if (reply.paths) {
           recording.reserve(reply.paths);
-          barsChanged = true;
+          plotChanged = true;
           checkCalendar = true;
           accepted = undefined;
         }
+        if (reply.quickColumns && info)
+          info = reply.quickColumns.length
+            ? { ...info, columns: reply.quickColumns }
+            : undefined;
         if (reply.operation) {
           const next = applyTo(graph, reply.operation);
           graph =
@@ -550,8 +726,18 @@ export async function createPlotBridge(): Promise<PlotBridge> {
               ? ((await command({ type: "plot" }, next)).refreshed ?? next)
               : next;
           accepted = undefined;
+          const old = prior.graph?.traces;
+          plotChanged = prior.hiddenChart && !next.axes.bars;
+          if (
+            !old ||
+            graph.traces.length !== old.length ||
+            graph.traces.some(
+              (trace, i) => trace.x !== old[i]?.x || trace.y !== old[i].y,
+            )
+          )
+            info = undefined;
         }
-        if (reply.operation) barsChanged = false;
+        if (!reply.paths && token) await forget([token.id]);
         const file = reply.export;
         const svg = file ? await exportGraph() : undefined;
         const summaries =
@@ -559,6 +745,9 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             (line) => line.startsWith("// ") && line.includes("chisq="),
           ) ?? [];
         recording.add([text, ...summaries].join("\n"));
+        if (reply.paths || reply.operation)
+          await commit(prior, reply.paths ? token : undefined);
+        else await forget(steps.branch());
         return {
           ...(await commandGraph()),
           quickColumns: reply.quickColumns,
@@ -570,8 +759,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
       });
     },
     clearFit() {
-      return schedule(() => {
+      return schedule(async () => {
         if (!graph) return;
+        if (!graph.traces.some((t) => t.overlay)) return structuredClone(graph);
+        const prior = capture();
         for (const trace of graph.traces) {
           if (trace.overlay) {
             graph = overlay(graph, trace.id);
@@ -579,6 +770,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           }
         }
         accepted = undefined;
+        await commit(prior);
         return structuredClone(graph);
       });
     },
@@ -590,7 +782,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         async () => {
           if (action.action === "save") {
             await materialize();
-            await refreshBars();
+            await refreshPlot();
           }
           const project =
             action.action === "save"
@@ -603,12 +795,15 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           });
           if (!("project" in result)) throw new Error("Missing project");
           if (action.action === "open") {
+            steps.reset();
+            settings = undefined;
+            info = result.project.plot;
             recording = new Recording();
             recording.reserve(result.project.paths ?? []);
             graph = structuredClone(result.project.plot?.graph);
             accepted = undefined;
             dropped = undefined;
-            barsChanged = false;
+            plotChanged = false;
             checkCalendar = false;
           } else if (action.action === "save") recording.saved();
           return result.project;
@@ -680,13 +875,24 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         if (!("fit" in data)) throw new Error("Missing fit result");
         signal.throwIfAborted();
         if (graph && trace && !options.preview) {
+          const key = graph.id + "." + trace.id;
+          const replacing = recording.coalesces(key);
+          if (!replacing) await materialize();
+          const prior = capture();
           const plan = recording.planFit(graph, trace, options, data.fit);
           let next: Graph = graph;
           for (const t of graph.traces)
             if (t.id !== trace.id && t.overlay) next = overlay(next, t.id);
-          graph = overlay(next, trace.id, plan.path);
+          next = overlay(next, trace.id, plan.path);
+          const token = replacing ? undefined : await checkpoint(trace.y);
+          if (signal.aborted) {
+            if (token) await forget([token.id]);
+            signal.throwIfAborted();
+          }
+          graph = next;
           plan.commit();
           accepted = { ...data.fit, series: trace.id };
+          if (!replacing) await commit(prior, token);
         }
         return data.fit;
       });
@@ -739,17 +945,36 @@ export async function createPlotBridge(): Promise<PlotBridge> {
     editTable(edit) {
       return schedule(async () => {
         await materialize();
-        const { arrays, columns, paths, operation, recorded } = await command({
-          type: "edit",
-          edit,
-        });
+        const prior = capture();
+        const historyBytes = new TextEncoder().encode(
+          recording.text(),
+        ).byteLength;
+        const token = await checkpoint();
+        const { arrays, columns, paths, operation, recorded } = await attempt(
+          token,
+          () =>
+            command({
+              type: "edit",
+              edit,
+              historyBytes,
+            }),
+        );
         if (!arrays || !columns || !recorded || !paths)
           throw new Error("Missing table result");
         if (operation) graph = applyTo(graph, operation);
         recording.reserve(paths);
         recording.add(recorded);
+        if (info) {
+          const bars = graph?.axes.bars;
+          const selection =
+            Array.isArray(info.selection.order) && bars && "labels" in bars
+              ? { ...info.selection, order: bars.labels }
+              : info.selection;
+          info = { ...info, columns, selection };
+        }
+        await commit(prior, token);
         accepted = undefined;
-        barsChanged = false;
+        plotChanged = false;
         checkCalendar = true;
         return { graph: structuredClone(graph), columns, arrays };
       });
@@ -760,7 +985,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
         if (!(columns >= 1 && columns <= 0xffffffff))
           throw new Error("Invalid plot width");
         if (!graph) throw new Error("No file is open");
-        await refreshBars();
+        await refreshPlot();
         const current = view ?? definedView(graph);
         const traces = graph.traces.filter(
           (t) => !current.hidden.includes(t.id),
@@ -825,8 +1050,10 @@ export async function createPlotBridge(): Promise<PlotBridge> {
           if (!points.length)
             throw new Error("Log scale needs positive data on each log axis");
         }
+        const prior = capture();
         recording.add(viewCommand(updated));
         graph = updated;
+        await commit(prior);
         return structuredClone(updated);
       });
     },
@@ -847,6 +1074,7 @@ export async function createPlotBridge(): Promise<PlotBridge> {
             ...hide.map((t) => binding(source, t, t.overlay)),
           ].join("\n"),
         );
+        await forget(steps.branch());
         return result;
       });
     },
