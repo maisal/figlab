@@ -1,0 +1,6 @@
+source raw
+load "times.csv" from=raw header=1 names=[time, signal] into=root.scan
+fit scan.signal vs scan.time model=line init=(a=1, b=2) fix=[a, b] range=2..4 into=peak
+peak.npts
+peak.range_min
+peak.range_max

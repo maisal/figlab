@@ -1,0 +1,18 @@
+array x = [0, 1, 2, 3, 4]
+array y = [2, 5, 8, 11, 14]
+array err = [1, 2, 1, 2, 0]
+fit y vs x model=line init=(a=1, b=2) range=0..3 sigma=err into=fit1
+fit1.npts
+fit1.model_name
+fit1.curve
+fit1.resid
+fit1.err.a
+fit1.covar
+fit1.range_min
+fit1.range_max
+fit1.converged
+fit y vs x model=line range=1..4 into=fit1 replace=true
+fit1.range_min
+fit1.range_max
+fit1.resid
+fit1.curve

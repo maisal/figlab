@@ -3,6 +3,32 @@
 The [command table](../spec/commands.json) gives each model's formula, parameter order, constraints and units.
 The [fit specification](spec.md#65-curve-fitting) describes the results.
 
+## Running a fit command
+
+The shared runner accepts built-in models and named one-dimensional arrays.
+Give X with `vs` or set coordinates on Y. For a date-time X, zero is the first
+valid timestamp in the full column. The [time fixture](../tests/lang/fit/time.figc)
+checks that the stored timestamps stay unchanged.
+
+The [line fit fixture](../tests/lang/fit/line.figc) uses a closed X interval.
+Both `range` and `points` include their endpoints. If both are given, a row must
+meet both limits. Only finite pairs enter the fit. Each included row must have
+a positive finite standard deviation when `sigma` is given.
+
+Use a record such as `init=(a=1, b=2)` to override estimates by parameter name.
+Use a list such as `fix=[a]` to hold parameters at their starting values.
+Bounds such as `bounds=(b=0..10)` apply even to fixed parameters.
+A fit that reaches `maxiter` without converging still saves the result
+and reports a warning.
+The summary is a comment in the log.
+
+The runner builds all results before writing the folder named by `into`.
+Use `replace=true` to replace an earlier result. The destination cannot contain
+an input array. A [failed fit](../tests/lang/fit/failed.figc) leaves the old folder unchanged.
+The curve covers the full input. Residuals are missing at excluded rows.
+The memory check counts full input conversions and both full output arrays.
+The solver only needs space for selected rows and their Jacobian.
+
 ## Automatic starts
 
 Use finite x and y samples in ascending x order. The x span must be positive and finite.

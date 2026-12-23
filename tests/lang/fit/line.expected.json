@@ -1,0 +1,23 @@
+{
+  "doc": "Fit a closed interval with weights, then replace it with an unweighted fit over a different interval.",
+  "mode": "run",
+  "errors": [],
+  "log": [
+    "// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0",
+    "4",
+    "\"line\"",
+    "[2, 5, 8, 11, 14]",
+    "[0, 0, 0, 0, nan]",
+    "0",
+    "[0, -0; -0, 0]",
+    "0",
+    "3",
+    "1",
+    "// fit1: line, npts=4, chisq=0, a=2 ± 0, b=3 ± 0",
+    "1",
+    "4",
+    "[nan, 0, 0, 0, 0]",
+    "[2, 5, 8, 11, 14]"
+  ],
+  "outputs": []
+}
