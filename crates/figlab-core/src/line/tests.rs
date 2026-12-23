@@ -27,11 +27,11 @@ fn example_preserves_all_measured_points() {
     let x = NumericArray::new(pairs.iter().map(|p| p[0]).collect());
     let mut y = NumericArray::new(pairs.iter().map(|p| p[1]).collect());
     // A separate coordinate axis must not replace the explicit x values.
-    y.coordinates = Some(Coordinates {
+    y.set_coordinates(Some(Coordinates {
         start: 0.0,
         step: 0.1,
         unit: "s".into(),
-    });
+    }));
     assert_eq!(y.coordinate_at(10), Some(1.0));
 
     let mut trace = LineTrace::new(&x, &y).unwrap();

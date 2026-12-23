@@ -1,0 +1,92 @@
+# Data in a session
+
+The CLI and the compute worker use [the same store](../crates/figlab-core/src/store.rs).
+The store holds arrays, variables and folders
+([spec.md 5](spec.md#5-data-model)). The runner keeps registered sources
+separately. A source, a folder and a name inside that folder can all have
+the spelling `raw`. Changing folders keeps the registration.
+
+## Names and changes
+
+The current folder starts at `root`. A path such as `scan.w` starts at
+the current folder. `root.scan.w` always starts at the root. Save the
+absolute path returned by `resolve` in a graph. Lookup checks case.
+Creation also checks for names that differ only in case.
+
+The caller chooses the insertion policy.
+
+| Operation | Policy | Existing destination |
+| --- | --- | --- |
+| `let` or `array` | `Replace` | The same kind can be redefined, including a change of element type or shape. |
+| Command | `Reject` by default | An existing name of the same kind gives E3008. |
+| Command with `replace=true` | `Replace` | A folder replacement clears its subtree. A column import replaces only the specified arrays. |
+
+A different kind gives E3002. A case conflict gives E3003.
+`insert_columns` checks the entire batch before publishing it. Even with
+replacement, two columns cannot introduce the same name.
+Both insertion methods accept a typed array or a `NumericArray`.
+The latter goes through `Array::try_from`, which checks the same shape
+and buffer limits as `Array::new`. If labels are present, their count
+must match the length of the column. A failed check leaves every
+destination in the batch unchanged.
+
+Assignment needs a destination (E3007). A variable keeps its number or
+string type. An array keeps its shape, coordinates, labels, data unit
+and note. The caller evaluates the right side first.
+
+## Stored arrays
+
+[`data::Array`](../crates/figlab-core/src/data.rs) uses the vector and
+matrix shapes in [array operations](array-operations.md). Each axis has
+optional coordinates and optional point labels. Attribute methods count
+axes from zero, with x first. An explicit start of 0 and step of 1 count
+as set coordinates. The data unit is independent of the coordinate units.
+
+| Storage | Representation |
+| --- | --- |
+| Floating point | Binary32 or binary64. NaN marks a missing value. |
+| Integer | Signed or unsigned 8, 16, 32 or 64 bits. No missing values. |
+| Date-time | Binary64 seconds since 1970-01-01T00:00:00. NaN marks a missing value. |
+| Text | UTF-8 strings. An absent value differs from an empty string. |
+| Complex | Two binary64 components per sample, real first. Storage only. |
+
+`Store::data` borrows the original buffer. `assign_array` shares a
+same-type buffer without converting it. Each write installs a new version,
+so later changes to the source leave the destination intact. This also
+preserves integers outside the exact range of binary64.
+
+`to_numbers` converts a numeric array for an expression. Only this
+conversion can round a stored integer to binary64. `from_expression`
+takes the result buffer and its coordinates. `assign_numbers` checks a
+whole numeric result or scalar before writing. An integer destination
+rejects fractions, infinities, NaNs and values outside its range (E5005).
+Changing float width uses a fixed quiet NaN for a missing value.
+
+Pass the remaining byte budget to conversions that allocate. Account for
+other live buffers and transfers first. The store also checks the 2 GB
+limit. Numeric assignment counts the reserved sample and coordinate unit
+capacities of both arrays, plus the space for the result. Text storage
+counts 24 bytes per reserved slot on both native and wasm builds. It adds
+the byte capacity of each present string. A failed shape, coordinate,
+conversion or allocation check leaves the previous version in place.
+
+## Plots and the language service
+
+Quick Plot stores text, date-time and numeric columns together. Imported
+notes share the original metadata lines. Table reads borrow just the
+requested rows. The plot API `Store::array` returns a shared view of a
+binary64 or date-time vector. Repeated lookups share the same view.
+Cloned arrays and plot views share the samples, axes, labels, data unit
+and note. Changing an axis on a shared matrix copies only the other
+axis, with a size check before copying its unit.
+A changed column gets a new view, so its order check and line selector
+are rebuilt. Old views keep the samples alive until the last reader lets go.
+
+`Store::index` gives the language service a snapshot of the current folder,
+absolute paths, kinds, types, shapes and coordinate flags. It holds no
+sample buffers, variable values, notes or labels
+([ADR 0012](adr/0012-data-transfer-between-workers.md)).
+The runner exposes the registered names through `Session::sources`.
+
+These are Rust APIs. The command forms that the runner can execute are
+listed in [spec.md 6.7.1](spec.md#671-csv-to-svg-in-m2).

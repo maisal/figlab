@@ -134,6 +134,16 @@ impl Session {
         &self.store
     }
 
+    /// Work with the same data as the command interpreter in the compute worker.
+    pub fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
+
+    /// Source names are global to the session and independent of folders.
+    pub fn sources(&self) -> impl Iterator<Item = &str> {
+        self.sources.iter().map(String::as_str)
+    }
+
     /// Run a command file up to the first error. Earlier successful commands
     /// remain in effect even if a later statement fails to parse.
     pub async fn run(&mut self, host: &mut impl Host, source: &[u8]) -> Result<(), RunError> {

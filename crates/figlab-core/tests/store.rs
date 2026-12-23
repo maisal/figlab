@@ -43,7 +43,7 @@ fn only_explicit_replacement_can_overwrite_an_array() {
             .insert_array("x", sample(2.), Reject)
             .unwrap_err()
             .code(),
-        "E3008"
+        Some("E3008")
     );
     assert_eq!(
         store.create_folder("x", Replace).unwrap_err().code(),
@@ -76,7 +76,7 @@ fn folder_replacement_only_clears_its_subtree() {
             .insert_array("root.a", sample(3.), Replace)
             .unwrap_err()
             .code(),
-        "E3002"
+        Some("E3002")
     );
     assert_eq!(store.array("y").unwrap().array.values(), &[2.]);
     store.create_folder("root.a", Replace).unwrap();
@@ -107,7 +107,7 @@ fn name_checks_apply_to_both_kinds() {
                 .insert_array(name, sample(1.), Reject)
                 .unwrap_err()
                 .code(),
-            code
+            Some(code)
         );
     }
 }
@@ -131,7 +131,7 @@ fn a_failed_import_leaves_no_partial_changes() {
         ];
         assert_eq!(
             store.insert_columns(columns, Replace).unwrap_err().code(),
-            code
+            Some(code)
         );
         assert_eq!(store.array("x").unwrap().array.values(), &[1.]);
         assert!(store.array("t").is_err());
@@ -144,4 +144,44 @@ fn a_failed_import_leaves_no_partial_changes() {
         .unwrap();
     assert_eq!(store.array("x").unwrap().array.values(), &[2.]);
     assert_eq!(store.array("y").unwrap().path, "root.data.y");
+}
+
+#[test]
+fn malformed_legacy_columns_never_replace_or_publish_any_data() {
+    use figlab_core::{
+        data::{Array, WriteError},
+        shaped::ArrayError,
+    };
+
+    let invalid = || {
+        let mut array = sample(42.);
+        array.dimension_labels = Some(vec!["a".into(), "b".into()].into());
+        array
+    };
+    let mut store = Store::default();
+    store.insert_array("x", sample(1.), Reject).unwrap();
+    let original = store.array("x").unwrap().array;
+    assert_eq!(
+        Array::try_from(invalid()).unwrap_err(),
+        ArrayError::InvalidLength
+    );
+    assert_eq!(
+        store.insert_array("x", invalid(), Replace),
+        Err(WriteError::Array(ArrayError::InvalidLength))
+    );
+    let columns = [
+        ("x".into(), sample(2.)),
+        ("new".into(), sample(3.)),
+        ("bad".into(), invalid()),
+    ];
+    assert_eq!(
+        store.insert_columns(columns, Replace),
+        Err(WriteError::Array(ArrayError::InvalidLength))
+    );
+    assert!(std::rc::Rc::ptr_eq(
+        &store.array("x").unwrap().array,
+        &original
+    ));
+    assert!(store.resolve("new").is_err());
+    assert!(store.resolve("bad").is_err());
 }

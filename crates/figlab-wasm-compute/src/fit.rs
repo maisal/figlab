@@ -164,7 +164,7 @@ impl Selected {
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("expected a column name"))?;
             let name = name.strip_prefix("root.").unwrap_or(name);
-            if samples.text.contains_key(name) {
+            if samples.text_column(name).is_some() {
                 return Err(if role == "sigma" {
                     invalid("sigma must be numeric")
                 } else {

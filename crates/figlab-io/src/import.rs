@@ -2,9 +2,11 @@
 
 use csv::{ReaderBuilder, StringRecord};
 use figlab_core::array::NumericArray;
+use figlab_core::data::WriteError;
 use figlab_core::names::NameError;
 use figlab_core::store::{OnConflict, Store};
 use std::io::Read;
+use std::sync::Arc;
 
 /// The host supplies the same metadata for a local file or a browser File.
 #[derive(Debug, Clone, Copy)]
@@ -106,23 +108,24 @@ pub fn import_csv(
         return Err(invalid("missing CSV data".into()));
     }
     let name = file.name.replace('\\', "\\\\").replace('"', "\\\"");
-    let note = format!(
+    let note = Arc::new(format!(
         "file=\"{name}\" modified_ms={} format=csv layout=columns encoding=utf8 bom={bom} \
          sep=comma decimal=point header=1 skip=0 comment=none missing=default",
         file.modified_ms
-    );
+    ));
     let arrays = columns.iter().cloned().zip(data).map(|(name, samples)| {
         let mut array = NumericArray::new(samples);
-        array.note = note.clone();
+        array.note = Arc::clone(&note);
         (name, array)
     });
     store
         .insert_columns(arrays, policy)
         .map_err(|error| match error {
-            NameError::Invalid(name) | NameError::TooLong(name) => {
+            WriteError::Name(NameError::Invalid(name) | NameError::TooLong(name)) => {
                 invalid(format!("invalid CSV column name {name:?}"))
             }
-            other => ImportError::Name(other),
+            WriteError::Name(other) => ImportError::Name(other),
+            _ => invalid("invalid CSV column size".into()),
         })?;
     Ok(ImportedCsv { columns, rows, bom })
 }

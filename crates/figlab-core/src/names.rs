@@ -23,6 +23,8 @@ pub enum NameError {
     },
     /// A reserved word or command name.
     Reserved(String),
+    /// A plot needs a one-dimensional binary64 or date-time array.
+    NotColumn(String),
     /// Creation would overwrite an entry.
     Duplicate(String),
     /// The text does not form a name.
@@ -38,6 +40,7 @@ impl NameError {
             Self::KindConflict { .. } => "E3002",
             Self::CaseConflict { .. } => "E3003",
             Self::Reserved(_) => "E3004",
+            Self::NotColumn(_) => "E4004",
             Self::Duplicate(_) => "E3008",
             Self::Invalid(_) => "E5006",
         }

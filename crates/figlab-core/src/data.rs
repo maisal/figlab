@@ -1,0 +1,604 @@
+//! Storage types in the compute worker. Numeric expressions use [`shaped`]
+//! separately, so a load, lookup or copy never rounds a 64-bit integer.
+
+use crate::array::{Coordinates, NumericArray};
+use crate::names::NameError;
+use crate::shaped::{self, ArrayError, Shape, Value};
+use std::cell::OnceCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+const LIMIT: usize = 2_000_000_000;
+// Use the native size for text slots on both targets, as in Quick Plot.
+const TEXT_SLOT: usize = 24;
+
+// Derive the index type and byte count from the same table as the buffers.
+macro_rules! storage {
+    ($( $(#[$attr:meta])* $kind:ident($ty:ty)),+ $(,)?) => {
+        /// Element type, independent of the shape and coordinates.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum ElementType {
+            $( $(#[$attr])* $kind, )+
+        }
+
+        /// Samples in x-fastest order. Floating-point NaNs keep their position.
+        #[derive(Debug, PartialEq)]
+        pub enum Samples {
+            $( $(#[$attr])* $kind(Vec<$ty>), )+
+        }
+
+        impl Samples {
+            /// The type of the stored samples.
+            pub fn element_type(&self) -> ElementType {
+                match self { $( Self::$kind(_) => ElementType::$kind, )+ }
+            }
+
+            fn len(&self) -> usize {
+                match self { $( Self::$kind(v) => v.len(), )+ }
+            }
+
+            fn bytes(&self) -> usize {
+                if let Self::Text(v) = self {
+                    let slots = v.capacity().saturating_mul(TEXT_SLOT);
+                    return v.iter().flatten().fold(slots, |n, s| n.saturating_add(s.capacity()));
+                }
+                match self { $( Self::$kind(v) => v.capacity() * size_of::<$ty>(), )+ }
+            }
+        }
+    };
+}
+
+storage! {
+    /// IEEE binary64.
+    Float64(f64),
+    /// IEEE binary32.
+    Float32(f32),
+    /// Signed 8-bit integer.
+    Int8(i8),
+    /// Signed 16-bit integer.
+    Int16(i16),
+    /// Signed 32-bit integer.
+    Int32(i32),
+    /// Signed 64-bit integer.
+    Int64(i64),
+    /// Unsigned 8-bit integer.
+    Uint8(u8),
+    /// Unsigned 16-bit integer.
+    Uint16(u16),
+    /// Unsigned 32-bit integer.
+    Uint32(u32),
+    /// Unsigned 64-bit integer.
+    Uint64(u64),
+    /// Seconds since 1970-01-01T00:00:00.
+    DateTime(f64),
+    /// Real and imaginary components. No arithmetic in the MVP.
+    Complex128([f64; 2]),
+    /// UTF-8 text. Missing (`None`) differs from an empty string.
+    Text(Option<String>),
+}
+
+/// A storage or assignment failure. The runner supplies the source position.
+#[derive(Debug, PartialEq)]
+pub enum WriteError {
+    /// Name lookup or conflict.
+    Name(NameError),
+    /// Assignment has no destination.
+    Undefined(String),
+    /// The source and destination types do not agree.
+    TypeMismatch,
+    /// This value cannot be stored exactly in the destination integer type.
+    IntegerConversion(f64),
+    /// Invalid dimension for an attribute.
+    Dimension,
+    /// Invalid size, shape or coordinates.
+    Array(ArrayError),
+}
+
+// An already checked Array converts to itself without error.
+impl From<std::convert::Infallible> for WriteError {
+    fn from(error: std::convert::Infallible) -> Self {
+        match error {}
+    }
+}
+
+impl From<NameError> for WriteError {
+    fn from(error: NameError) -> Self {
+        Self::Name(error)
+    }
+}
+
+impl From<ArrayError> for WriteError {
+    fn from(error: ArrayError) -> Self {
+        Self::Array(error)
+    }
+}
+
+impl WriteError {
+    /// Diagnostic in spec/errors.json, when defined.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Name(error) => Some(error.code()),
+            Self::Undefined(_) => Some("E3007"),
+            Self::TypeMismatch => Some("E4004"),
+            Self::IntegerConversion(_) => Some("E5005"),
+            Self::Dimension => Some("E4005"),
+            Self::Array(error) => error.code(),
+        }
+    }
+}
+
+impl ElementType {
+    /// Validate a binary64 assignment before casting or writing any samples.
+    pub fn check_number(self, value: f64) -> Result<(), WriteError> {
+        // The exclusive upper bound is a power of two. Both i64::MAX
+        // and u64::MAX round UP to this invalid bound when cast to f64.
+        let (min, end) = match self {
+            Self::Int8 => (-128., 128.),
+            Self::Int16 => (-32768., 32768.),
+            Self::Int32 => (-2147483648., 2147483648.),
+            Self::Int64 => (i64::MIN as f64, -(i64::MIN as f64)),
+            Self::Uint8 => (0., 256.),
+            Self::Uint16 => (0., 65536.),
+            Self::Uint32 => (0., 4294967296.),
+            Self::Uint64 => (0., (1_u128 << 64) as f64),
+            Self::Float64 | Self::Float32 | Self::DateTime => return Ok(()),
+            Self::Text | Self::Complex128 => return Err(WriteError::TypeMismatch),
+        };
+        if (min..end).contains(&value) && value == value.trunc() {
+            Ok(())
+        } else {
+            Err(WriteError::IntegerConversion(value))
+        }
+    }
+}
+
+/// A vector or matrix and its attributes. Sample buffers stay immutable
+/// while a plot or an earlier version of an array still refers to them.
+#[derive(Debug, Clone)]
+pub struct Array {
+    shape: Shape,
+    samples: Arc<Samples>,
+    coordinates: Arc<[Option<Coordinates>; 2]>,
+    labels: [Option<Arc<Vec<String>>>; 2],
+    unit: Arc<String>,
+    note: Arc<String>,
+    preamble: Arc<[String]>,
+    // Existing line selectors key their caches by the address of this view.
+    column: OnceCell<Rc<NumericArray>>,
+}
+
+impl Array {
+    fn check_buffer(shape: Shape, samples: &Samples, limit: usize) -> Result<(), ArrayError> {
+        if shape.point_count()? != samples.len() {
+            return Err(ArrayError::InvalidLength);
+        }
+        if samples.bytes() > limit {
+            return Err(ArrayError::TooLarge);
+        }
+        Ok(())
+    }
+
+    /// Take ownership of a complete buffer. Each dimension starts unset.
+    pub fn new(shape: Shape, samples: Samples) -> Result<Self, ArrayError> {
+        Self::check_buffer(shape, &samples, LIMIT)?;
+        Ok(Self {
+            shape,
+            samples: Arc::new(samples),
+            coordinates: Arc::new([None, None]),
+            labels: [None, None],
+            unit: Arc::default(),
+            note: Arc::default(),
+            preamble: Arc::default(),
+            column: OnceCell::new(),
+        })
+    }
+
+    /// Take a numeric expression result without copying its values or axes.
+    pub fn from_expression(mut array: shaped::Array, unit: String) -> Self {
+        let mut coordinates = [None, None];
+        for (out, axis) in coordinates.iter_mut().zip(array.coordinates_mut()) {
+            *out = axis.take();
+        }
+        Self {
+            shape: array.shape(),
+            samples: Arc::new(Samples::Float64(array.into_values())),
+            coordinates: Arc::new(coordinates),
+            labels: [None, None],
+            unit: Arc::new(unit),
+            note: Arc::default(),
+            preamble: Arc::default(),
+            column: OnceCell::new(),
+        }
+    }
+
+    /// Number of points per dimension.
+    pub fn shape(&self) -> Shape {
+        self.shape
+    }
+
+    /// Borrow the original storage with no conversion.
+    pub fn samples(&self) -> &Samples {
+        &self.samples
+    }
+
+    /// One slot per dimension, with x first.
+    pub fn coordinates(&self) -> &[Option<Coordinates>] {
+        &self.coordinates[..self.shape.dimensions()]
+    }
+
+    /// Set or clear an axis. Axis numbers start at zero (x).
+    pub fn set_coordinates(
+        &mut self,
+        axis: usize,
+        value: Option<Coordinates>,
+    ) -> Result<(), WriteError> {
+        if axis >= self.shape.dimensions() {
+            return Err(WriteError::Dimension);
+        }
+        if let Some(axes) = Arc::get_mut(&mut self.coordinates) {
+            axes[axis] = value;
+        } else {
+            // A plot or an earlier version still owns the original axes.
+            // Never clone the unit that the caller is about to discard.
+            let mut axes = [None, None];
+            let other = 1 - axis;
+            if let Some(kept) = &self.coordinates[other] {
+                let incoming = value.as_ref().map_or(0, |axis| axis.unit.capacity());
+                let available = LIMIT
+                    .checked_sub(self.bytes())
+                    .and_then(|n| n.checked_sub(incoming))
+                    .ok_or(ArrayError::TooLarge)?;
+                if kept.unit.len() > available {
+                    return Err(ArrayError::TooLarge.into());
+                }
+                axes[other] = Some(copy_axis(kept)?);
+            }
+            axes[axis] = value;
+            self.coordinates = Arc::new(axes);
+        }
+        self.column.take();
+        Ok(())
+    }
+
+    /// One optional list of category labels per dimension.
+    pub fn labels(&self) -> &[Option<Arc<Vec<String>>>] {
+        &self.labels[..self.shape.dimensions()]
+    }
+
+    /// Set or clear labels. Each point on the axis needs one label.
+    pub fn set_labels(
+        &mut self,
+        axis: usize,
+        labels: Option<Vec<String>>,
+    ) -> Result<(), WriteError> {
+        let length = match (self.shape, axis) {
+            (Shape::Vector(n), 0) | (Shape::Matrix { columns: n, .. }, 0) => n,
+            (Shape::Matrix { rows, .. }, 1) => rows,
+            _ => return Err(WriteError::Dimension),
+        };
+        if labels.as_ref().is_some_and(|v| v.len() != length) {
+            return Err(ArrayError::InvalidLength.into());
+        }
+        self.labels[axis] = labels.map(Arc::new);
+        self.column.take();
+        Ok(())
+    }
+
+    /// Unit of the samples, independent of the axis units.
+    pub fn unit(&self) -> &str {
+        &self.unit
+    }
+
+    /// Use an empty string for no data unit.
+    pub fn set_unit(&mut self, unit: String) {
+        self.unit = Arc::new(unit);
+        self.column.take();
+    }
+
+    /// Read the note, including the original metadata lines of an import.
+    pub fn note_lines(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.note.as_str()).chain(self.preamble.iter().map(String::as_str))
+    }
+
+    /// Importers share the file's original metadata across all columns.
+    pub fn set_note(&mut self, note: String, preamble: Arc<[String]>) {
+        self.note = Arc::new(note);
+        self.preamble = preamble;
+        self.column.take();
+    }
+
+    pub(crate) fn column(&self) -> Option<Rc<NumericArray>> {
+        if !matches!(self.shape, Shape::Vector(_))
+            || !matches!(self.samples(), Samples::Float64(_) | Samples::DateTime(_))
+        {
+            return None;
+        }
+        Some(Rc::clone(self.column.get_or_init(|| {
+            Rc::new(NumericArray {
+                samples: Arc::clone(&self.samples),
+                order: Default::default(),
+                axes: Arc::clone(&self.coordinates),
+                dimension_labels: self.labels[0].clone(),
+                data_unit: Arc::clone(&self.unit),
+                note: Arc::clone(&self.note),
+                note_preamble: Arc::clone(&self.preamble),
+            })
+        })))
+    }
+
+    /// Materialize binary64 values only for a numeric expression. The caller
+    /// reserves space for all other live data before passing the budget.
+    pub fn to_numbers(&self, budget: usize) -> Result<shaped::Array, WriteError> {
+        if matches!(self.samples(), Samples::Text(_) | Samples::Complex128(_)) {
+            return Err(WriteError::TypeMismatch);
+        }
+        let mut available = budget.min(
+            LIMIT
+                .checked_sub(self.bytes())
+                .ok_or(ArrayError::TooLarge)?,
+        );
+        for axis in self.coordinates().iter().flatten() {
+            available = available
+                .checked_sub(axis.unit.len())
+                .ok_or(ArrayError::TooLarge)?;
+        }
+        let n = self.samples.len();
+        if n > available / size_of::<f64>() {
+            return Err(ArrayError::TooLarge.into());
+        }
+        let mut out = Vec::new();
+        out.try_reserve_exact(n).map_err(|_| ArrayError::TooLarge)?;
+        macro_rules! convert {
+            ($v:expr) => {
+                out.extend($v.iter().map(|&x| x as f64))
+            };
+        }
+        match self.samples() {
+            Samples::Float64(v) | Samples::DateTime(v) => convert!(v),
+            Samples::Float32(v) => out.extend(v.iter().map(|&x| {
+                // Cross-width casts can produce target-dependent NaN payloads.
+                if x.is_nan() {
+                    f64::from_bits(0x7ff8_0000_0000_0000)
+                } else {
+                    f64::from(x)
+                }
+            })),
+            Samples::Int8(v) => convert!(v),
+            Samples::Int16(v) => convert!(v),
+            Samples::Int32(v) => convert!(v),
+            Samples::Int64(v) => convert!(v),
+            Samples::Uint8(v) => convert!(v),
+            Samples::Uint16(v) => convert!(v),
+            Samples::Uint32(v) => convert!(v),
+            Samples::Uint64(v) => convert!(v),
+            Samples::Text(_) | Samples::Complex128(_) => return Err(WriteError::TypeMismatch),
+        }
+        let mut result = shaped::Array::new(self.shape, out)?;
+        for (dest, source) in result.coordinates_mut().iter_mut().zip(self.coordinates()) {
+            *dest = source.as_ref().map(copy_axis).transpose()?;
+        }
+        Ok(result)
+    }
+
+    fn bytes(&self) -> usize {
+        self.coordinates()
+            .iter()
+            .flatten()
+            .fold(self.samples.bytes(), |n, axis| {
+                n.saturating_add(axis.unit.capacity())
+            })
+    }
+
+    fn assignment_space(&self, rhs: &Value, limit: usize) -> Result<usize, ArrayError> {
+        let operand = match rhs {
+            Value::Scalar(_) => 0,
+            Value::Array(array) => array.bytes(),
+        };
+        limit
+            .checked_sub(self.bytes())
+            .and_then(|n| n.checked_sub(operand))
+            .ok_or(ArrayError::TooLarge)
+    }
+
+    fn check_axes(&self, shape: Shape, axes: &[Option<Coordinates>]) -> Result<(), ArrayError> {
+        if self.shape != shape {
+            return Err(ArrayError::ShapeMismatch {
+                left: self.shape,
+                right: shape,
+            });
+        }
+        for (i, (left, right)) in self.coordinates().iter().zip(axes).enumerate() {
+            if let (Some(x), Some(y)) = (left, right)
+                && !shaped::same_axis(x, y)
+            {
+                return Err(ArrayError::CoordinateConflict {
+                    dimension: i + 1,
+                    left: 0,
+                    right: 1,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn assign_array(&mut self, rhs: &Self) -> Result<(), WriteError> {
+        if self.samples.element_type() != rhs.samples.element_type() {
+            return Err(WriteError::TypeMismatch);
+        }
+        self.check_axes(rhs.shape, rhs.coordinates())?;
+        self.samples = Arc::clone(&rhs.samples);
+        self.column.take();
+        Ok(())
+    }
+
+    pub(crate) fn assign_numbers(&mut self, rhs: &Value, budget: usize) -> Result<(), WriteError> {
+        let kind = self.samples.element_type();
+        let n = self.samples.len();
+        let values = match rhs {
+            Value::Scalar(v) => std::slice::from_ref(v),
+            Value::Array(a) => {
+                self.check_axes(a.shape(), a.coordinates())?;
+                a.values()
+            }
+        };
+        for &value in values {
+            kind.check_number(value)?;
+        }
+        let available = budget.min(self.assignment_space(rhs, LIMIT)?);
+        macro_rules! store {
+            ($variant:ident, $ty:ty) => {
+                store!($variant, $ty, |x| x as $ty)
+            };
+            ($variant:ident, $ty:ty, $cast:expr) => {{
+                if n > available / size_of::<$ty>() {
+                    return Err(ArrayError::TooLarge.into());
+                }
+                let mut out = Vec::<$ty>::new();
+                out.try_reserve_exact(n).map_err(|_| ArrayError::TooLarge)?;
+                if let [one] = values {
+                    out.resize(n, ($cast)(*one));
+                } else {
+                    out.extend(values.iter().copied().map($cast));
+                }
+                Samples::$variant(out)
+            }};
+        }
+        let next = match kind {
+            ElementType::Float64 => store!(Float64, f64),
+            ElementType::DateTime => store!(DateTime, f64),
+            ElementType::Float32 => store!(Float32, f32, |x: f64| {
+                if x.is_nan() {
+                    f32::from_bits(0x7fc0_0000)
+                } else {
+                    x as f32
+                }
+            }),
+            ElementType::Int8 => store!(Int8, i8),
+            ElementType::Int16 => store!(Int16, i16),
+            ElementType::Int32 => store!(Int32, i32),
+            ElementType::Int64 => store!(Int64, i64),
+            ElementType::Uint8 => store!(Uint8, u8),
+            ElementType::Uint16 => store!(Uint16, u16),
+            ElementType::Uint32 => store!(Uint32, u32),
+            ElementType::Uint64 => store!(Uint64, u64),
+            ElementType::Text | ElementType::Complex128 => return Err(WriteError::TypeMismatch),
+        };
+        self.samples = Arc::new(next);
+        self.column.take();
+        Ok(())
+    }
+}
+
+fn copy_axis(axis: &Coordinates) -> Result<Coordinates, ArrayError> {
+    let mut unit = String::new();
+    unit.try_reserve_exact(axis.unit.len())
+        .map_err(|_| ArrayError::TooLarge)?;
+    unit.push_str(&axis.unit);
+    Ok(Coordinates {
+        start: axis.start,
+        step: axis.step,
+        unit,
+    })
+}
+
+impl TryFrom<NumericArray> for Array {
+    type Error = ArrayError;
+
+    fn try_from(column: NumericArray) -> Result<Self, Self::Error> {
+        let shape = Shape::Vector(column.len());
+        Self::check_buffer(shape, &column.samples, LIMIT)?;
+        if column
+            .dimension_labels
+            .as_ref()
+            .is_some_and(|labels| labels.len() != column.len())
+        {
+            return Err(ArrayError::InvalidLength);
+        }
+        Ok(Self {
+            shape,
+            samples: column.samples,
+            coordinates: column.axes,
+            labels: [column.dimension_labels, None],
+            unit: column.data_unit,
+            note: column.note,
+            preamble: column.note_preamble,
+            column: OnceCell::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn axis(capacity: usize) -> Coordinates {
+        let mut unit = String::with_capacity(capacity);
+        unit.push('s');
+        Coordinates {
+            start: 0.,
+            step: 1.,
+            unit,
+        }
+    }
+
+    #[test]
+    fn both_targets_count_reserved_text_slots_and_string_capacities() {
+        let mut cells = Vec::with_capacity(5);
+        let mut label = String::with_capacity(37);
+        label.push('a');
+        let bytes = cells.capacity() * 24 + label.capacity();
+        cells.extend([None, Some(label)]);
+        let buffer = Samples::Text(cells);
+        assert_eq!(buffer.bytes(), bytes);
+        assert_eq!(
+            Array::check_buffer(Shape::Vector(2), &buffer, bytes - 1),
+            Err(ArrayError::TooLarge)
+        );
+        assert_eq!(
+            Array::check_buffer(Shape::Vector(2), &buffer, bytes),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn check_capacity_even_for_short_numeric_columns() {
+        let mut values = Vec::with_capacity(8);
+        values.push(1.);
+        let bytes = values.capacity() * 8;
+        let column = NumericArray::new(values);
+        assert_eq!(
+            Array::check_buffer(Shape::Vector(1), &column.samples, bytes - 1),
+            Err(ArrayError::TooLarge)
+        );
+        assert_eq!(
+            Array::check_buffer(Shape::Vector(usize::MAX), &column.samples, bytes),
+            Err(ArrayError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn assignment_accounts_for_spare_capacity_and_all_coordinate_units() {
+        let shape = Shape::Matrix {
+            columns: 1,
+            rows: 1,
+        };
+        let mut old = Vec::<i16>::with_capacity(4);
+        old.push(8);
+        let mut values = Vec::<f64>::with_capacity(9);
+        values.push(2.);
+        let x = axis(19);
+        let y = axis(23);
+        let bytes =
+            old.capacity() * 2 + values.capacity() * 8 + x.unit.capacity() + y.unit.capacity();
+        let mut dest = Array::new(shape, Samples::Int16(old)).unwrap();
+        dest.set_coordinates(0, Some(x)).unwrap();
+        let mut next = shaped::Array::new(shape, values).unwrap();
+        next.coordinates_mut()[1] = Some(y);
+        let rhs = Value::Array(next);
+        assert_eq!(dest.assignment_space(&rhs, bytes + 2), Ok(2));
+        assert_eq!(
+            dest.assignment_space(&rhs, bytes - 1),
+            Err(ArrayError::TooLarge)
+        );
+    }
+}
